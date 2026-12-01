@@ -6,7 +6,7 @@
 
 插件由两部分组成：一个 DSH 宿主插件（`packages/dsh-mail-plugin/`）+ 一个纯标准库的 Python Core（`mail-core/`，由插件自动拉起，无需单独运行）。数据全部落本地 SQLite，邮箱密码用 Windows DPAPI 加密。
 
-当前版本：**v0.4.1**（数据库 schema v15）
+当前版本：**v0.4.0**（数据库 schema v15）
 
 ## 能做什么
 
@@ -31,7 +31,7 @@
 
 ```powershell
 # 下载 https://github.com/TAsteroid/DSH-Email-Automation/releases/latest 里的 tgz
-dsh plugin --profile desktop add file:<下载位置>/dsh-mail-plugin-0.4.1.tgz
+dsh plugin --profile desktop add file:<下载位置>/dsh-mail-plugin-0.4.0.tgz
 ```
 
 `dsh` 是 DSH 自带 CLI，会自动把包装进 profile 并在 `dependencies` 与 `dsh.profile.bundles` 登记。
@@ -40,7 +40,7 @@ dsh plugin --profile desktop add file:<下载位置>/dsh-mail-plugin-0.4.1.tgz
 
 ```powershell
 node scripts/build-package.mjs     # 产出 dist\dsh-mail-plugin-<version>.tgz
-dsh plugin --profile desktop add file:./dist/dsh-mail-plugin-0.4.1.tgz
+dsh plugin --profile desktop add file:./dist/dsh-mail-plugin-0.4.0.tgz
 ```
 
 > 换机器时把 `.tgz` 拷到目标机器，把上面的 `./dist/...` 换成它的实际路径即可。

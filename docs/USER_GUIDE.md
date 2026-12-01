@@ -1,6 +1,6 @@
 # DSH 邮箱自动化插件 · 用户手册
 
-> 版本：v0.4.1（schema v15）
+> 版本：v0.4.0（schema v15）
 > 适用：DeepSeek Harness 桌面版（Windows）
 
 ---
@@ -36,10 +36,10 @@
 
 ### 3.1 从 Release 安装（换机器推荐）
 
-从 https://github.com/TAsteroid/DSH-Email-Automation/releases/latest 下载 `dsh-mail-plugin-0.4.1.tgz`，然后：
+从 https://github.com/TAsteroid/DSH-Email-Automation/releases/latest 下载 `dsh-mail-plugin-0.4.0.tgz`，然后：
 
 ```powershell
-dsh plugin --profile desktop add file:<下载位置>/dsh-mail-plugin-0.4.1.tgz
+dsh plugin --profile desktop add file:<下载位置>/dsh-mail-plugin-0.4.0.tgz
 ```
 
 `dsh` 是 DSH 自带命令行（`resources\runtime\cli\bin\dsh.cmd`），它会：
@@ -72,7 +72,7 @@ pwsh -File scripts/install.ps1 -Profile desktop
 
 ```powershell
 node scripts/build-package.mjs     # 产出 dist\dsh-mail-plugin-<version>.tgz
-dsh plugin --profile desktop add file:./dist/dsh-mail-plugin-0.4.1.tgz
+dsh plugin --profile desktop add file:./dist/dsh-mail-plugin-0.4.0.tgz
 ```
 
 ### 3.4 装完检查
