@@ -146,27 +146,57 @@ export function createCoreClient({ spawn, argv, cwd, env, log, onState, onEvent,
     return result
   }
 
-  function request(method, params = {}, { timeoutMs = requestTimeoutMs } = {}) {
+  function request(method, params = {}, { timeoutMs = requestTimeoutMs, signal } = {}) {
     if (!handle) return Promise.reject(coreError('CORE_DOWN', 'mail core is not running'))
+    if (signal?.aborted) {
+      const abortError = new Error(typeof signal.reason === 'string' ? signal.reason : `${method} aborted`)
+      abortError.name = 'AbortError'
+      abortError.code = 'ABORTED'
+      return Promise.reject(abortError)
+    }
     const id = String(++seq)
     const payload = `${JSON.stringify({ id, method, params })}\n`
     return new Promise((resolve, reject) => {
+      const cleanup = () => {
+        clearTimeout(timer)
+        if (signal && onAbort) signal.removeEventListener('abort', onAbort)
+      }
+      const onAbort = () => {
+        if (!pending.delete(id)) return
+        cleanup()
+        const abortError = new Error(typeof signal.reason === 'string' ? signal.reason : `${method} aborted`)
+        abortError.name = 'AbortError'
+        abortError.code = 'ABORTED'
+        reject(abortError)
+      }
       const timer = setTimeout(() => {
-        pending.delete(id)
+        if (!pending.delete(id)) return
+        cleanup()
         reject(coreError('TIMEOUT', `${method} timed out after ${timeoutMs}ms`))
       }, timeoutMs)
-      pending.set(id, { resolve, reject, timer })
+      if (signal) signal.addEventListener('abort', onAbort, { once: true })
+      pending.set(id, {
+        resolve(value) {
+          cleanup()
+          resolve(value)
+        },
+        reject(error) {
+          cleanup()
+          reject(error)
+        },
+        timer,
+      })
       try {
         handle.stdin.write(payload)
       } catch (error) {
         pending.delete(id)
-        clearTimeout(timer)
+        cleanup()
         reject(coreError('CORE_DOWN', `write failed: ${error?.message ?? error}`))
       }
     })
   }
 
-  function stop() {
+  async function stop({ timeoutMs = 5000 } = {}) {
     if (!handle) {
       emit('stopped')
       return
@@ -176,9 +206,29 @@ export function createCoreClient({ spawn, argv, cwd, env, log, onState, onEvent,
     stopping = true
     settleAll('CORE_STOPPED', 'mail core stopped')
     try {
+      closing.stdin?.end?.()
+    } catch {
+      // ignore
+    }
+    try {
       closing.terminate?.()
     } catch {
       // 已经死了就无所谓
+    }
+    let exitWait = null
+    if (typeof closing.waitForExit === 'function') {
+      const waitSignal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+        ? AbortSignal.timeout(timeoutMs)
+        : undefined
+      exitWait = closing.waitForExit(waitSignal)
+    } else if (closing.done) {
+      exitWait = closing.done
+    }
+    if (exitWait) {
+      await Promise.race([
+        Promise.resolve(exitWait).catch(() => {}),
+        new Promise((done) => setTimeout(done, timeoutMs)),
+      ])
     }
   }
 

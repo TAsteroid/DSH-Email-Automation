@@ -52,6 +52,15 @@ const here = dirname(fileURLToPath(import.meta.url))
 const packageRoot = dirname(here)
 const workspaceRoot = dirname(packageRoot)
 
+const PLUGIN_VERSION = (() => {
+  try {
+    const manifest = JSON.parse(readFileSync(join(packageRoot, 'package.json'), 'utf8'))
+    return typeof manifest?.version === 'string' && manifest.version.trim() ? manifest.version.trim() : '0.3.0'
+  } catch {
+    return '0.3.0'
+  }
+})()
+
 /** 仓库布局：`<repo>/packages/<plugin>` 或 `<repo>/<plugin>`。 */
 const repoRoot = ['packages', 'plugins', 'apps'].includes(basename(workspaceRoot))
   ? dirname(workspaceRoot)
@@ -117,12 +126,9 @@ function writeJson(res, status, body) {
   res.end(JSON.stringify(body))
 }
 
-const LOOPBACK_HOST = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i
-
-/** webServer 不做鉴权，这里自己守：只接受本机同源。 */
+/** 纵深防御：DSH 0.2.3 webServer 已做 Host/Origin 与凭据准入，这里补充拦截跨站与不一致 Origin（不阻断局域网/远程连接）。 */
 function rejectReason(req) {
   const host = String(req.headers.host ?? '')
-  if (!LOOPBACK_HOST.test(host)) return 'forbidden host'
   if (req.headers['sec-fetch-site'] === 'cross-site') return 'cross-site request'
   const origin = req.headers.origin
   if (origin !== undefined && origin !== 'null') {
@@ -132,7 +138,7 @@ function rejectReason(req) {
     } catch {
       return 'bad origin'
     }
-    if (originHost !== host) return 'forbidden origin'
+    if (host && originHost !== host) return 'forbidden origin'
   }
   return undefined
 }
@@ -215,11 +221,12 @@ export function apply(ctx, config) {
     }
   }
 
+  // 仅传入必需增量环境变量，保留 ctx.subprocess 的 scrubbedParentEnv 凭据清洗边界
   const coreOptions = () => ({
     spawn: spawnCore,
     argv: [python, '-m', 'mail_core', '--data-dir', dataDir],
     cwd: coreDir,
-    env: { ...process.env, PYTHONUNBUFFERED: '1', MAIL_CORE_DATA_DIR: dataDir },
+    env: { PYTHONUNBUFFERED: '1', MAIL_CORE_DATA_DIR: dataDir },
     log,
     onEvent(event) {
       lastCoreEvent = event
@@ -261,7 +268,7 @@ export function apply(ctx, config) {
     if (ready) return
     if (core.state === 'failed') {
       // 失败后允许一次重试：先停掉残留句柄再拉起
-      core.stop()
+      await core.stop()
       core = createCoreClient(coreOptions())
     }
     await core.handshake()
@@ -466,13 +473,14 @@ export function apply(ctx, config) {
     return typeof raw === 'string' ? raw.trim() : ''
   }
 
-  /** 找到本插件在 Loader 里的配置行，用于把自动同步间隔写回 profile。 */
+  /** 找到本插件在 Loader 里的配置行（DSH 0.2.3 Entry.options.id / options.name），用于写回 profile 配置。 */
   function findConfigEntry() {
     try {
       const entries = ctx.configEditor.entries()
       return (
         entries.find((entry) => {
-          const label = `${entry?.id ?? ''} ${entry?.name ?? ''} ${entry?.packageName ?? ''}`
+          const opts = entry?.options
+          const label = `${opts?.id ?? ''} ${opts?.name ?? ''}`
           return label.includes('dsh-mail-plugin')
         }) || null
       )
@@ -482,24 +490,32 @@ export function apply(ctx, config) {
   }
 
   /**
-   * 宿主审批策略：'ask' 才会真的弹框给真人；'never' 会直接放行。
-   * 读不到就按 'ask' 处理（与实际默认一致）。
+   * 宿主审批策略（DSH 0.2.3）：
+   * - 'ask'：委托 UI 应答者弹窗给真人；
+   * - 'never'：DSH 确定性拒绝（返回 rejected），无人工确认。
+   * 优先读取会话级覆盖（ctx.approval.overrideOf），否则读取 approval 插件行配置。
    */
-  function approvalPolicy() {
+  function approvalPolicy(agent) {
     try {
+      if (agent?.session && typeof ctx.approval?.overrideOf === 'function') {
+        const override = ctx.approval.overrideOf(agent.session)
+        if (override === 'never' || override === 'ask') return override
+      }
       const entry = ctx.configEditor.entries().find((candidate) => {
-        const label = `${candidate?.id ?? ''} ${candidate?.name ?? ''} ${candidate?.packageName ?? ''}`
+        const opts = candidate?.options
+        const label = `${opts?.id ?? ''} ${opts?.name ?? ''}`
         return label.includes('dsh-user-approval') || /(^|\s)approval(\s|$)/.test(label)
       })
       if (!entry) return 'ask'
-      const config = entry.config ?? entry.options ?? {}
-      return config.policy === 'never' ? 'never' : 'ask'
+      const entryConfig = entry.options?.config ?? {}
+      return entryConfig.policy === 'never' ? 'never' : 'ask'
     } catch {
       return 'ask'
     }
   }
 
-  async function snapshot() {    const coreStatus = core.status()
+  async function snapshot() {
+    const coreStatus = core.status()
     const accounts = ready ? await callCore('account.list') : { available: false, reason: readyError }
     const sync = ready ? await callCore('sync.status') : { available: false, reason: readyError }
     const approvals = ready ? await callCore('approval.list') : { available: false, reason: readyError }
@@ -519,8 +535,8 @@ export function apply(ctx, config) {
     }
     return {
       plugin: name,
-      version: '0.1.0',
-      phase: 'phase1',
+      version: PLUGIN_VERSION,
+      phase: PLUGIN_VERSION,
       startedAt: startedAt,
       syncIntervalMs: syncIntervalMs(config),
       core: {
@@ -561,7 +577,9 @@ export function apply(ctx, config) {
       readyError = { code: error?.code ?? 'INTERNAL', message: error?.message ?? String(error) }
       log(`core unavailable at startup: ${readyError.message}`)
     })
-    return () => core.stop()
+    return () => {
+      void core.stop()
+    }
   }, 'mail: core process')
 
   // 2) Agent 工具（只读；账号写入只走 UI）
@@ -1148,8 +1166,8 @@ export function apply(ctx, config) {
           const agent = exec && exec.agent
           if (!ctx.approval || !agent) return fail('approval service or agent context unavailable')
 
-          // policy=never 时宿主会直接放行、不弹框，等于没有人工确认；这种情况拒绝发送
-          if (approvalPolicy() === 'never') {
+          // policy=never 时宿主确定性拒绝且不弹框，直接提前拒绝并提示切回 ask
+          if (approvalPolicy(agent) === 'never') {
             return fail('approval policy is "never": sending requires a human prompt, switch the policy to "ask"')
           }
 
@@ -1157,6 +1175,7 @@ export function apply(ctx, config) {
           const outcome = await ctx.approval.request({
             agent,
             toolName: 'mail_send_draft',
+            callId: exec.callId,
             reason: reasonZh,
             displayReason: {
               en: `Send mail to ${value.to || '(none)'}: ${value.subject || '(no subject)'}`,
@@ -1771,20 +1790,26 @@ export function apply(ctx, config) {
     'mail: register mail_mark_done tool',
   )
 
-  // 3) 本机 HTTP 通道
+  // 3) 本机 HTTP 通道（DSH 0.2.3 webServer 默认 auth: 'required'，由宿主 Connection 统一做 Host/Origin 与凭据准入）
   ctx.effect(() => {
     const disposers = []
 
-    const route = (path, handle) => {
+    const route = (path, handle, { allowGet = false } = {}) => {
       disposers.push(
         ctx.webServer.register({
           kind: 'exact',
           path: `${API_PREFIX}${path}`,
-          handler: async (req, res) => {
+          auth: 'required',
+          handler: async (req, res, peer) => {
+            if (!peer) return writeJson(res, 401, { ok: false, code: 'UNAUTHORIZED', message: 'authentication required' })
             const denied = rejectReason(req)
             if (denied) return writeJson(res, 403, { ok: false, code: 'FORBIDDEN', message: denied })
-            if (req.method !== 'POST' && req.method !== 'GET') {
-              return writeJson(res, 405, { ok: false, code: 'METHOD', message: 'GET or POST only' })
+            if (req.method !== 'POST' && !(allowGet && req.method === 'GET')) {
+              return writeJson(res, 405, {
+                ok: false,
+                code: 'METHOD',
+                message: allowGet ? 'GET or POST only' : 'POST only',
+              })
             }
             let body = {}
             if (req.method === 'POST') {
@@ -1825,9 +1850,12 @@ export function apply(ctx, config) {
       ctx.webServer.register({
         kind: 'exact',
         path: `${API_PREFIX}/attachments/raw`,
-        handler: async (req, res) => {
+        auth: 'required',
+        handler: async (req, res, peer) => {
+          if (!peer) return writeJson(res, 401, { ok: false, code: 'UNAUTHORIZED', message: 'authentication required' })
           const denied = rejectReason(req)
           if (denied) return writeJson(res, 403, { ok: false, code: 'FORBIDDEN', message: denied })
+          if (req.method !== 'GET') return writeJson(res, 405, { ok: false, code: 'METHOD', message: 'GET only' })
           const url = new URL(req.url ?? '/', 'http://127.0.0.1')
           const id = url.searchParams.get('id') ?? ''
           if (!id) return writeJson(res, 400, { ok: false, code: 'BAD_REQUEST', message: 'id is required' })
@@ -1855,9 +1883,12 @@ export function apply(ctx, config) {
       ctx.webServer.register({
         kind: 'exact',
         path: `${API_PREFIX}/events`,
-        handler: async (req, res) => {
+        auth: 'required',
+        handler: async (req, res, peer) => {
+          if (!peer) return writeJson(res, 401, { ok: false, code: 'UNAUTHORIZED', message: 'authentication required' })
           const denied = rejectReason(req)
           if (denied) return writeJson(res, 403, { ok: false, code: 'FORBIDDEN', message: denied })
+          if (req.method !== 'GET') return writeJson(res, 405, { ok: false, code: 'METHOD', message: 'GET only' })
           res.writeHead(200, {
             'content-type': 'text/event-stream; charset=utf-8',
             'cache-control': 'no-cache, no-transform',
@@ -1891,7 +1922,7 @@ export function apply(ctx, config) {
       throw error
     }
 
-    route('/ping', async () => ({ pong: true, at: new Date().toISOString() }))
+    route('/ping', async () => ({ pong: true, at: new Date().toISOString() }), { allowGet: true })
     route('/status', async () => snapshot())
 
     // ---- 插件配置（自动同步间隔）------------------------------------------
@@ -2236,13 +2267,12 @@ export function apply(ctx, config) {
       mkdirSync(target, { recursive: true })
       let copied = false
       if (existsSync(sourceDb)) {
-        // 先停 Core，避免复制到写了一半的 SQLite
+        // 先停 Core 并等待退出，避免复制到写了一半的 SQLite
         try {
-          core.stop()
+          await core.stop()
         } catch {
           // 已经停了就无所谓
         }
-        await new Promise((resolve) => setTimeout(resolve, 300))
         copyFileSync(sourceDb, targetDb)
         // SQLite 是 WAL 模式：最近的写入可能还在 -wal 里，必须一起复制
         for (const suffix of ['-wal', '-shm']) {
@@ -2265,7 +2295,8 @@ export function apply(ctx, config) {
         log(`rebase marker not written: ${error?.message ?? error}`)
       }
       await ctx.configEditor.edit(entry, (current) => ({ ...current, dataDir: target }))
-      return { path: target, dbPath: targetDb, moved: copied }    })
+      return { path: target, dbPath: targetDb, moved: copied }
+    })
 
     // ---- 邮件工作区 & 联系人会话 -------------------------------------------
     route('/config/workspace', async () => ({ path: mailWorkspacePath(), workspaceId: mailWorkspaceId() }))
@@ -2309,7 +2340,8 @@ export function apply(ctx, config) {
     })
 
     // ---- 30 天清理 ----------------------------------------------------------
-    route('/admin/cleanup', async (body) => {      const params = {}
+    route('/admin/cleanup', async (body) => {
+      const params = {}
       if (body.olderThanDays !== undefined) params.olderThanDays = Number(body.olderThanDays)
       if (body.dryRun === true) params.dryRun = true
       if (body.limit !== undefined) params.limit = Number(body.limit)
@@ -2321,9 +2353,12 @@ export function apply(ctx, config) {
       ctx.webServer.register({
         kind: 'exact',
         path: `${API_PREFIX}/accounts/signature/image/raw`,
-        handler: async (req, res) => {
+        auth: 'required',
+        handler: async (req, res, peer) => {
+          if (!peer) return writeJson(res, 401, { ok: false, code: 'UNAUTHORIZED', message: 'authentication required' })
           const denied = rejectReason(req)
           if (denied) return writeJson(res, 403, { ok: false, code: 'FORBIDDEN', message: denied })
+          if (req.method !== 'GET') return writeJson(res, 405, { ok: false, code: 'METHOD', message: 'GET only' })
           const url = new URL(req.url ?? '/', 'http://127.0.0.1')
           const id = url.searchParams.get('id') ?? ''
           if (!id) return writeJson(res, 400, { ok: false, code: 'BAD_REQUEST', message: 'id is required' })
@@ -2412,12 +2447,11 @@ export function apply(ctx, config) {
       if (!existsSync(resolved)) throw Object.assign(new Error('backup file not found'), { code: 'NOT_FOUND' })
 
       try {
-        core.stop()
+        await core.stop()
       } catch {
         // 已经停了也无所谓
       }
       ready = false
-      await new Promise((done) => setTimeout(done, 400))
 
       mkdirSync(backupsDir, { recursive: true })
       const currentDb = join(dataDir, 'mail.db')
@@ -2459,10 +2493,11 @@ export function apply(ctx, config) {
         }
       }
     }, 25_000)
+    timer.unref?.()
     return () => clearInterval(timer)
   }, 'mail: sse heartbeat')
 
-  // 4) 心跳：刷新 Core 状态 + 自动同步兜底（IDLE 尚未实现，先按间隔拉）
+  // 4) 心跳：刷新 Core 状态 + POP3 自动同步兜底（IMAP 走 IDLE 实时推送）
   ctx.effect(() => {
     const tick = async () => {
       if (core.state === 'failed') {
@@ -2490,5 +2525,5 @@ export function apply(ctx, config) {
     }, interval)
   }, 'mail: heartbeat timer')
 
-  log(`phase1 ready; python=${python}; coreDir=${coreDir}; dataDir=${dataDir}`)
+  log(`ready v${PLUGIN_VERSION}; python=${python}; coreDir=${coreDir}; dataDir=${dataDir}`)
 }

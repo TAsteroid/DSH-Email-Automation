@@ -300,8 +300,18 @@ function handleMethod(method, params) {
 const tools = new Map()
 const routes = new Map()
 const intervals = []
+const spawnSpecs = []
+let sessionApprovalOverride = undefined
 
-const ctx = {  effect: (fn) => {
+const testDataDir = join(here, '..', '.tmp', 'verify-host-data')
+const testCoreDir = join(here, '..', 'mail-core')
+const testOutsidePath = join(here, '..', 'package.json')
+
+const prevApiKey = process.env.DEEPSEEK_API_KEY
+process.env.DEEPSEEK_API_KEY = 'sk-must-not-leak-to-subprocess'
+
+const ctx = {
+  effect: (fn) => {
     const result = fn()
     return () => (typeof result === 'function' ? result() : undefined)
   },
@@ -324,18 +334,22 @@ const ctx = {  effect: (fn) => {
     },
   },
   subprocess: {
-    spawn: () => makeFakeChild(),
+    spawn: (spec) => {
+      spawnSpecs.push(spec)
+      return makeFakeChild()
+    },
   },
   configEditor: {
     entries: () => [
-      { id: 'dsh-mail-plugin', name: 'dsh-mail-plugin' },
-      { id: 'include:approval', name: '@deepseek-ai/dsh-user-approval', config: { policy: approvalPolicyConfig } },
+      { id: 'internal-1', options: { id: 'dsh-mail-plugin', name: 'dsh-mail-plugin', config: {} } },
+      { id: 'internal-2', options: { id: 'approval', name: '@deepseek-ai/dsh-user-approval', config: { policy: approvalPolicyConfig } } },
     ],
     edit: async (entry, change) => {
       configEdits.push({ entry, next: change({ syncIntervalMs: 300_000 }) })
     },
   },
   approval: {
+    overrideOf: () => sessionApprovalOverride,
     request: async (request) => {
       approvalRequests.push(request)
       return approvalOutcome
@@ -347,10 +361,18 @@ const ctx = {  effect: (fn) => {
 check(inject.includes('tools') && inject.includes('webServer'), 'inject 必须声明工具与路由')
 check(inject.includes('subprocess'), 'inject 必须声明 subprocess（要拉 Core 子进程）')
 
-apply(ctx, { dataDir: 'C:\\data', coreDir: 'C:\\core', syncIntervalMs: 1000 })
+apply(ctx, { dataDir: testDataDir, coreDir: testCoreDir, syncIntervalMs: 1000 })
+if (prevApiKey === undefined) delete process.env.DEEPSEEK_API_KEY
+else process.env.DEEPSEEK_API_KEY = prevApiKey
 
 // 让握手（异步流）跑完
 await new Promise((resolve) => setTimeout(resolve, 50))
+
+check(spawnSpecs.length > 0, '应调用 ctx.subprocess.spawn 启动 Core')
+check(
+  spawnSpecs[0] && spawnSpecs[0].env && !('DEEPSEEK_API_KEY' in spawnSpecs[0].env),
+  '子进程 env 不得透传宿主敏感环境变量（需遵循 scrubbedParentEnv）',
+)
 
 // ---- 协议接线 -------------------------------------------------------------
 check(received.length > 0, 'Core 子进程没有收到任何请求')
@@ -439,7 +461,9 @@ function makeReq({ host = '127.0.0.1:52452', method = 'GET', origin, site, body 
   return req
 }
 
-async function invoke(path, options) {
+const DEFAULT_PEER = { id: 'peer_local' }
+
+async function invoke(path, options = {}) {
   const route = routes.get(path)
   if (!route) {
     failures.push(`没有注册路由 ${path}`)
@@ -447,16 +471,24 @@ async function invoke(path, options) {
   }
   const req = makeReq(options)
   const res = makeRes()
-  await route.handler(req, res)
+  const peer = Object.hasOwn(options, 'peer') ? options.peer : DEFAULT_PEER
+  await route.handler(req, res, peer)
   return res.captured
 }
 
 for (const path of ['/api/dsh-mail/ping', '/api/dsh-mail/status', '/api/dsh-mail/accounts/add', '/api/dsh-mail/accounts/test']) {
   check(routes.has(path), `没有注册路由 ${path}`)
+  check(routes.get(path)?.auth === 'required', `路由 ${path} 应声明 auth: 'required'`)
 }
 
 const okPing = await invoke('/api/dsh-mail/ping', { method: 'GET' })
 check(okPing && okPing.status === 200, `本机 GET ping 应为 200，实际 ${okPing && okPing.status}`)
+
+const unauthPing = await invoke('/api/dsh-mail/ping', { method: 'GET', peer: undefined })
+check(unauthPing && unauthPing.status === 401, `未准入（无 peer）应 401，实际 ${unauthPing && unauthPing.status}`)
+
+const getOnMutation = await invoke('/api/dsh-mail/backup', { method: 'GET' })
+check(getOnMutation && getOnMutation.status === 405, `写/动作路由 GET 应 405，实际 ${getOnMutation && getOnMutation.status}`)
 
 const crossSite = await invoke('/api/dsh-mail/ping', { method: 'GET', site: 'cross-site' })
 check(crossSite && crossSite.status === 403, `跨站请求应 403，实际 ${crossSite && crossSite.status}`)
@@ -464,8 +496,9 @@ check(crossSite && crossSite.status === 403, `跨站请求应 403，实际 ${cro
 const crossOrigin = await invoke('/api/dsh-mail/status', { method: 'POST', origin: 'http://evil.example', body: '{}' })
 check(crossOrigin && crossOrigin.status === 403, `跨源请求应 403，实际 ${crossOrigin && crossOrigin.status}`)
 
+// DSH 0.2.3 webServer 经 Connection 准入的局域网/远程 Host 应放行（不再被硬编码 loopback 误杀）
 const remoteHost = await invoke('/api/dsh-mail/ping', { method: 'GET', host: '10.0.0.5:52452' })
-check(remoteHost && remoteHost.status === 403, `非 loopback Host 应 403，实际 ${remoteHost && remoteHost.status}`)
+check(remoteHost && remoteHost.status === 200, `经宿主准入的局域网 Host 应 200，实际 ${remoteHost && remoteHost.status}`)
 
 const badJson = await invoke('/api/dsh-mail/status', { method: 'POST', body: '{oops' })
 check(badJson && badJson.status === 400, `坏 JSON 应 400，实际 ${badJson && badJson.status}`)
@@ -697,28 +730,47 @@ check(executeRoute && JSON.parse(executeRoute.body).code === 'FORBIDDEN', 'HTTP 
 const sendTool = tools.get('mail_send_draft')
 if (sendTool) {
   approvalOutcome = 'allowed-once'
-  const approvedSend = await sendTool.execute({ draftId: 'drf_1' }, { agent: { id: 'sess_1' }, signal: new AbortController().signal })
+  const approvedSend = await sendTool.execute(
+    { draftId: 'drf_1' },
+    { agent: { id: 'sess_1', session: { id: 'sess_1' } }, callId: 'call_send_1', signal: new AbortController().signal },
+  )
   check(approvedSend.sent === true, `批准后应发送成功，实际 ${JSON.stringify(approvedSend)}`)
   check(approvedSend.messageId === '<msg@example>', '应返回 Message-ID')
   check(approvalRequests.length === 1, '应调用一次宿主审批')
   check(approvalRequests[0].toolName === 'mail_send_draft', '审批应标明来源工具')
+  check(approvalRequests[0].callId === 'call_send_1', `审批应携带 callId，实际 ${approvalRequests[0].callId}`)
   check(String(approvalRequests[0].displayReason.zh).includes('报价回复'), '审批文案应带上邮件主题')
   check(approveCalls[0]?.decidedVia === 'prompt', '审计应记录 decidedVia=prompt')
   check(approveCalls[0]?.decidedBy === 'user', '审计应记录 decidedBy=user')
 
   approvalOutcome = 'rejected'
-  const rejectedSend = await sendTool.execute({ draftId: 'drf_1' }, { agent: { id: 'sess_1' }, signal: new AbortController().signal })
+  const rejectedSend = await sendTool.execute(
+    { draftId: 'drf_1' },
+    { agent: { id: 'sess_1', session: { id: 'sess_1' } }, callId: 'call_send_2', signal: new AbortController().signal },
+  )
   check(rejectedSend.sent === false, '用户拒绝时不应发送')
   check(String(rejectedSend.reason).includes('rejected'), '应把拒绝原因带回来')
 
-  // 策略为 never 时宿主会直接放行、不弹框，必须拒绝发送
+  // 全局策略为 never 时，宿主确定性拒绝、不弹框，必须提前拒绝发送
   approvalPolicyConfig = 'never'
   const sendsBefore = approveCalls.length
-  const neverSend = await sendTool.execute({ draftId: 'drf_1' }, { agent: { id: 'sess_1' }, signal: new AbortController().signal })
+  const neverSend = await sendTool.execute(
+    { draftId: 'drf_1' },
+    { agent: { id: 'sess_1', session: { id: 'sess_1' } }, callId: 'call_send_3', signal: new AbortController().signal },
+  )
   check(neverSend.sent === false, 'policy=never 时不应发送')
   check(String(neverSend.reason).includes('never'), '应说明策略原因')
   check(approveCalls.length === sendsBefore, 'policy=never 时不应产生批准记录')
   approvalPolicyConfig = 'ask'
+
+  // 会话级覆盖为 never 时也必须拒绝发送
+  sessionApprovalOverride = 'never'
+  const sessionNeverSend = await sendTool.execute(
+    { draftId: 'drf_1' },
+    { agent: { id: 'sess_1', session: { id: 'sess_1' } }, callId: 'call_send_4', signal: new AbortController().signal },
+  )
+  check(sessionNeverSend.sent === false, '会话级 override=never 时不应发送')
+  sessionApprovalOverride = undefined
 }
 
 // ---- 线程 / 回溯 / 备份 -----------------------------------------------------
@@ -994,7 +1046,7 @@ check(dataDirRelative && dataDirRelative.status === 400, `相对路径应 400，
 
 const dataDirSame = await invoke('/api/dsh-mail/config/data-dir/set', {
   method: 'POST',
-  body: JSON.stringify({ path: 'C:\\data\\mail' }),
+  body: JSON.stringify({ path: testDataDir }),
 })
 check(dataDirSame && dataDirSame.status === 200, `切到相同目录应 200，实际 ${dataDirSame && dataDirSame.status}`)
 if (dataDirSame && dataDirSame.body) {
@@ -1015,7 +1067,7 @@ if (cleanupDry && cleanupDry.body) {
   check(parsed.value.dryRun === true && parsed.value.candidates === 3, 'cleanup dryRun 应只统计')
 }
 
-const restoreOutside = await invoke('/api/dsh-mail/backups/restore', { method: 'POST', body: JSON.stringify({ path: 'C:\\Windows\\notepad.exe' }) })
+const restoreOutside = await invoke('/api/dsh-mail/backups/restore', { method: 'POST', body: JSON.stringify({ path: testOutsidePath }) })
 check(restoreOutside && restoreOutside.status === 400, `备份恢复只允许 backups 目录，实际 ${restoreOutside && restoreOutside.status}`)
 
 const statuses = await invoke('/api/dsh-mail/status', { method: 'POST', body: '{}' })
@@ -1105,5 +1157,5 @@ console.log('OK')
 console.log(`  工具: ${[...tools.keys()].join(', ')}`)
 console.log(`  路由: ${[...routes.keys()].join(', ')}`)
 console.log(`  RPC: 握手 + ${received.length} 条请求（含 account.add 参数转换）`)
-console.log(`  守门: 跨源 / 跨站 / 非 loopback / 坏 JSON / 缺密码 / 非法端口 全部拒绝`)
+console.log(`  守门: 未准入(401) / 写路由 GET(405) / 跨源 / 跨站 / 坏 JSON / 缺密码 / 非法端口 全部拒绝；准入局域网放行`)
 console.log(`  定时器: ${intervals[0].ms}ms（配置 1000ms 被抬到下限）`)

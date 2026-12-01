@@ -104,6 +104,28 @@ class SignatureServiceTests(unittest.TestCase):
             )
         self.assertEqual(context.exception.code, "NOT_FOUND")
 
+    def test_allowlist_blocks_entity_encoded_svg_and_css_vectors(self):
+        payload = (
+            '<table cellpadding="0"><tr><td>'
+            '<img src="cid:sig_logo" width="120" alt="logo">'
+            '<a href="&#106;avascript:alert(1)">bad-link</a>'
+            '<a href="https://example.com" onclick="x()" formaction="https://evil.example">ok-link</a>'
+            '<svg onload="alert(1)"><script>alert(2)</script></svg>'
+            '<div style="color:#333;background:url(https://evil.example/t.png);width:expression(1)">safe</div>'
+            "</td></tr></table>"
+        )
+        cleaned = self._set(payload)["signatureHtml"]
+        self.assertIn('src="cid:sig_logo"', cleaned)
+        self.assertIn('href="https://example.com"', cleaned)
+        self.assertIn("safe", cleaned)
+        self.assertNotIn("javascript", cleaned.lower())
+        self.assertNotIn("svg", cleaned.lower())
+        self.assertNotIn("onload", cleaned.lower())
+        self.assertNotIn("onclick", cleaned.lower())
+        self.assertNotIn("formaction", cleaned.lower())
+        self.assertNotIn("expression(", cleaned.lower())
+        self.assertNotIn("url(", cleaned.lower())
+
 
 class SignatureSenderTests(unittest.TestCase):
     def _message(self, *, body: str, signature_html: str):

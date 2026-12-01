@@ -50,5 +50,17 @@ class DpapiTests(unittest.TestCase):
                 self.assertEqual(context.exception.code, "DPAPI_ERROR")
 
 
+@unittest.skipIf(sys.platform == "win32", "non-Windows fail-closed check")
+class NonWindowsDpapiTests(unittest.TestCase):
+    def test_refuses_outside_windows(self):
+        with self.assertRaises(crypto.DpapiError) as context:
+            crypto.encrypt_password("secret")
+        self.assertEqual(context.exception.code, "DPAPI_ERROR")
+
+        with self.assertRaises(crypto.DpapiError) as context:
+            crypto.decrypt_password("c2VjcmV0")
+        self.assertEqual(context.exception.code, "DPAPI_ERROR")
+
+
 if __name__ == "__main__":
     unittest.main()
