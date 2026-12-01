@@ -60,10 +60,10 @@ Settings → add account: IMAP/SMTP host and port, address, password (enterprise
 ## How it works
 
 ```
-DSH host plugin (Node)
- ├── 19 agent tools (read-only queries / draft / request approval / send / summarize)
- ├── 68 local HTTP routes (the UI's only data channel, same-origin guarded)
- ├── SSE real-time event stream
+DSH host plugin (Node, native ESM modules)
+ ├── 19 agent tools (read-only queries / draft / request approval / send / summarize; cooperative cancel)
+ ├── 68 local HTTP routes (DSH auth: 'required' + same-origin guard)
+ ├── SSE real-time event stream & opt-in DSH Schedule auto-triage source
  └── spawns and supervises the Python Core (stdio JSON-RPC)
         └── SQLite (WAL) · DPAPI credentials · IMAP/POP3/SMTP · FTS5 · attachments · signature images
 ```
@@ -81,10 +81,10 @@ DSH host plugin (Node)
 | Multi-select · unread state · knowledge categories | ✅ |
 | Rich composing · HTML reading · save as draft | ✅ |
 | Install / upgrade / docs / releases | ✅ |
-| Automatic summarization (no click) | ⏳ blocked on a host-side agent invocation API |
+| Automatic summarization (opt-in via DSH Schedule) | ✅ Disabled by default; enable with an active Schedule task ID |
 | Cross-mail knowledge index | ⏳ not started |
 
-Database schema v15 (requires DSH `>=0.2.3-alpha.2`); 238 Python tests plus two JS suites (fake host child process, real React rendering).
+Database schema v15 (requires DSH `>=0.2.3-alpha.2`); 238 Python tests plus two JS suites (fake host child process, real React 19 rendering).
 
 ## Documentation
 
@@ -102,9 +102,9 @@ The original requirements plan is a private local document (`docs/PLAN.md`, not 
 ## Known limitations
 
 - Mail is only synced while DSH runs; there is no standalone background service
-- Summaries need a click: automatic triggering requires host support for agent invocation
+- Automatic summarization is opt-in: enable the DSH `schedule` plugin and configure `autoTriageEnabled` + `autoTriageScheduleId` to trigger summaries automatically on new mail
 - Plain-text mail clients cannot see the HTML signature or formatting
-- HTML reading flattens coloured block backgrounds for dark-theme readability; brand-coloured text turns light grey
+- HTML reading adapts canvas/foreground colors to the active host theme and blocks remote images by default (with a per-message toggle)
 - Rich text is built on `contenteditable`; pasted complex HTML is only roughly cleaned
 - Drafts can be saved but not reopened for editing from the draft list yet
 - Moving mail deletes the local row; the mail is re-imported when the target folder syncs (its summary/to-do state is lost)

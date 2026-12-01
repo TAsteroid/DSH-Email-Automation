@@ -27,4 +27,14 @@ export const Config = Schema.object({
   coreDir: Schema.string()
     .default('')
     .description('自定义 mail-core 目录路径；留空自动定位包内或仓库目录'),
+  autoTriageEnabled: Schema.boolean()
+    .default(false)
+    .description('是否启用新邮件自动总结（通过 DSH ctx.schedule.submit 投递；默认关闭以避免意外消耗 token）'),
+  autoTriageScheduleId: Schema.string()
+    .default('')
+    .description('用于接收新邮件自动总结候选的 DSH Schedule 任务 ID（需在 DSH 中先创建活动任务）'),
+  autoTriageMinIntervalMs: Schema.number()
+    .min(60_000)
+    .default(60_000)
+    .description('自动总结投递的最小节流间隔（毫秒，最小 60000，与 DSH Schedule 单任务最小间隔对齐）'),
 })

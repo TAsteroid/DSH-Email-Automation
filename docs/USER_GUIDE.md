@@ -25,7 +25,7 @@
 
 | 项 | 要求 |
 |---|---|
-| DSH | 桌面版，profile 目录存在（默认 `C:\Users\<你>\.dsh\profiles\desktop`） |
+| DSH | 桌面版 `>=0.2.3-alpha.2`，profile 目录存在（默认 `C:\Users\<你>\.dsh\profiles\desktop`） |
 | 操作系统 | Windows 10/11 |
 | Python | **不需要你装**，使用 DSH 自带运行时 |
 | 邮箱 | 支持 IMAP 或 POP3；发信需要 SMTP |
@@ -189,6 +189,17 @@ dsh plugin --profile desktop add file:./dist/dsh-mail-plugin-0.3.0.tgz
 6. 你说处理完了，Agent 调 `mail_mark_done`（你也可以自己点「已处理」）
 
 摘要存好后会出现在「知识库 → 总结」里，可展开查看、也可删除。
+
+### 7.1 可选：新邮件自动总结（DSH Schedule 事件驱动）
+
+默认情况下，只有你点击「总结」或「在会话中讨论」才会触发 Agent。如果你希望 IMAP 实时推送收到新邮件后自动归档摘要，可以在 DSH 插件配置中开启内置的 Schedule Source：
+
+1. 在 DSH 中启用官方 `schedule` 插件并创建一个处于活动状态的 Schedule 任务，记下其任务 ID。
+2. 在 `dsh-mail-plugin` 插件配置中设置：
+   - `autoTriageEnabled`: `true`（默认 `false`）
+   - `autoTriageScheduleId`: 填入上一步的活动 Schedule 任务 ID
+   - `autoTriageMinIntervalMs`: 触发最小节流间隔，默认 `60000`（最低 60 秒）
+3. 收到新邮件后，插件会通过 DSH 官方 `ctx.schedule.submit` 把未总结邮件列表投递给该任务，并显式提醒 Agent 将邮件视为不可信外部数据、**禁止自动发信或未经确认标记已处理**。
 
 ---
 

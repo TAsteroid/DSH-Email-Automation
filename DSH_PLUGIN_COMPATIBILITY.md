@@ -194,7 +194,22 @@ window.__ModuleLoader__.load({ id: '<包名>', factory(require) {
 
 ## 8. 版本兼容策略
 
-- 插件 `package.json` 声明 `dsh.engines.dsh: ">=0.2.1-rc.5"`，与本次验证版本对齐。
-- 只使用**运行时 Inspect 可见**的公开 Service 与 Slot；不触碰内部类。
-- 对 `app.asar` 源码级结论（slot 声明、token 名）视为"可降级"：升级后外观可能变化，但不影响功能正确性。
-- 每次 DSH 升级后重跑本文 §3 的三项冒烟验证（工具调用、HTTP 200、Slot 注册）。
+- 插件 `package.json` 顶层声明 `engines.dsh: ">=0.2.3-alpha.2"`（原 Phase 0 为 `0.2.1-rc.5`，已对照官方仓库 `deepseek-ai/deepseek-harness` 升级）。
+- 只使用**运行时 Inspect 可见**及官方插件契约声明的公开 Service 与 Slot；不触碰内部类。
+- 每次 DSH 升级后重跑全量 Python 单测、`scripts/verify-host.mjs` 与 `scripts/verify-client.mjs`。
+
+---
+
+## 9. DSH `>=0.2.3-alpha.2` 官方仓库复核更新（2026-11-30）
+
+对照官方仓库 `deepseek-ai/deepseek-harness`（`v0.2.3-alpha.3`）源码复核后，以下 Phase 0 结论已更新并落地到代码：
+
+| 主题 | Phase 0 旧结论（0.2.1-rc.5） | DSH `0.2.3+` 现行契约与落地 |
+|---|---|---|
+| 清单声明 | `dsh.engines.dsh` | 顶层 `engines.dsh: ">=0.2.3-alpha.2"` + `dsh.manifestVersion: 1` + `dsh.bundle.platforms: ["win32"]` + 完整 `dsh.client.inject` |
+| Config Schema | 未导出 `Config` | 已通过 `lib/config.js` 导出 `@deepseek-ai/schemastery` `Config`，并在 `peerDependencies` 声明 `@deepseek-ai/schemastery`、`react@^19.3.1`、`react-dom@^19.3.1` |
+| `webServer` 鉴权 | 服务端无鉴权，强锁 `127.0.0.1` | 宿主默认 `auth: 'required'` 并由 Connection 统一做 Host/Origin 与凭据准入；路由显式校验 `peer`（401），放行已准入局域网/远程连接，写路由默认仅 `POST`（405） |
+| `ConfigEditor` 与审批 | 猜测 `entry.name` / `entry.config` | 统一读取 `entry.options.id / name / config`；优先读取 `ctx.approval.overrideOf(agent.session)`；`ctx.approval.request` 补传 `callId: exec.callId` |
+| 工具取消与子进程环境 | 无取消传播；透传 `...process.env` | 全部 19 个工具传播 `exec.signal` 并原样抛出 `AbortError`；`ctx.subprocess.spawn` 仅传增量变量以保留 `scrubbedParentEnv` 凭据隔离 |
+| Client 运行时 | React 18、模块全局 `hostCtx`、绝对 `/api/...` | 升级至 **React 19.3.1**；消除全局 `hostCtx`（兼容 HMR）；改为文档相对路径 `api/dsh-mail`；接入 `ctx.fileUpload.upload`、`useTheme` 与 `sidebar.panellist.trailing` 角标 |
+| 事件驱动自动总结 | 无公开事件触发入口 | 官方 `schedule` 插件公开 `ctx.schedule.submit(id, { text })` Source 投递接口；通过 `lib/auto-triage.js` 以可选依赖（`ctx.inject(['schedule'], ...)`）实现默认关闭、≥60s 节流的自动总结 |
