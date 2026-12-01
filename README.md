@@ -84,12 +84,13 @@ DSH 宿主插件（Node）
 | 自动总结（无需点击） | ⏳ 需要宿主提供 Agent 调用接口 |
 | 知识库跨邮件实体索引 | ⏳ 未开始 |
 
-数据库 schema v15；Python 测试 244 项，另有 JS 双套（宿主假子进程 + 真实 React 渲染）。
+数据库 schema v15（要求 DSH `>=0.2.3-alpha.2`）；Python 测试 238 项，另有 JS 双套（宿主假子进程 + 真实 React 渲染）。
 
 ## 文档
 
 | 文档 | 内容 |
 |---|---|
+| [更新日志](CHANGELOG.md) | 全部版本的 Release Notes（统一维护） |
 | [用户手册](docs/USER_GUIDE.md) | 安装、配账号、界面导览、故障排查、升级卸载 |
 | [计划对照与偏差](docs/PLAN_DELTA.md) | 实际实现与原计划的差异（唯一准绳） |
 | [Core 协议](docs/IPC_PROTOCOL.md) | stdio JSON-RPC 方法、字段、错误码、迁移策略 |

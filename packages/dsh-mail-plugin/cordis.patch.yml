@@ -1,13 +1,17 @@
-# dsh-mail-plugin — 邮箱管理（Phase 0 最小可运行）
+# dsh-mail-plugin — 邮箱自动化管理插件
 #
-# 本包只插入一行 Host 插件。该行负责：
-#   1. 注册 Agent 工具 mail_status（只读，返回同步状态占位）
-#   2. 注册本机 HTTP 通道 /api/dsh-mail/*（UI 与 Mail Core 的唯一数据通道）
-#   3. 启动进程内轮询定时器（验证 Host 侧后台能力）
+# 本包插入一行 Host 插件，负责：
+#   1. 注册 19 个邮件相关 Agent 工具（查询、检索、起草、人工审批发信、总结归档）
+#   2. 注册本机 HTTP 通道 /api/dsh-mail/* 与 SSE 实时事件流（基于 DSH webServer 鉴权）
+#   3. 通过 ctx.subprocess 拉起并托管纯标准库 Python Mail Core（stdio JSON-RPC）
 #
-# 配置（可选，行 config 交给 apply 的第二个参数；缺省时用代码内默认值）：
-#   backendUrl: http://127.0.0.1:8765   # Mail Core 基址（Phase 1 起使用）
-#   pollIntervalMs: 300000              # 轮询间隔，最小 60000
+# 配置（可选，行 config 交给 apply 的第二个参数；缺省时使用默认值）：
+#   syncIntervalMs: 300000     # POP3 自动同步间隔（毫秒）；0 为关闭，其余最小 60000
+#   dataDir: ""                # 本地数据目录（SQLite、附件与备份）
+#   mailWorkspace: ""          # 邮件专用 DSH 工作区目录
+#   mailWorkspaceId: ""        # 已创建的邮件工作区 ID
+#   pythonPath: ""             # 自定义 Python 解释器路径（默认自动探测 DSH 内置 Python）
+#   coreDir: ""                # 自定义 mail-core 目录路径
 - insert:
     - id: dsh-mail-plugin
       name: dsh-mail-plugin

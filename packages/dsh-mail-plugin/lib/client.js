@@ -1807,10 +1807,17 @@ window.__ModuleLoader__.load({
         .trim()
     }
 
-    /** 把邮件 HTML 包成可直接放进 sandbox iframe 的文档（深色底、图片自适应）。 */
-    function emailHtmlDocument(html) {
+    /** 检测邮件 HTML 中是否包含远程 http(s) 图片链接，用于提示用户按需加载。 */
+    function hasRemoteImages(html) {
+      return /<\s*img\b[^>]*\bsrc\s*=\s*["']?\s*https?:\/\//i.test(String(html || ''))
+    }
+
+    /** 把邮件 HTML 包成可直接放进 sandbox iframe 的文档（严格 CSP、深色底、图片自适应）。 */
+    function emailHtmlDocument(html, { allowRemoteImages = false } = {}) {
+      const imgPolicy = allowRemoteImages ? 'img-src data: https: http:' : 'img-src data:'
+      const csp = `default-src 'none'; style-src 'unsafe-inline'; ${imgPolicy}; font-src data:`
       // 深色主题：直接把邮件 HTML 的背景/文字压成深色，图片保持原样
-      return `<!doctype html><html><head><meta charset="utf-8"><style>
+      return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><style>
         html, html body{margin:0;padding:0;background:#0f1115 !important;background-color:#0f1115 !important;color:#e6e6e6 !important;
           font-family:-apple-system,"Segoe UI",Arial,sans-serif;font-size:13px;line-height:1.6}
         html, body, html body *, html body *::before, html body *::after{background-color:transparent !important;color:#e6e6e6 !important;border-color:#3a3d42 !important}
@@ -1824,9 +1831,14 @@ window.__ModuleLoader__.load({
       </style></head><body>${sanitizeEmailHtml(html)}</body></html>`
     }
 
-    /** 只读渲染邮件 HTML：sandbox iframe + 禁止脚本，按内容自适应高度。 */
+    /** 只读渲染邮件 HTML：sandbox iframe + 严格 CSP（默认拦截远程追踪图），按内容自适应高度。 */
     function MessageHtml({ t, html }) {
       const [height, setHeight] = React.useState(240)
+      const [allowRemoteImages, setAllowRemoteImages] = React.useState(false)
+      const remoteImgs = React.useMemo(() => hasRemoteImages(html), [html])
+      React.useEffect(() => {
+        setAllowRemoteImages(false)
+      }, [html])
       const resize = (event) => {
         try {
           const doc = event.currentTarget.contentDocument
@@ -1837,13 +1849,46 @@ window.__ModuleLoader__.load({
           // 读不到内容高度就保持默认
         }
       }
-      return h('iframe', {
-        title: t('bodyViewHtml'),
-        sandbox: 'allow-same-origin',
-        srcDoc: emailHtmlDocument(html),
-        onLoad: resize,
-        style: { width: '100%', height, border: 'none', background: 'transparent', display: 'block' },
-      })
+      return h(
+        'div',
+        { style: { width: '100%' } },
+        remoteImgs && !allowRemoteImages
+          ? h(
+              'div',
+              {
+                style: {
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  padding: '6px 10px',
+                  marginBottom: 8,
+                  borderRadius: 6,
+                  background: 'var(--dsw-alias-bg-secondary, rgba(128,128,128,0.12))',
+                  fontSize: 12,
+                  color: 'var(--dsw-alias-label-secondary)',
+                },
+              },
+              h('span', null, '已拦截外部远程图片以保护隐私'),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  style: styles.btnSmall,
+                  onClick: () => setAllowRemoteImages(true),
+                },
+                '显示外部图片',
+              ),
+            )
+          : null,
+        h('iframe', {
+          title: t('bodyViewHtml'),
+          sandbox: 'allow-same-origin',
+          srcDoc: emailHtmlDocument(html, { allowRemoteImages }),
+          onLoad: resize,
+          style: { width: '100%', height, border: 'none', background: 'transparent', display: 'block' },
+        }),
+      )
     }
 
     /** 对话气泡：最新一封在最上方且常显，历史引用排在下面、默认折叠。 */
@@ -3333,13 +3378,14 @@ window.__ModuleLoader__.load({
       }
       return `${text.replace(/\s+$/, '')}\n\n${signature}\n`
     }
-    /** 把签名 HTML 里的 cid: 换成可访问的图片地址，用于设置页预览。 */
-    function signaturePreviewDoc(html) {
+    /** 把签名 HTML 里的 cid: 换成可访问的图片地址（优先使用父窗口预拉取的 data: URL，兼容 sandbox="" + auth: required）。 */
+    function signaturePreviewDoc(html, resolvedImages = null) {
       const body = String(html || '').replace(/cid:([A-Za-z0-9_\-]+)/g, (match, cid) => {
+        if (resolvedImages && resolvedImages[cid]) return resolvedImages[cid]
         const id = cid.replace(/^sig_/, '')
         return `${API}/accounts/signature/image/raw?id=${encodeURIComponent(id)}`
       })
-      return `<html><head><meta charset="utf-8"></head><body style="margin:0;padding:8px;background:transparent">${body}</body></html>`
+      return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data: https: http:"></head><body style="margin:0;padding:8px;background:transparent">${body}</body></html>`
     }
 
     /** 把简单的 HTML 签名转成纯文本，用于在纯文本编辑器里展示。 */
@@ -5449,8 +5495,40 @@ window.__ModuleLoader__.load({
       const [signing, setSigning] = React.useState(false)
       const [signature, setSignature] = React.useState(account.signatureHtml || '')
       const [preview, setPreview] = React.useState(false)
+      const [previewImages, setPreviewImages] = React.useState({})
       const [imageCid, setImageCid] = React.useState('')
       const fileRef = React.useRef(null)
+
+      React.useEffect(() => {
+        if (!preview || typeof fetch !== 'function' || typeof FileReader === 'undefined') return undefined
+        const cids = [...new Set([...String(signature || '').matchAll(/cid:([A-Za-z0-9_\-]+)/g)].map((m) => m[1]))]
+        if (cids.length === 0) return undefined
+        let cancelled = false
+        void (async () => {
+          const next = {}
+          for (const cid of cids) {
+            const id = cid.replace(/^sig_/, '')
+            try {
+              const res = await fetch(`${API}/accounts/signature/image/raw?id=${encodeURIComponent(id)}`)
+              if (!res.ok) continue
+              const blob = await res.blob()
+              const dataUrl = await new Promise((resolve) => {
+                const reader = new FileReader()
+                reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '')
+                reader.onerror = () => resolve('')
+                reader.readAsDataURL(blob)
+              })
+              if (dataUrl) next[cid] = dataUrl
+            } catch {
+              // 单张图片预览失败不阻塞其余内容
+            }
+          }
+          if (!cancelled) setPreviewImages(next)
+        })()
+        return () => {
+          cancelled = true
+        }
+      }, [preview, signature])
 
       const savePassword = async () => {
         if (!password.trim() || busy !== null) return
@@ -5669,7 +5747,7 @@ window.__ModuleLoader__.load({
                 ? h('iframe', {
                     title: 'signature preview',
                     sandbox: '',
-                    srcDoc: signaturePreviewDoc(signature),
+                    srcDoc: signaturePreviewDoc(signature, previewImages),
                     style: styles.signaturePreview,
                   })
                 : null,

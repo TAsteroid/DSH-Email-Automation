@@ -10,7 +10,7 @@ from pathlib import Path
 from mail_core.protocol import MailCoreError
 from mail_core.service import Service
 from mail_core.store import SCHEMA_VERSION
-from tests.support import workspace_temporary_directory
+from tests.support import install_test_crypto, workspace_temporary_directory
 
 PASSWORD = "s3cret-pass"
 
@@ -34,6 +34,7 @@ def _add_params(**overrides):
 
 class ServiceTests(unittest.TestCase):
     def setUp(self):
+        install_test_crypto(self)
         self._tmp = workspace_temporary_directory()
         self.addCleanup(self._tmp.cleanup)
         self.data_dir = Path(self._tmp.name)

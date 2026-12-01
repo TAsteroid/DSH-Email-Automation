@@ -8,7 +8,7 @@ from pathlib import Path
 from mail_core.protocol import MailCoreError
 from mail_core.service import Service
 from tests.fake_servers import FakeImapServer, make_message
-from tests.support import workspace_temporary_directory
+from tests.support import install_test_crypto, workspace_temporary_directory
 
 PASSWORD = "s3cret-pass"
 
@@ -45,6 +45,7 @@ THREAD = [ROOT, REPLY_ONE, REPLY_TWO]
 
 class ThreadTests(unittest.TestCase):
     def setUp(self):
+        install_test_crypto(self)
         self._tmp = workspace_temporary_directory()
         self.addCleanup(self._tmp.cleanup)
         self.service = Service(Path(self._tmp.name))

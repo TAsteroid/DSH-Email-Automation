@@ -16,7 +16,7 @@ from mail_core import imap_utf7
 from mail_core.protocol import MailCoreError
 from mail_core.service import Service
 from tests.fake_servers import FakeImapServer, FakePop3Server, make_message
-from tests.support import workspace_temporary_directory
+from tests.support import install_test_crypto, workspace_temporary_directory
 
 PASSWORD = "s3cret-pass"
 
@@ -40,6 +40,7 @@ DELETED_LINE = (
 
 class MessageDeleteTests(unittest.TestCase):
     def setUp(self):
+        install_test_crypto(self)
         self._tmp = workspace_temporary_directory()
         self.addCleanup(self._tmp.cleanup)
         self.service = Service(Path(self._tmp.name))
@@ -292,6 +293,7 @@ class MessageRestoreTests(unittest.TestCase):
     """``message.restore``: Trash -> real folder, with the same fail-closed checks."""
 
     def setUp(self):
+        install_test_crypto(self)
         self._tmp = workspace_temporary_directory()
         self.addCleanup(self._tmp.cleanup)
         self.service = Service(Path(self._tmp.name))

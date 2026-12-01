@@ -84,12 +84,13 @@ DSH host plugin (Node)
 | Automatic summarization (no click) | ⏳ blocked on a host-side agent invocation API |
 | Cross-mail knowledge index | ⏳ not started |
 
-Database schema v15; 244 Python tests plus two JS suites (fake host child process, real React rendering).
+Database schema v15 (requires DSH `>=0.2.3-alpha.2`); 238 Python tests plus two JS suites (fake host child process, real React rendering).
 
 ## Documentation
 
 | Document | Content |
 |---|---|
+| [Changelog](CHANGELOG.md) | Consolidated release notes for all versions |
 | [User guide](docs/USER_GUIDE.md) | Install, accounts, UI tour, troubleshooting, upgrade/uninstall |
 | [Plan delta](docs/PLAN_DELTA.md) | How the implementation diverges from the original plan (authoritative) |
 | [Core protocol](docs/IPC_PROTOCOL.md) | stdio JSON-RPC methods, fields, error codes, migrations |

@@ -10,7 +10,7 @@ from mail_core import mime_parse
 from mail_core.protocol import MailCoreError
 from mail_core.service import Service
 from tests.fake_servers import FakeImapServer, FakePop3Server, make_message
-from tests.support import workspace_temporary_directory
+from tests.support import install_test_crypto, workspace_temporary_directory
 
 PASSWORD = "s3cret-pass"
 
@@ -35,6 +35,7 @@ MESSAGES = [
 
 class SyncTests(unittest.TestCase):
     def setUp(self):
+        install_test_crypto(self)
         self._tmp = workspace_temporary_directory()
         self.addCleanup(self._tmp.cleanup)
         self.service = Service(Path(self._tmp.name))

@@ -1,0 +1,211 @@
+# Release Notes / 更新日志
+
+所有版本的发布说明统一维护于本文件，按版本号倒序排列。
+
+---
+
+## Unreleased
+
+### 兼容性与安全加固（DSH 0.2.3+ 对齐）
+
+- **DSH 最低版本要求升级至 `>=0.2.3-alpha.2`**：修正 `package.json` 中 `engines.dsh` 层级（移至顶层），并声明 `dsh.manifestVersion: 1`、`dsh.bundle.platforms: ["win32"]` 与完整 `dsh.client.inject` 依赖列表。
+- **修复 `ConfigEditor` 与审批契约**：
+  - `findConfigEntry()` 与 `approvalPolicy()` 改为读取 DSH 0.2.3 `Entry.options.id` / `Entry.options.name` / `Entry.options.config`，并优先读取会话级 `ctx.approval.overrideOf(agent.session)`。
+  - `mail_send_draft` 调用 `ctx.approval.request()` 时补传 `callId: exec.callId`，使宿主审批弹窗正确绑定到对应工具调用卡片。
+- **对齐 DSH 0.2.3 `webServer` 鉴权并加固 HTTP 边界**：
+  - 所有 `/api/dsh-mail/*` 路由显式声明 `auth: 'required'` 并校验准入 `peer`（未认证返回 `401`），移除硬编码的 `LOOPBACK_HOST` 拦截以支持 DSH 局域网与远程连接。
+  - 除 `/ping`、`/events` 与原始字节读取端点外，所有操作/查询路由收紧为仅接受 `POST`（阻断跨标签/同源 `GET` 触发）。
+- **子进程凭据隔离与优雅退出**：
+  - `ctx.subprocess.spawn` 不再展开 `...process.env`，仅传入 `PYTHONUNBUFFERED` 与 `MAIL_CORE_DATA_DIR`，避免绕过 DSH `scrubbedParentEnv` 泄露宿主环境变量密钥。
+  - `core.stop()` 改为异步等待子进程退出（`waitForExit` / `done`），取代切库与恢复备份前的固定 `setTimeout` 盲等。
+- **HTML 邮件预览与签名清洗加固**：
+  - 邮件 HTML 预览 iframe 注入严格 CSP（默认拦截远程图片与外部资源，提供单封「显示外部图片」开关）。
+  - 签名预览预先由父窗口拉取并转成 `data:` URL，修复 `sandbox=""` 隔离 iframe 在 `auth: 'required'` 下的图片 `401` 问题。
+  - `mail_core/signature.py` 由正则黑名单升级为基于标准库 `html.parser` 的白名单标签/属性/协议清洗器。
+- **跨平台测试贯通**：为非 Windows 测试环境补充测试专用加密桩（生产代码 `crypto.py` 仍保持非 Windows 拒绝），并修正 `scripts/verify-host.mjs` 跨平台路径断言，Linux / CI 可全量跑通单测与验证脚本。
+
+---
+
+## v0.3.0 — 富文本编辑与 HTML 邮件阅读
+
+本次为功能版本，新增富文本撰写与 HTML 邮件渲染，并修复签名位置。
+
+### 撰写邮件：富文本编辑器
+
+- 编辑窗口改为所见即所得编辑器，工具栏：加粗 / 斜体 / 下划线 / 无序列表 / 有序列表 / 链接 / 清除格式
+- **插入签名**：把账户签名（含 logo 图片）插到光标处
+- **HTML 源码**：切换成源码视图直接改 HTML，再切回可视化编辑
+- **链接**：内联面板填「显示文字 + 地址」，不依赖 `window.prompt`（Electron 下不可用的那种）
+- **存为草稿**：保存当前内容到草稿箱（含 HTML 格式），窗口不关闭可继续编辑；重复保存更新同一条
+- 预载签名上方留三行空行，打开即可直接写信
+
+### 阅读邮件：HTML 渲染
+
+- 邮件详情支持 **HTML / 纯文本** 切换，默认 HTML（记忆选择）
+- HTML 在 sandbox iframe 中渲染：剥掉脚本、事件属性、`javascript:` 链接
+- **深色主题适配**：强制深色画布并剥离邮件自带的背景声明，避免白底刺眼；图片保持原色
+- 高度随内容自适应；无 HTML 的邮件自动回退纯文本
+
+### 签名
+
+- **回复/转发时签名位于引用原文之前**（不再挂在整条线程末尾），纯文本与 HTML 部分位置一致
+- 富文本编辑器里签名可见（含 logo），发送时按 cid 内嵌
+
+### 后端（Mail Core）
+
+- schema 升至 **v15**：`drafts.body_html`
+- `draft.save` 接受 `bodyHtml`，`draft.get` / `draft.list` 返回；内容哈希纳入 `bodyHtml`，改 HTML 也会让旧审批失效
+- 发送时草稿带 `bodyHtml` 则以它作为 HTML 部分（不再重复追加签名），纯文本用 `body`，并按其中的 `cid:` 附加内嵌图片
+
+### 安装
+
+```powershell
+dsh plugin --profile desktop add file:<下载位置>/dsh-mail-plugin-0.3.0.tgz
+```
+
+升级时数据库会自动从 v14 迁移到 v15（迁移前自动备份）。
+
+### 已知限制
+
+- 富文本使用浏览器原生 `contenteditable`，复杂 HTML 粘贴后的清理能力有限
+- HTML 视图为了深色可读性会抹平邮件里的彩色块背景，品牌色文字变浅灰
+- 纯文本客户端仍看不到 HTML 签名与格式
+- 草稿箱暂不支持点开继续编辑（草稿会保存，但重新编辑需要从编辑窗口）
+
+---
+
+## v0.2.1 — 审批历史栏调整
+
+小更新，只涉及审批历史栏的交互与文档。
+
+### 审批历史栏
+
+- **只显示历史记录**：待审批的邮件不再混进这一栏——发信审批统一由 DSH 的审批弹窗处理
+- **移除「拒绝」按钮**：既然不再需要在这里拒绝，按钮已删除
+- **移除待审批数量气泡**：标题旁的红点数字在收起/展开状态下都不再显示
+- **新增状态角标**：已批准（绿）/ 已拒绝（红）/ 已过期（灰）/ 待审批（琥珀），状态不再混在文字里
+- **复制发送指令改为按需展开**：只有点击选中的条目才显示「复制发送指令」，再点一次取消选中
+
+### 文档
+
+- README 中英双语更新到 v0.2.0 的能力清单与状态（含 Release 安装方式、schema v14、248 项测试）
+- 名片模板中的示例个人信息替换为通用占位符
+
+### 安装
+
+```powershell
+dsh plugin --profile desktop add file:<下载位置>/dsh-mail-plugin-0.2.1.tgz
+```
+
+升级时数据库 schema 不变（仍为 v14），无需迁移。
+
+---
+
+## v0.2.0 — 批量操作、HTML 签名与知识库分类
+
+相对 v0.1.0 的主要更新。
+
+### 邮件列表
+
+- **未读状态**：收件箱未读邮件加粗并带圆点；打开即标记已读（IMAP 同步给服务器）
+- **多选批量操作**（除知识库、设置外的所有页签）：
+  - 全选 / 已选数量
+  - 收件箱：批量标为已读 / 未读
+  - 收件箱、发件箱、草稿箱、已删除、垃圾邮件、待跟进：批量「移动到…」文件夹
+  - 上述页签 + 模板 + 通讯录：批量删除
+  - 待跟进另有批量「已处理」
+- 批量按钮并入列表标题行，分两排显示；列表最小宽度提高到 380px
+
+### 待跟进
+
+- 卡片直接显示邮件正文（超过 600 字可展开）
+- 正文下方新增与收件箱一致的 **Agent 对话框**：可自定义提问，留空按「处理这封邮件」
+- 内容区可滚动，对话框固定在底部，高度可拖动并双击复位
+
+### 知识库
+
+- 分类改为：总结 / 文档 / 表格 / 图片 / 日程 / 压缩文件 / 视频 / 其他（按附件扩展名归类）
+- 分类可折叠；总结与文件均可删除（文件只删本地副本，可重新下载）
+- 顶栏搜索在知识库页只过滤本页内容
+
+### 签名
+
+- **每个账户单独设置签名**，支持 HTML
+- **支持内嵌图片**：图片以 CID 内嵌附件发送，Outlook / 企业邮箱可正常显示
+- 设置页提供「插入图片」「名片模板」「预览」
+- 新邮件 / 回复 / 转发以及 Agent 发信都会自动附加签名
+
+### 设置页
+
+- 拆分为「运行状态 / 收信与同步 / 账户 / 添加账户」四块
+- **备份恢复**：列表直接恢复，另支持按文件路径恢复
+- 改密码改为独立一行，不再挤压在按钮行里
+- 新增 30 天正文清理（只清已有摘要且不在待办的正文）
+
+### 后端（Mail Core）
+
+- schema 升至 **v14**（签名、签名图片、已读状态、正文清理标记）
+- 新增：`message.markSeen`（批量）、`message.move`（IMAP MOVE，回退 COPY+EXPUNGE）、`summary.delete`、`attachment.deleteLocal`、`account.setSignature` 与签名图片系列、`admin.cleanup`、`admin.rebasePaths`
+- 同步时读取服务器 FLAGS 并批量刷新已入库邮件的已读状态（200 UID 一批）
+
+### 安装
+
+```powershell
+# 从 release 附件
+dsh plugin --profile desktop add file:<下载位置>/dsh-mail-plugin-0.2.0.tgz
+
+# 或从源码
+node scripts/build-package.mjs
+dsh plugin --profile desktop add file:./dist/dsh-mail-plugin-0.2.0.tgz
+```
+
+### 已知限制
+
+- 纯文本邮件客户端看不到 HTML 签名（签名只写入 HTML 部分）
+- 移动邮件会删除本地记录，目标文件夹同步后重新入库（该邮件的总结与待办状态会丢失）
+- 自动总结仍需要手动点击「总结」
+- 知识库暂无跨邮件的实体索引
+
+---
+
+## v0.1.0 — 首个可安装版本
+
+把邮箱接进 DeepSeek Harness：实时收信、待跟进、Agent 总结归档、人工审批发信。
+
+### 安装
+
+```powershell
+# 方式一：release 附件里的 tgz（推荐）
+dsh plugin --profile desktop add file:./dsh-mail-plugin-0.1.0.tgz
+
+# 方式二：脚本
+pwsh -File scripts/install.ps1 -Profile desktop
+
+# 方式三：从源码打包
+node scripts/build-package.mjs
+dsh plugin --profile desktop add file:./dist/dsh-mail-plugin-0.1.0.tgz
+```
+
+### 本次包含
+
+- **收信**：IMAP IDLE 实时推送（约 30 秒）；POP3 按间隔轮询
+- **待跟进**：新邮件自动登记；附件、总结、已处理一处处理
+- **Agent 总结**：一键开会话，附件作为文件传给 Agent，按 8 类归档
+- **发信审批**：必须宿主弹窗由真人允许；无 HTTP 批准入口；审计记录批准来源
+- **附件**：元数据入库、按需下载（sha256 校验）、上传给会话
+- **检索**：FTS5 全文（中文子串回退）、线程归并、历史回溯
+- **数据管理**：备份/恢复、切换数据目录（含 WAL 一起复制）、30 天正文清理（有守卫）
+- **知识库**：总结 / 文档 / 表格 / 图片 / 日程 / 压缩文件 / 视频 / 其他，可搜索、折叠、删除
+- **安装**：tgz 打包安装、安装/卸载/升级脚本、中英双语 README
+
+### 已知限制
+
+- 只有 DSH 运行时才同步，没有独立后台服务
+- 摘要需要手动点「总结」；自动触发需要宿主开放 Agent 调用接口
+- PDF 文本提取只覆盖文本层，扫描件请把文件直接交给 Agent
+- POP3 不能按需取附件，删除只删本地副本
+- 知识库暂无跨邮件的实体索引
+
+### 数据库
+
+schema v12，升级时会自动备份数据库。

@@ -20,7 +20,7 @@ from mail_core.protocol import MailCoreError
 from mail_core.service import Service
 from mail_core.store import MIGRATIONS, SCHEMA_VERSION, SUMMARY_CATEGORIES, Store
 from tests.fake_servers import FakeImapServer, make_message
-from tests.support import workspace_temporary_directory
+from tests.support import install_test_crypto, workspace_temporary_directory
 
 PASSWORD = "s3cret-pass"
 
@@ -54,6 +54,7 @@ def _message(index: int, *, subject: str, date: str, from_addr: str = "sender@ex
 
 class SchemaV9MigrationTests(unittest.TestCase):
     def setUp(self):
+        install_test_crypto(self)
         self._tmp = workspace_temporary_directory()
         self.addCleanup(self._tmp.cleanup)
         self.tmp = Path(self._tmp.name)
@@ -80,6 +81,7 @@ class SyncTodoTests(unittest.TestCase):
     """The baseline rule is enforced by the sync layer, not by the UI."""
 
     def setUp(self):
+        install_test_crypto(self)
         self._tmp = workspace_temporary_directory()
         self.addCleanup(self._tmp.cleanup)
         self.service = Service(Path(self._tmp.name))
@@ -209,6 +211,7 @@ class SyncTodoTests(unittest.TestCase):
 
 class TodoApiTests(unittest.TestCase):
     def setUp(self):
+        install_test_crypto(self)
         self._tmp = workspace_temporary_directory()
         self.addCleanup(self._tmp.cleanup)
         self.service = Service(Path(self._tmp.name))
@@ -391,6 +394,7 @@ class TodoApiTests(unittest.TestCase):
 
 class SummaryApiTests(unittest.TestCase):
     def setUp(self):
+        install_test_crypto(self)
         self._tmp = workspace_temporary_directory()
         self.addCleanup(self._tmp.cleanup)
         self.service = Service(Path(self._tmp.name))
@@ -605,6 +609,7 @@ class SummaryApiTests(unittest.TestCase):
 
 class SummaryContextTests(unittest.TestCase):
     def setUp(self):
+        install_test_crypto(self)
         self._tmp = workspace_temporary_directory()
         self.addCleanup(self._tmp.cleanup)
         self.service = Service(Path(self._tmp.name))
