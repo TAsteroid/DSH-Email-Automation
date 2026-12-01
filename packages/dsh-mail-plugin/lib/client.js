@@ -23,9 +23,88 @@ window.__ModuleLoader__.load({
 
     const NS = 'mail'
     const PANEL_ID = 'mail-workspace'
-    /** 组件定义在 apply 之外，宿主上下文由 apply 注入到这个模块级变量。 */
-    let hostCtx = null
-    const API = '/api/dsh-mail'
+    /** 文档相对路径，兼容子路径挂载与反向代理（遵循 DSH 0.2.3 路由约定）。 */
+    const API = 'api/dsh-mail'
+
+    const defaultHostActions = {
+      openAgentSession: async () => ({ ok: false, error: 'session services unavailable' }),
+      fallbackToDraft: async (prompt, error) => {
+        try {
+          if (typeof navigator !== 'undefined' && navigator.clipboard) await navigator.clipboard.writeText(prompt)
+        } catch {
+          // ignore
+        }
+        return { opened: false, message: error && error.message ? `: ${error.message}` : '' }
+      },
+      canPickDirectory: false,
+      pickDirectory: async () => null,
+      selectPanel: () => {},
+      setBadgeCount: () => {},
+    }
+
+    const HostActionsContext = React.createContext(defaultHostActions)
+    const ThemeModeContext = React.createContext('dark')
+
+    /** 侧栏未读/待办角标可观察源（交由 DSH ui-renderer 绑定为 useBadgeCount）。 */
+    function createBadgeStore() {
+      let count = 0
+      const listeners = new Set()
+      return {
+        getSnapshot: () => count,
+        subscribe(listener) {
+          listeners.add(listener)
+          return () => listeners.delete(listener)
+        },
+        setCount(next) {
+          const normalized = Number.isFinite(Number(next)) && Number(next) > 0 ? Math.floor(Number(next)) : 0
+          if (normalized === count) return
+          count = normalized
+          for (const listener of [...listeners]) {
+            try {
+              listener()
+            } catch {
+              // ignore
+            }
+          }
+        },
+      }
+    }
+
+    /** 侧栏尾部非交互数字角标（sidebar.panellist.trailing，inline: true）。 */
+    function MailBadge({ wide = true, useBadgeCount }) {
+      const count = typeof useBadgeCount === 'function' ? useBadgeCount((value) => value) : 0
+      if (!count || count <= 0) return null
+      const label = count > 99 ? '99+' : String(count)
+      return h(
+        'span',
+        {
+          style: wide
+            ? {
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                minWidth: 18,
+                height: 18,
+                padding: '0 5px',
+                borderRadius: 999,
+                fontSize: 11,
+                fontWeight: 600,
+                lineHeight: 1,
+                background: 'var(--dsw-alias-brand-primary, #3b82f6)',
+                color: '#fff',
+              }
+            : {
+                display: 'inline-block',
+                width: 7,
+                height: 7,
+                borderRadius: 999,
+                background: 'var(--dsw-alias-brand-primary, #3b82f6)',
+              },
+          'aria-label': `${label}`,
+        },
+        wide ? label : null,
+      )
+    }
 
     // ---- 列宽 --------------------------------------------------------------
     const LAYOUT_KEY = 'dsh-mail:layouts'
@@ -1812,27 +1891,35 @@ window.__ModuleLoader__.load({
       return /<\s*img\b[^>]*\bsrc\s*=\s*["']?\s*https?:\/\//i.test(String(html || ''))
     }
 
-    /** 把邮件 HTML 包成可直接放进 sandbox iframe 的文档（严格 CSP、深色底、图片自适应）。 */
-    function emailHtmlDocument(html, { allowRemoteImages = false } = {}) {
+    /** 把邮件 HTML 包成可直接放进 sandbox iframe 的文档（严格 CSP、随 DSH 深浅主题适配、图片自适应）。 */
+    function emailHtmlDocument(html, { allowRemoteImages = false, theme = 'dark' } = {}) {
       const imgPolicy = allowRemoteImages ? 'img-src data: https: http:' : 'img-src data:'
       const csp = `default-src 'none'; style-src 'unsafe-inline'; ${imgPolicy}; font-src data:`
-      // 深色主题：直接把邮件 HTML 的背景/文字压成深色，图片保持原样
-      return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><style>
+      const isLight = theme === 'light'
+      const themeCss = isLight
+        ? `
+        html, html body{margin:0;padding:0;background:#ffffff !important;background-color:#ffffff !important;color:#1f2329 !important;
+          font-family:-apple-system,"Segoe UI",Arial,sans-serif;font-size:13px;line-height:1.6}
+        html body a, html body a *{color:#1a73e8 !important}
+        html body blockquote{border-left:2px solid #d0d7de !important;margin:12px 0 0;padding-left:10px}`
+        : `
         html, html body{margin:0;padding:0;background:#0f1115 !important;background-color:#0f1115 !important;color:#e6e6e6 !important;
           font-family:-apple-system,"Segoe UI",Arial,sans-serif;font-size:13px;line-height:1.6}
         html, body, html body *, html body *::before, html body *::after{background-color:transparent !important;color:#e6e6e6 !important;border-color:#3a3d42 !important}
         html body a, html body a *{color:#4c9aff !important}
+        html body blockquote{border-left:2px solid #444 !important;margin:12px 0 0;padding-left:10px}
+        html body *[class]{background-color:transparent !important;background-image:none !important}`
+      return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><style>${themeCss}
         html body img, html body svg, html body video, html body picture, html body canvas{
           max-width:100%;height:auto;background:transparent !important;filter:none !important}
-        html body blockquote{border-left:2px solid #444 !important;margin:12px 0 0;padding-left:10px}
         html body table{max-width:100%!important}
-        html body *[class]{background-color:transparent !important;background-image:none !important}
         html body pre, html body code{white-space:pre-wrap;word-break:break-word}
       </style></head><body>${sanitizeEmailHtml(html)}</body></html>`
     }
 
-    /** 只读渲染邮件 HTML：sandbox iframe + 严格 CSP（默认拦截远程追踪图），按内容自适应高度。 */
+    /** 只读渲染邮件 HTML：sandbox iframe + 严格 CSP（默认拦截远程追踪图），按内容自适应高度与主题。 */
     function MessageHtml({ t, html }) {
+      const theme = React.useContext(ThemeModeContext)
       const [height, setHeight] = React.useState(240)
       const [allowRemoteImages, setAllowRemoteImages] = React.useState(false)
       const remoteImgs = React.useMemo(() => hasRemoteImages(html), [html])
@@ -1884,7 +1971,7 @@ window.__ModuleLoader__.load({
         h('iframe', {
           title: t('bodyViewHtml'),
           sandbox: 'allow-same-origin',
-          srcDoc: emailHtmlDocument(html, { allowRemoteImages }),
+          srcDoc: emailHtmlDocument(html, { allowRemoteImages, theme }),
           onLoad: resize,
           style: { width: '100%', height, border: 'none', background: 'transparent', display: 'block' },
         }),
@@ -2899,6 +2986,7 @@ window.__ModuleLoader__.load({
         if (detail) setCompose(buildCompose(mode, detail, t))
       }
 
+      const hostActions = React.useContext(HostActionsContext)
       const [agentBusy, setAgentBusy] = React.useState(false)
 
       /** 把当前邮件交给 Agent：自定义提问可选，默认按「分析这封邮件」处理。 */
@@ -2913,11 +3001,11 @@ window.__ModuleLoader__.load({
           ].join('\n')
           const prompt = custom ? `${base}\n\n我的要求：${custom}` : base
           const email = extractEmail(detail.fromAddr)
-          const accountId = accountId || (accounts[0] && accounts[0].id) || ''
+          const targetAccountId = accountId || (accounts[0] && accounts[0].id) || ''
           const title = email || detail.fromAddr || detail.subject || '邮件会话'
-          const result = await openAgentSession({ prompt, email, title, messageId: detail.id, accountId })
+          const result = await hostActions.openAgentSession({ prompt, email, title, messageId: detail.id, accountId: targetAccountId })
           if (!result.ok) {
-            const fallback = await fallbackToDraft(prompt, result.error)
+            const fallback = await hostActions.fallbackToDraft(prompt, result.error)
             setNote(`${fallback.opened ? t('todoSessionDraftOpened') : t('todoSessionFailed')}${fallback.message}`)
           }
         } finally {
@@ -3230,111 +3318,168 @@ window.__ModuleLoader__.load({
 
     // ---- 待跟进 / 草稿箱 / 审批中心 / 知识库 --------------------------------
     /**
-     * 在 DSH 里打开（或复用）一条会话，并把提示词发过去；有 messageId 时顺带把
-     * 已下载的附件作为文件一起上传。收件箱、待跟进、通讯录共用这一条路径。
+     * 在 apply(ctx) 闭包中构造宿主动作集（不在模块级缓存 ctx，遵循 DSH Slots 隔离与 HMR 规范）。
+     * 附件上传优先走 DSH 0.2.3 的 ctx.fileUpload.upload，并回退到文档相对路径 api/session/uploadFileBinary。
      */
-    async function openAgentSession({ prompt, email = '', title = '', messageId = '', accountId = '' }) {
-      const sessions = hostCtx && hostCtx.get ? hostCtx.get('sessions') : undefined
-      const uiWorkspace = hostCtx && hostCtx.get ? hostCtx.get('uiWorkspace') : undefined
-      if (!sessions || !uiWorkspace) return { ok: false, error: 'session services unavailable' }
-      const workspaces = hostCtx.get ? hostCtx.get('workspaces') : undefined
+    function createHostActions(ctx, badgeStore) {
+      const getService = (key) => (ctx && typeof ctx.get === 'function' ? ctx.get(key) : ctx && ctx[key])
 
-      const snapshot = sessions.list && sessions.list.getSnapshot ? sessions.list.getSnapshot() : null
-      const alive = (id) => Boolean(id) && (!snapshot || !snapshot.byId || Boolean(snapshot.byId[id]))
+      async function openAgentSession({ prompt, email = '', title = '', messageId = '', accountId = '' }) {
+        const sessions = getService('sessions')
+        const uiWorkspace = getService('uiWorkspace')
+        if (!sessions || !uiWorkspace) return { ok: false, error: 'session services unavailable' }
+        const workspaces = getService('workspaces')
+        const fileUpload = getService('fileUpload')
 
-      // 1) 同一联系人已绑定的会话 → 直接复用
-      if (email) {
-        try {
-          const bound = (await call('/sessions/lookup', { email, accountId })).sessionId || ''
-          if (alive(bound)) {
-            uiWorkspace.openSession(bound)
-            return { ok: true }
-          }
-        } catch {
-          // 查不到就继续新建
-        }
-      }
+        const snapshot = sessions.list && sessions.list.getSnapshot ? sessions.list.getSnapshot() : null
+        const alive = (id) => Boolean(id) && (!snapshot || !snapshot.byId || Boolean(snapshot.byId[id]))
 
-      // 2) 确保邮件专用工作区存在
-      let workspaceId = ''
-      let workspacePath = ''
-      try {
-        const config = await call('/config/workspace', {})
-        workspaceId = config.workspaceId || ''
-        workspacePath = config.path || ''
-      } catch {
-        workspaceId = ''
-      }
-      if (!workspaceId && workspaces && workspacePath) {
-        try {
-          const created = await workspaces.create({ path: workspacePath })
-          workspaceId = created ? created.workspaceId || created.id || '' : ''
-          if (workspaceId) {
-            try {
-              await call('/config/workspace/set', { workspaceId })
-            } catch {
-              // 写不回去不影响本次使用
+        // 1) 同一联系人已绑定的会话 → 直接复用
+        if (email) {
+          try {
+            const bound = (await call('/sessions/lookup', { email, accountId })).sessionId || ''
+            if (alive(bound)) {
+              uiWorkspace.openSession(bound)
+              return { ok: true }
             }
-          }
-        } catch {
-          // 工作区建不了就退回默认会话
-        }
-      }
-
-      // 3) 建会话、命名、发送（附件作为文件随消息一起发）
-      const sessionId = await sessions.create(workspaceId ? { workspaceId } : {})
-      await sessions.using(sessionId, { source: 'controllerOperation' }, async (reference) => {
-        const binding = reference.binding || (reference.ready ? await reference.ready : null)
-        if (!binding || !binding.session) return
-        if (title) {
-          try {
-            await binding.session.rename(title)
           } catch {
-            // 重命名失败不影响使用
+            // 查不到就继续新建
           }
         }
-        const parts = [{ type: 'text', text: prompt }]
-        if (messageId) {
+
+        // 2) 确保邮件专用工作区存在
+        let workspaceId = ''
+        let workspacePath = ''
+        try {
+          const config = await call('/config/workspace', {})
+          workspaceId = config.workspaceId || ''
+          workspacePath = config.path || ''
+        } catch {
+          workspaceId = ''
+        }
+        if (!workspaceId && workspaces && workspacePath) {
           try {
-            const all = (await call('/attachments', { messageId })).attachments || []
-            const downloaded = all.filter((attachment) => attachment.fetchedAt && attachment.id).slice(0, 5)
-            for (const attachment of downloaded) {
+            const created = await workspaces.create({ path: workspacePath })
+            workspaceId = created ? created.workspaceId || created.id || '' : ''
+            if (workspaceId) {
               try {
-                const bytes = await fetch(`${API}/attachments/raw?id=${encodeURIComponent(attachment.id)}`)
-                if (!bytes.ok) continue
-                const blob = await bytes.blob()
-                if (!blob.size || blob.size > 25 * 1024 * 1024) continue
-                const uploadUrl = `/api/session/uploadFileBinary?sessionId=${encodeURIComponent(
-                  sessionId,
-                )}&name=${encodeURIComponent(attachment.filename || 'attachment')}`
-                const uploaded = await fetch(uploadUrl, {
-                  method: 'POST',
-                  headers: { 'content-type': 'application/octet-stream' },
-                  body: blob,
-                })
-                const json = await uploaded.json().catch(() => null)
-                const receiptId = json && json.ok && json.value ? json.value.receiptId : ''
-                if (receiptId) parts.push({ type: 'file', receiptId })
+                await call('/config/workspace/set', { workspaceId })
               } catch {
-                // 单个附件失败不影响其余
+                // 写不回去不影响本次使用
               }
             }
           } catch {
-            // 取附件列表失败就只发文字
+            // 工作区建不了就退回默认会话
           }
         }
-        await binding.session.prompt(parts, 'queue')
-      })
 
-      if (email && accountId) {
-        try {
-          await call('/sessions/bind', { accountId, email, sessionId, workspaceId, title })
-        } catch {
-          // 绑定失败下次会再建，不影响本次
+        // 3) 建会话、命名、发送（附件作为文件随消息一起发）
+        const sessionId = await sessions.create(workspaceId ? { workspaceId } : {})
+        await sessions.using(sessionId, { source: 'controllerOperation' }, async (reference) => {
+          const binding = reference.binding || (reference.ready ? await reference.ready : null)
+          if (!binding || !binding.session) return
+          if (title) {
+            try {
+              await binding.session.rename(title)
+            } catch {
+              // 重命名失败不影响使用
+            }
+          }
+          const parts = [{ type: 'text', text: prompt }]
+          if (messageId) {
+            try {
+              const all = (await call('/attachments', { messageId })).attachments || []
+              const downloaded = all.filter((attachment) => attachment.fetchedAt && attachment.id).slice(0, 5)
+              for (const attachment of downloaded) {
+                try {
+                  const bytes = await fetch(`${API}/attachments/raw?id=${encodeURIComponent(attachment.id)}`)
+                  if (!bytes.ok) continue
+                  const blob = await bytes.blob()
+                  if (!blob.size || blob.size > 25 * 1024 * 1024) continue
+                  let receiptId = ''
+                  if (fileUpload && typeof fileUpload.upload === 'function') {
+                    const res = await fileUpload.upload(sessionId, blob, attachment.filename || 'attachment')
+                    receiptId = res && res.ok && res.value ? res.value.receiptId || '' : ''
+                  } else {
+                    const uploadUrl = `api/session/uploadFileBinary?sessionId=${encodeURIComponent(
+                      sessionId,
+                    )}&name=${encodeURIComponent(attachment.filename || 'attachment')}`
+                    const uploaded = await fetch(uploadUrl, {
+                      method: 'POST',
+                      headers: { 'content-type': 'application/octet-stream' },
+                      body: blob,
+                    })
+                    const json = await uploaded.json().catch(() => null)
+                    receiptId = json && json.ok && json.value ? json.value.receiptId : ''
+                  }
+                  if (receiptId) parts.push({ type: 'file', receiptId })
+                } catch {
+                  // 单个附件失败不影响其余
+                }
+              }
+            } catch {
+              // 取附件列表失败就只发文字
+            }
+          }
+          await binding.session.prompt(parts, 'queue')
+        })
+
+        if (email && accountId) {
+          try {
+            await call('/sessions/bind', { accountId, email, sessionId, workspaceId, title })
+          } catch {
+            // 绑定失败下次会再建，不影响本次
+          }
         }
+        uiWorkspace.openSession(sessionId)
+        return { ok: true }
       }
-      uiWorkspace.openSession(sessionId)
-      return { ok: true }
+
+      async function fallbackToDraft(prompt, error) {
+        let opened = false
+        try {
+          const uiWorkspace = getService('uiWorkspace')
+          if (uiWorkspace && typeof uiWorkspace.startSession === 'function') {
+            uiWorkspace.startSession(undefined, { prompt, whenDraftExists: 'append' })
+            opened = true
+          }
+        } catch {
+          opened = false
+        }
+        try {
+          if (!opened && typeof navigator !== 'undefined' && navigator.clipboard) await navigator.clipboard.writeText(prompt)
+        } catch {
+          // 剪贴板也不可用时只能靠调用方的提示
+        }
+        try {
+          // eslint-disable-next-line no-console
+          console.warn('[dsh-mail] 打开会话失败:', error)
+        } catch {
+          // ignore
+        }
+        return { opened, message: error && error.message ? `: ${error.message}` : '' }
+      }
+
+      return {
+        openAgentSession,
+        fallbackToDraft,
+        get canPickDirectory() {
+          const uiWorkspace = getService('uiWorkspace')
+          return Boolean(uiWorkspace && typeof uiWorkspace.pickDirectory === 'function')
+        },
+        async pickDirectory() {
+          const uiWorkspace = getService('uiWorkspace')
+          if (!uiWorkspace || typeof uiWorkspace.pickDirectory !== 'function') return null
+          return uiWorkspace.pickDirectory()
+        },
+        selectPanel() {
+          const layout = getService('layout')
+          if (layout && typeof layout.selectPanel === 'function') layout.selectPanel(PANEL_ID)
+        },
+        setBadgeCount(next) {
+          if (badgeStore) badgeStore.setCount(next)
+        },
+      }
     }
 
     /** 从 "Name <a@b.com>" 里取出邮箱地址。 */
@@ -3400,31 +3545,6 @@ window.__ModuleLoader__.load({
         .replace(/&gt;/gi, '>')
         .replace(/\n{3,}/g, '\n\n')
         .trim()
-    }
-    /** 开会话失败时的兜底：新开一个带提示词草稿的会话；再不行就复制到剪贴板。 */
-    async function fallbackToDraft(prompt, error) {
-      let opened = false
-      try {
-        const uiWorkspace = hostCtx && hostCtx.get ? hostCtx.get('uiWorkspace') : undefined
-        if (uiWorkspace && typeof uiWorkspace.startSession === 'function') {
-          uiWorkspace.startSession(undefined, { prompt, whenDraftExists: 'append' })
-          opened = true
-        }
-      } catch {
-        opened = false
-      }
-      try {
-        if (!opened && typeof navigator !== 'undefined' && navigator.clipboard) await navigator.clipboard.writeText(prompt)
-      } catch {
-        // 剪贴板也不可用时只能靠调用方的提示
-      }
-      try {
-        // eslint-disable-next-line no-console
-        console.warn('[dsh-mail] 打开会话失败:', error)
-      } catch {
-        // ignore
-      }
-      return { opened, message: error && error.message ? `: ${error.message}` : '' }
     }
 
     /** 附件事项卡片：显示来源与大小，确认后才下载；也可以直接标为已处理。 */
@@ -3733,6 +3853,7 @@ window.__ModuleLoader__.load({
         }
       }
 
+      const hostActions = React.useContext(HostActionsContext)
       const [agentBusy, setAgentBusy] = React.useState(false)
 
       /** 待跟进卡片里的 Agent 对话框：自定义提问，留空按「处理这封邮件」。 */
@@ -3747,11 +3868,11 @@ window.__ModuleLoader__.load({
           ].join('\n')
           const prompt = custom ? `${base}\n\n我的要求：${custom}` : base
           const email = extractEmail(selected.fromAddr)
-          const accountId = selected.accountId || (accounts[0] && accounts[0].id) || ''
+          const targetAccountId = selected.accountId || (accounts[0] && accounts[0].id) || ''
           const title = email || selected.fromAddr || selected.subject || '邮件会话'
-          const result = await openAgentSession({ prompt, email, title, messageId: selected.messageId, accountId })
+          const result = await hostActions.openAgentSession({ prompt, email, title, messageId: selected.messageId, accountId: targetAccountId })
           if (!result.ok) {
-            const fallback = await fallbackToDraft(prompt, result.error)
+            const fallback = await hostActions.fallbackToDraft(prompt, result.error)
             setNote(`${fallback.opened ? t('todoSessionDraftOpened') : t('todoSessionFailed')}${fallback.message}`)
           }
         } finally {
@@ -3772,11 +3893,11 @@ window.__ModuleLoader__.load({
         ].join('\n')
 
         const email = extractEmail(item.fromAddr)
-        const accountId = item.accountId || (accounts[0] && accounts[0].id) || ''
+        const targetAccountId = item.accountId || (accounts[0] && accounts[0].id) || ''
         const title = item.contactName || email || item.fromAddr || item.subject || '邮件会话'
-        const result = await openAgentSession({ prompt, email, title, messageId: item.messageId, accountId })
+        const result = await hostActions.openAgentSession({ prompt, email, title, messageId: item.messageId, accountId: targetAccountId })
         if (result.ok) return
-        const fallback = await fallbackToDraft(prompt, result.error)
+        const fallback = await hostActions.fallbackToDraft(prompt, result.error)
         setNote(`${fallback.opened ? t('todoSessionDraftOpened') : t('todoSessionFailed')}${fallback.message}`)
       }
 
@@ -4705,6 +4826,7 @@ window.__ModuleLoader__.load({
         }
       }
 
+      const hostActions = React.useContext(HostActionsContext)
       const [agentBusy, setAgentBusy] = React.useState(false)
 
       /** 把联系人交给 Agent：按联系人邮箱复用会话（同一人后续讨论都在同一条里）。 */
@@ -4715,9 +4837,9 @@ window.__ModuleLoader__.load({
           const prompt = composePrompt()
           const email = extractEmail(draft.email)
           const title = draft.name || draft.email || '联系人'
-          const result = await openAgentSession({ prompt, email, title })
+          const result = await hostActions.openAgentSession({ prompt, email, title })
           if (!result.ok) {
-            const fallback = await fallbackToDraft(prompt, result.error)
+            const fallback = await hostActions.fallbackToDraft(prompt, result.error)
             setNote(`${fallback.opened ? t('todoSessionDraftOpened') : t('todoSessionFailed')}${fallback.message}`)
           }
         } finally {
@@ -6120,8 +6242,8 @@ window.__ModuleLoader__.load({
       const [note, setNote] = React.useState(null)
       const [busy, setBusy] = React.useState(false)
 
-      const uiWorkspace = hostCtx && hostCtx.get ? hostCtx.get('uiWorkspace') : undefined
-      const canPick = Boolean(uiWorkspace && typeof uiWorkspace.pickDirectory === 'function')
+      const hostActions = React.useContext(HostActionsContext)
+      const canPick = Boolean(hostActions && hostActions.canPickDirectory)
 
       React.useEffect(() => {
         loadPath()
@@ -6155,7 +6277,7 @@ window.__ModuleLoader__.load({
         setBusy(true)
         setNote(null)
         try {
-          const dir = await uiWorkspace.pickDirectory()
+          const dir = await hostActions.pickDirectory()
           if (dir) await apply(dir)
         } catch (error) {
           setNote(error.message)
@@ -6383,7 +6505,9 @@ window.__ModuleLoader__.load({
     }
 
     // ---- 面板 --------------------------------------------------------------
-    function MailPanel({ t }) {
+    function MailPanel({ t, hostActions, useTheme }) {
+      const actions = hostActions || defaultHostActions
+      const theme = typeof useTheme === 'function' ? useTheme((s) => (s && s.resolved === 'light' ? 'light' : 'dark')) : 'dark'
       const [tab, setTab] = React.useState('inbox')
       const [status, setStatus] = React.useState(null)
       const [error, setError] = React.useState(null)
@@ -6416,6 +6540,14 @@ window.__ModuleLoader__.load({
       React.useEffect(() => {
         reportUiState({ tab, accountId: accountId || '', messageId: '', folder: '' })
       }, [tab, accountId])
+
+      // 同步侧栏未读/待办角标计数
+      React.useEffect(() => {
+        if (!status) return
+        const pendingTodos = (status.todos && status.todos.pending && status.todos.pending.length) || 0
+        const unread = (status.counters && status.counters.unread) || 0
+        actions.setBadgeCount(pendingTodos > 0 ? pendingTodos : unread)
+      }, [status, actions])
 
       // 新邮件待办 → Windows 通知（单封一条，标题=主题，正文=发件人）
       const notifiedOnce = React.useRef(false)
@@ -6461,7 +6593,7 @@ window.__ModuleLoader__.load({
               })
               notification.onclick = () => {
                 try {
-                  if (hostCtx && hostCtx.layout) hostCtx.layout.selectPanel(PANEL_ID)
+                  actions.selectPanel()
                   setTab('todo')
                   window.focus()
                 } catch {
@@ -6482,7 +6614,7 @@ window.__ModuleLoader__.load({
             })
             .catch(() => {})
         }
-      }, [status])
+      }, [status, actions])
 
       // 实时事件：Core 的 IDLE 收到新邮件时立即刷新界面
       React.useEffect(() => {
@@ -6545,7 +6677,7 @@ window.__ModuleLoader__.load({
       else if (tab === 'contacts') content = h(ContactsView, { t, status, accountId, onSelectAccount: setAccountId })
       else content = h(SettingsView, { t, status, onRefresh: refresh })
 
-      return h(
+      const panelNode = h(
         'div',
         { style: styles.panel },
         h('style', { dangerouslySetInnerHTML: { __html: SELECT_CSS } }),
@@ -6605,11 +6737,18 @@ window.__ModuleLoader__.load({
                 h(ApprovalsRail, { t, status, onRefresh: refresh }),
               ),
       )
+
+      return h(
+        HostActionsContext.Provider,
+        { value: actions },
+        h(ThemeModeContext.Provider, { value: theme }, panelNode),
+      )
     }
 
     function apply(ctx) {
-      hostCtx = ctx
       const t = ctx.locale ? ctx.locale.bind(NS) : (key) => key
+      const badgeStore = createBadgeStore()
+      const hostActions = createHostActions(ctx, badgeStore)
 
       if (ctx.locale && typeof ctx.locale.register === 'function') {
         ctx.effect(() => {
@@ -6625,7 +6764,7 @@ window.__ModuleLoader__.load({
             name: 'main',
             key: PANEL_ID,
             locale: NS,
-            inject: () => ({ t }),
+            inject: () => ({ t, hostActions }),
           },
           MailPanel,
         ),
@@ -6644,14 +6783,28 @@ window.__ModuleLoader__.load({
           MailIcon,
         ),
       )
+
+      // 侧栏未读/待办角标：list（inline），id 与面板相同
+      ctx.slots.inject('sidebar.panellist.trailing', () =>
+        ctx.slots.register(
+          {
+            name: 'sidebar.panellist.trailing',
+            id: PANEL_ID,
+            order: 30,
+            inject: () => ({ hooks: { badgeCount: badgeStore } }),
+          },
+          MailBadge,
+        ),
+      )
     }
 
     return {
-      inject: ['slots', 'locale'],
+      inject: ['slots', 'locale', 'theme'],
       apply,
       // 仅用于本地渲染测试（scripts/verify-client.mjs）；宿主只读 inject / apply。
       __test: {
         MailPanel,
+        MailBadge,
         ConfirmDialog,
         AttachmentCard,
         MailTodoCard,
@@ -6667,6 +6820,7 @@ window.__ModuleLoader__.load({
         SearchView,
         MessageList,
         MessageDetail,
+        MessageHtml,
         ThreadBubbles,
         splitQuoted,
         buildCompose,
@@ -6676,6 +6830,11 @@ window.__ModuleLoader__.load({
         cidToDisplay,
         displayToCid,
         sanitizeEmailHtml,
+        emailHtmlDocument,
+        signaturePreviewDoc,
+        createBadgeStore,
+        createHostActions,
+        API,
         ComposeModal,
         AgentMailComposer,
         TodoView,

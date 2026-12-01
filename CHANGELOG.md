@@ -24,6 +24,17 @@
   - `mail_core/signature.py` 由正则黑名单升级为基于标准库 `html.parser` 的白名单标签/属性/协议清洗器。
 - **跨平台测试贯通**：为非 Windows 测试环境补充测试专用加密桩（生产代码 `crypto.py` 仍保持非 Windows 拒绝），并修正 `scripts/verify-host.mjs` 跨平台路径断言，Linux / CI 可全量跑通单测与验证脚本。
 
+### Client 运行时与 Config Schema 对齐（DSH 0.2.3+）
+
+- **导出 Schemastery `Config` Schema**：新增 `lib/config.js` 并声明 `peerDependencies`（`@deepseek-ai/schemastery`、`react@^19.3.1`、`react-dom@^19.3.1`），支持 DSH 加载期配置校验与设置页集成。
+- **工具协作取消**：全部 19 个 Agent 工具透传 `exec.signal` 并在中止时原样抛出 `AbortError`，对齐 DSH 工具流水线 `TOOL_ABORTED` 契约。
+- **Client 规范化与 React 19 升级**：
+  - 消除模块级 `hostCtx` 变量，改在 `apply(ctx)` 闭包构造宿主动作集经 Slot `inject` + React Context 传递，兼容 HMR。
+  - HTTP / SSE 路径改为文档相对路径 `api/dsh-mail`，附件上传优先调用 DSH `ctx.fileUpload.upload`。
+  - 接入 DSH `useTheme`（`theme` 服务），邮件 HTML 预览随宿主深浅主题自适应切换。
+  - 注册 `sidebar.panellist.trailing` Slot，在 DSH 左侧导航栏直接展示未读/待办数字角标。
+  - 客户端渲染测试依赖升级至 **React 19.3.1**。
+
 ---
 
 ## v0.3.0 — 富文本编辑与 HTML 邮件阅读

@@ -64,11 +64,14 @@ function checkRegistrations(id, module, dictionaries, registrations) {
   )
   const main = registrations.find((entry) => entry.options.name === 'main')
   const panellist = registrations.find((entry) => entry.options.name === 'sidebar.panellist')
+  const trailing = registrations.find((entry) => entry.options.name === 'sidebar.panellist.trailing')
   check(Boolean(main), '没有注册 main 面板')
   check(Boolean(panellist), '没有注册 sidebar.panellist 入口')
+  check(Boolean(trailing), '没有注册 sidebar.panellist.trailing 角标入口')
   check(Boolean(main && panellist && main.options.key === panellist.options.id), 'main.key 与 sidebar.panellist.id 必须相同')
+  check(Boolean(trailing && main && trailing.options.id === main.options.key), 'sidebar.panellist.trailing.id 必须与 main.key 相同')
   check(Boolean(panellist && typeof panellist.options.label === 'function'), 'panellist.label 应为函数')
-  return { main, panellist }
+  return { main, panellist, trailing }
 }
 
 // ===========================================================================
@@ -88,6 +91,20 @@ function hookKey() {
 
 const reactShim = {
   createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }),
+  createContext(defaultValue) {
+    const context = { _currentValue: defaultValue }
+    context.Provider = ({ value, children }) => {
+      const previous = context._currentValue
+      context._currentValue = value
+      try {
+        return render(children)
+      } finally {
+        context._currentValue = previous
+      }
+    }
+    return context
+  },
+  useContext: (context) => context._currentValue,
   useState(initial) {
     const key = hookKey()
     if (!hookStates.has(key)) hookStates.set(key, typeof initial === 'function' ? initial() : initial)
@@ -118,7 +135,7 @@ function render(node) {
     currentComponent = type
     hookCursor = 0
     try {
-      return render(type({ ...props }))
+      return render(type({ ...props, children }))
     } finally {
       currentComponent = savedComponent
       hookCursor = savedCursor
@@ -454,7 +471,7 @@ function runRealReactPass() {
     const composeRich = renderToStaticMarkup(h(views.ComposeModal, { t, initial: { mode: 'reply', to: 'a@b.com', cc: '', subject: 'Re: x', body: '正文' }, onClose: () => {} }))
     check(composeRich.includes('t:mail.composeInsertSignature'), '[真实渲染] 编辑器应有「插入签名」')
     check(composeRich.includes('t:mail.composeSourceOn'), '[真实渲染] 编辑器应有「HTML 源码」切换')
-    check(composeRich.includes('contenteditable'), '[真实渲染] 编辑器应为富文本可编辑区')
+    check(composeRich.toLowerCase().includes('contenteditable'), '[真实渲染] 编辑器应为富文本可编辑区')
     const noSelectionMarkup = renderToStaticMarkup(h(views.MessageDetail, { t, message: null }))
     check(noSelectionMarkup.includes('t:mail.selectMessage'), '[真实渲染] 未选中时应显示占位')
 
@@ -867,6 +884,30 @@ function runRealReactPass() {
 
     const idleTopBar = renderToStaticMarkup(h(views.TopBar, { t, status: statusPayload, onRefresh: () => {} }))
     check(idleTopBar.includes('t:mail.pendingAi 0'), '[真实渲染] 无积压时顶栏应显示 0')
+
+    // Phase B: DSH 0.2.3 契约（React 19、文档相对路径、侧栏角标、HTML CSP 与深浅主题）
+    check(String(React.version).startsWith('19.'), `[真实渲染] 应运行在 React 19，实际 ${React.version}`)
+    check(views.API === 'api/dsh-mail', `[真实渲染] API 应使用文档相对路径 api/dsh-mail，实际 ${views.API}`)
+
+    const badgeStore = views.createBadgeStore()
+    badgeStore.setCount(7)
+    const badgeWide = renderToStaticMarkup(
+      h(views.MailBadge, { wide: true, useBadgeCount: (sel) => sel(badgeStore.getSnapshot()) }),
+    )
+    check(badgeWide.includes('>7<'), `[真实渲染] 侧栏宽模式角标应显示 7，实际 ${badgeWide}`)
+    const badgeZero = renderToStaticMarkup(
+      h(views.MailBadge, { wide: true, useBadgeCount: () => 0 }),
+    )
+    check(badgeZero === '', '[真实渲染] 角标计数为 0 时不应渲染元素')
+
+    const darkDoc = views.emailHtmlDocument('<p>Hello</p><img src="https://track.example/p.png">')
+    check(darkDoc.includes("default-src 'none'"), '[真实渲染] HTML 邮件必须带严格 CSP')
+    check(darkDoc.includes('img-src data:;'), '[真实渲染] 默认应拦截外部远程图片')
+    check(darkDoc.includes('#0f1115'), '[真实渲染] 深色主题应使用深色画布')
+
+    const lightDoc = views.emailHtmlDocument('<p>Hello</p>', { allowRemoteImages: true, theme: 'light' })
+    check(lightDoc.includes('img-src data: https: http:'), '[真实渲染] 开启外部图片后应放行 https/http')
+    check(lightDoc.includes('#ffffff'), '[真实渲染] 浅色主题应使用浅色画布')
   } finally {
     console.error = originalError
   }
