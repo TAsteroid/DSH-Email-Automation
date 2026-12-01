@@ -16,7 +16,7 @@ import { dirname, join } from 'node:path'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const hostPath = join(here, '..', 'packages', 'dsh-mail-plugin', 'lib', 'index.js')
-const { apply, inject, name } = await import(`file://${hostPath.replace(/\\/g, '/')}`)
+const { apply, inject, name, Config } = await import(`file://${hostPath.replace(/\\/g, '/')}`)
 
 const failures = []
 const check = (condition, message) => {
@@ -1141,6 +1141,35 @@ const setFraction = await invoke('/api/dsh-mail/config/sync-interval', {
   body: JSON.stringify({ minutes: 1.5 }),
 })
 check(setFraction && setFraction.status === 400, `小数应 400，实际 ${setFraction && setFraction.status}`)
+
+// ---- Schemastery Config 校验 ----------------------------------------------
+check(typeof Config === 'function', '应导出 Schemastery Config schema')
+if (typeof Config === 'function') {
+  const defaults = Config({})
+  check(defaults.syncIntervalMs === 300_000, `Config 默认同步间隔应为 300000，实际 ${defaults.syncIntervalMs}`)
+  check(defaults.dataDir === '', 'Config 默认 dataDir 应为空串')
+  let badRejected = false
+  try {
+    Config({ syncIntervalMs: -5 })
+  } catch {
+    badRejected = true
+  }
+  check(badRejected, 'Config 应拒绝负数 syncIntervalMs')
+}
+
+// ---- 工具 exec.signal 协作取消 ---------------------------------------------
+const abortCheckTool = tools.get('mail_accounts')
+if (abortCheckTool) {
+  const ac = new AbortController()
+  ac.abort('cancelled-by-test')
+  let aborted = false
+  try {
+    await abortCheckTool.execute({}, { signal: ac.signal })
+  } catch (error) {
+    aborted = error && (error.name === 'AbortError' || error.code === 'ABORTED')
+  }
+  check(aborted, '已中止的 exec.signal 应抛出 AbortError 供宿主记录 TOOL_ABORTED')
+}
 
 // ---- 定时器 ---------------------------------------------------------------
 check(intervals.length === 1, `应注册 1 个心跳定时器，实际 ${intervals.length}`)

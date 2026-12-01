@@ -15,6 +15,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createCoreClient } from './core-client.js'
+export { Config } from './config.js'
 
 export const name = 'dsh-mail-plugin'
 
@@ -26,14 +27,6 @@ export const inject = ['tools', 'webServer', 'timer', 'subprocess', 'configEdito
  * 只有 Agent 工具 `mail_send_draft` 能真正发信，而且必须先经过宿主的用户审批
  * （`ctx.approval.request`，答复方是 DSH 界面的真人）。
  * 本机 HTTP 路由**不提供**批准/执行入口，否则 Agent 用命令行即可自我批准。
- */
-
-/**
- * 配置从 profile 的 patch 行读取，这里做防御式解析（缺省/类型不对都回落到默认）。
- *
- * 注意：暂时没有 `export const Config`。宿主校验 Config 要用 @deepseek-ai/schemastery，
- * 而本地目录安装的插件（pnpm link）在真实路径下解析不到 profile 的 node_modules，
- * 顶层 import 会直接让插件加载失败。等打包成正式依赖后再补 schema。
  */
 
 const API_PREFIX = '/api/dsh-mail'
@@ -284,12 +277,19 @@ export function apply(ctx, config) {
     }
   }
 
-  /** 统一把 Core 调用包成 { available, value | reason }，工具和路由共用。 */
+  /** 统一把 Core 调用包成 { available, value | reason }，工具和路由共用；AbortError 原样抛出供 DSH 记录 TOOL_ABORTED。 */
   async function callCore(method, params, options) {
+    if (options?.signal?.aborted) {
+      const abortError = new Error(typeof options.signal.reason === 'string' ? options.signal.reason : `${method} aborted`)
+      abortError.name = 'AbortError'
+      abortError.code = 'ABORTED'
+      throw abortError
+    }
     try {
       await ensureCore()
       return { available: true, value: await core.request(method, params, options) }
     } catch (error) {
+      if (error?.name === 'AbortError' || error?.code === 'ABORTED') throw error
       ready = core.state === 'ready'
       readyError = { code: error?.code ?? 'INTERNAL', message: error?.message ?? String(error) }
       return { available: false, reason: readyError }
@@ -514,14 +514,15 @@ export function apply(ctx, config) {
     }
   }
 
-  async function snapshot() {
+  async function snapshot({ signal } = {}) {
+    const opts = signal ? { signal } : undefined
     const coreStatus = core.status()
-    const accounts = ready ? await callCore('account.list') : { available: false, reason: readyError }
-    const sync = ready ? await callCore('sync.status') : { available: false, reason: readyError }
-    const approvals = ready ? await callCore('approval.list') : { available: false, reason: readyError }
-    const drafts = ready ? await callCore('draft.list', {}) : { available: false, reason: readyError }
-    const attachments = ready ? await callCore('attachment.list', { pendingOnly: true }) : { available: false, reason: readyError }
-    const todos = ready ? await callCore('todo.list', { state: 'pending', limit: 100 }) : { available: false, reason: readyError }
+    const accounts = ready ? await callCore('account.list', undefined, opts) : { available: false, reason: readyError }
+    const sync = ready ? await callCore('sync.status', undefined, opts) : { available: false, reason: readyError }
+    const approvals = ready ? await callCore('approval.list', undefined, opts) : { available: false, reason: readyError }
+    const drafts = ready ? await callCore('draft.list', {}, opts) : { available: false, reason: readyError }
+    const attachments = ready ? await callCore('attachment.list', { pendingOnly: true }, opts) : { available: false, reason: readyError }
+    const todos = ready ? await callCore('todo.list', { state: 'pending', limit: 100 }, opts) : { available: false, reason: readyError }
     const counters = (sync.available && sync.value?.counters) || {
       accounts: 0,
       messages: 0,
@@ -583,6 +584,8 @@ export function apply(ctx, config) {
   }, 'mail: core process')
 
   // 2) Agent 工具（只读；账号写入只走 UI）
+  const callCoreFor = (exec, method, params, options) =>
+    callCore(method, params, { ...options, signal: exec?.signal })
   ctx.effect(
     () =>
       ctx.tools.register({
@@ -629,8 +632,8 @@ export function apply(ctx, config) {
         },
         timeoutMs: 30_000,
         isConcurrencySafe: () => true,
-        async execute() {
-          const value = await snapshot()
+        async execute(_args, exec) {
+          const value = await snapshot({ signal: exec?.signal })
           return {
             phase: value.phase,
             core: { ...value.core, error: value.core.error ? value.core.error.message : '' },
@@ -672,8 +675,8 @@ export function apply(ctx, config) {
         },
         timeoutMs: 20_000,
         isConcurrencySafe: () => true,
-        async execute() {
-          const result = await callCore('account.list')
+        async execute(_args, exec) {
+          const result = await callCoreFor(exec, 'account.list')
           if (!result.available) return { available: false, reason: result.reason.message, accounts: [] }
           return { available: true, reason: '', accounts: result.value?.accounts ?? [] }
         },
@@ -712,8 +715,8 @@ export function apply(ctx, config) {
         },
         timeoutMs: 45_000,
         isConcurrencySafe: () => false,
-        async execute(args) {
-          const result = await callCore('account.test', { id: args.accountId })
+        async execute(args, exec) {
+          const result = await callCoreFor(exec, 'account.test', { id: args.accountId })
           if (!result.available) return { available: false, reason: result.reason.message, folders: [] }
           return { available: true, reason: '', folders: result.value?.folders ?? [] }
         },
@@ -767,15 +770,15 @@ export function apply(ctx, config) {
         },
         timeoutMs: 120_000,
         isConcurrencySafe: () => false,
-        async execute(args) {
+        async execute(args, exec) {
           const folder = typeof args.folder === 'string' && args.folder.trim() ? args.folder.trim() : 'INBOX'
           if (args.reset === true) {
-            const cleared = await callCore('sync.reset', { accountId: args.accountId, folder }, { timeoutMs: SYNC_TIMEOUT_MS })
+            const cleared = await callCoreFor(exec, 'sync.reset', { accountId: args.accountId, folder }, { timeoutMs: SYNC_TIMEOUT_MS })
             if (!cleared.available) {
               return { available: false, reason: cleared.reason.message, fetched: 0, stored: 0, skipped: 0, lastUid: 0 }
             }
           }
-          const result = await callCore(
+          const result = await callCoreFor(exec, 
             'sync.run',
             {
               accountId: args.accountId,
@@ -841,8 +844,8 @@ export function apply(ctx, config) {
         },
         timeoutMs: 30_000,
         isConcurrencySafe: () => true,
-        async execute(args) {
-          const result = await callCore('message.list', {
+        async execute(args, exec) {
+          const result = await callCoreFor(exec, 'message.list', {
             accountId: args.accountId,
             folder: args.folder,
             limit: args.limit,
@@ -890,8 +893,8 @@ export function apply(ctx, config) {
         },
         timeoutMs: 30_000,
         isConcurrencySafe: () => true,
-        async execute(args) {
-          const result = await callCore('message.get', { id: args.id })
+        async execute(args, exec) {
+          const result = await callCoreFor(exec, 'message.get', { id: args.id })
           if (!result.available) return { available: false, reason: result.reason.message }
           const value = result.value ?? {}
           return {
@@ -947,8 +950,8 @@ export function apply(ctx, config) {
         },
         timeoutMs: 30_000,
         isConcurrencySafe: () => true,
-        async execute(args) {
-          const result = await callCore('message.search', {
+        async execute(args, exec) {
+          const result = await callCoreFor(exec, 'message.search', {
             query: args.query,
             limit: args.limit,
             offset: args.offset,
@@ -996,8 +999,8 @@ export function apply(ctx, config) {
         },
         timeoutMs: 20_000,
         isConcurrencySafe: () => true,
-        async execute() {
-          const result = await callCore('contact.list', {})
+        async execute(_args, exec) {
+          const result = await callCoreFor(exec, 'contact.list', {})
           if (!result.available) return { available: false, reason: result.reason.message, contacts: [] }
           return { available: true, reason: '', contacts: result.value?.contacts ?? [] }
         },
@@ -1043,7 +1046,7 @@ export function apply(ctx, config) {
         },
         timeoutMs: 20_000,
         isConcurrencySafe: () => false,
-        async execute(args) {
+        async execute(args, exec) {
           const params = {
             accountId: args.accountId,
             to: args.to,
@@ -1052,7 +1055,7 @@ export function apply(ctx, config) {
             body: args.body,
           }
           if (typeof args.draftId === 'string' && args.draftId.trim()) params.draftId = args.draftId.trim()
-          const result = await callCore('draft.save', params)
+          const result = await callCoreFor(exec, 'draft.save', params)
           if (!result.available) return { available: false, reason: result.reason.message }
           return {
             available: true,
@@ -1099,10 +1102,10 @@ export function apply(ctx, config) {
         },
         timeoutMs: 20_000,
         isConcurrencySafe: () => true,
-        async execute(args) {
+        async execute(args, exec) {
           const params = { draftId: args.draftId }
           if (args.ttlMinutes !== undefined) params.ttlMinutes = args.ttlMinutes
-          const result = await callCore('approval.request', params)
+          const result = await callCoreFor(exec, 'approval.request', params)
           if (!result.available) return { available: false, reason: result.reason.message }
           return {
             available: true,
@@ -1151,13 +1154,13 @@ export function apply(ctx, config) {
         isConcurrencySafe: () => false,
         async execute(args, exec) {
           const fail = (reason) => ({ available: false, reason, sent: false, messageId: '' })
-          const draft = await callCore('draft.get', { id: args.draftId })
+          const draft = await callCoreFor(exec, 'draft.get', { id: args.draftId })
           if (!draft.available) return fail(draft.reason.message)
           const value = draft.value || {}
 
           let approvalId = typeof args.approvalId === 'string' ? args.approvalId.trim() : ''
           if (!approvalId) {
-            const requested = await callCore('approval.request', { draftId: args.draftId })
+            const requested = await callCoreFor(exec, 'approval.request', { draftId: args.draftId })
             if (!requested.available) return fail(requested.reason.message)
             approvalId = requested.value?.id ?? ''
           }
@@ -1185,9 +1188,9 @@ export function apply(ctx, config) {
           })
           if (outcome !== 'allowed-once') return fail(`user did not approve (${outcome})`)
 
-          const approved = await callCore('approval.approve', { id: approvalId, decidedVia: 'prompt', decidedBy: 'user' })
+          const approved = await callCoreFor(exec, 'approval.approve', { id: approvalId, decidedVia: 'prompt', decidedBy: 'user' })
           if (!approved.available) return fail(approved.reason.message)
-          const executed = await callCore('action.execute', { approvalId }, { timeoutMs: 120_000 })
+          const executed = await callCoreFor(exec, 'action.execute', { approvalId }, { timeoutMs: 120_000 })
           if (!executed.available) return fail(executed.reason.message)
 
           await syncSentFolders()
@@ -1250,7 +1253,7 @@ export function apply(ctx, config) {
         },
         timeoutMs: 20_000,
         isConcurrencySafe: () => true,
-        async execute() {
+        async execute(_args, exec) {
           const base = {
             available: true,
             reason: '',
@@ -1265,7 +1268,7 @@ export function apply(ctx, config) {
             threadId: '',
           }
           if (!uiState.messageId) return base
-          const result = await callCore('message.get', { id: uiState.messageId })
+          const result = await callCoreFor(exec, 'message.get', { id: uiState.messageId })
           if (!result.available) return { ...base, available: false, reason: result.reason.message }
           const brief = messageBrief(result.value)
           return {
@@ -1335,12 +1338,12 @@ export function apply(ctx, config) {
           if (!threadId) {
             const sourceId = typeof args.messageId === 'string' && args.messageId.trim() ? args.messageId.trim() : uiState.messageId
             if (!sourceId) return { available: false, reason: 'no messageId or threadId given and nothing is selected', threadId: '', subject: '', messages: [] }
-            const message = await callCore('message.get', { id: sourceId })
+            const message = await callCoreFor(exec, 'message.get', { id: sourceId })
             if (!message.available) return { available: false, reason: message.reason.message, threadId: '', subject: '', messages: [] }
             threadId = message.value?.threadId ?? ''
             if (!threadId) return { available: false, reason: 'message has no threadId', threadId: '', subject: '', messages: [] }
           }
-          const result = await callCore('thread.get', { threadId })
+          const result = await callCoreFor(exec, 'thread.get', { threadId })
           if (!result.available) return { available: false, reason: result.reason.message, threadId, subject: '', messages: [] }
           const limit = Number.isInteger(args.limit) && args.limit > 0 ? args.limit : 30
           const messages = (result.value?.messages ?? []).slice(0, limit).map((message) => ({
@@ -1413,10 +1416,10 @@ export function apply(ctx, config) {
         },
         timeoutMs: 60_000,
         isConcurrencySafe: () => true,
-        async execute(args) {
+        async execute(args, exec) {
           const id = typeof args.messageId === 'string' && args.messageId.trim() ? args.messageId.trim() : uiState.messageId
           if (!id) return { available: false, reason: 'no messageId given and nothing is selected', source: null, items: [] }
-          const source = await callCore('message.get', { id })
+          const source = await callCoreFor(exec, 'message.get', { id })
           if (!source.available) return { available: false, reason: source.reason.message, source: null, items: [] }
           const message = source.value ?? {}
           const limit = Number.isInteger(args.limit) && args.limit > 0 ? args.limit : 10
@@ -1438,7 +1441,7 @@ export function apply(ctx, config) {
 
           // 1) 同线程
           if (message.threadId) {
-            const thread = await callCore('thread.get', { threadId: message.threadId })
+            const thread = await callCoreFor(exec, 'thread.get', { threadId: message.threadId })
             if (thread.available) {
               for (const peer of thread.value?.messages ?? []) add(peer, '同一对话')
             }
@@ -1447,7 +1450,7 @@ export function apply(ctx, config) {
           // 2) 同主题
           const core = subjectCore(message.subject)
           if (core.length > 1) {
-            const bySubject = await callCore('message.search', { query: core, limit: 20 })
+            const bySubject = await callCoreFor(exec, 'message.search', { query: core, limit: 20 })
             if (bySubject.available) {
               for (const hit of bySubject.value?.messages ?? []) add(hit, `主题相关：${core}`)
             }
@@ -1456,17 +1459,17 @@ export function apply(ctx, config) {
           // 3) 同发件人 / 通讯录里的公司
           const sender = String(message.fromAddr || '')
           if (sender) {
-            const bySender = await callCore('message.search', { query: sender, limit: 20 })
+            const bySender = await callCoreFor(exec, 'message.search', { query: sender, limit: 20 })
             if (bySender.available) {
               for (const hit of bySender.value?.messages ?? []) add(hit, `同一发件人：${sender}`)
             }
-            const contacts = await callCore('contact.list', {})
+            const contacts = await callCoreFor(exec, 'contact.list', {})
             if (contacts.available) {
               const match = (contacts.value?.contacts ?? []).find(
                 (contact) => String(contact.email || '').toLowerCase() === sender.toLowerCase(),
               )
               if (match?.company) {
-                const byCompany = await callCore('message.search', { query: match.company, limit: 20 })
+                const byCompany = await callCoreFor(exec, 'message.search', { query: match.company, limit: 20 })
                 if (byCompany.available) {
                   for (const hit of byCompany.value?.messages ?? []) add(hit, `同一公司：${match.company}`)
                 }
@@ -1540,10 +1543,10 @@ export function apply(ctx, config) {
         },
         timeoutMs: 20_000,
         isConcurrencySafe: () => true,
-        async execute(args) {
+        async execute(args, exec) {
           const messageId = typeof args.messageId === 'string' && args.messageId.trim() ? args.messageId.trim() : uiState.messageId
           if (!messageId) return { available: false, reason: 'no messageId given and nothing is selected', messageId: '', attachments: [] }
-          const result = await callCore('attachment.list', { messageId })
+          const result = await callCoreFor(exec, 'attachment.list', { messageId })
           if (!result.available) return { available: false, reason: result.reason.message, messageId, attachments: [] }
           const attachments = (result.value?.attachments ?? []).map((item) => ({
             id: item.id ?? '',
@@ -1601,10 +1604,10 @@ export function apply(ctx, config) {
         },
         timeoutMs: 60_000,
         isConcurrencySafe: () => true,
-        async execute(args) {
+        async execute(args, exec) {
           const params = { id: args.attachmentId }
           if (args.maxChars !== undefined) params.maxChars = args.maxChars
-          const result = await callCore('attachment.text', params, { timeoutMs: 60_000 })
+          const result = await callCoreFor(exec, 'attachment.text', params, { timeoutMs: 60_000 })
           if (!result.available) {
             return { available: false, reason: result.reason.message, filename: '', kind: '', chars: 0, truncated: false, text: '' }
           }
@@ -1670,10 +1673,10 @@ export function apply(ctx, config) {
         },
         timeoutMs: 60_000,
         isConcurrencySafe: () => true,
-        async execute(args) {
+        async execute(args, exec) {
           const messageId = typeof args.messageId === 'string' && args.messageId.trim() ? args.messageId.trim() : uiState.messageId
           if (!messageId) return { available: false, reason: 'no messageId given and nothing is selected', hasHistory: false }
-          const result = await callCore('summary.context', { messageId }, { timeoutMs: 60_000 })
+          const result = await callCoreFor(exec, 'summary.context', { messageId }, { timeoutMs: 60_000 })
           if (!result.available) return { available: false, reason: result.reason.message, hasHistory: false }
           const value = result.value || {}
           return {
@@ -1728,13 +1731,13 @@ export function apply(ctx, config) {
         },
         timeoutMs: 30_000,
         isConcurrencySafe: () => false,
-        async execute(args) {
+        async execute(args, exec) {
           const messageId = typeof args.messageId === 'string' && args.messageId.trim() ? args.messageId.trim() : uiState.messageId
           if (!messageId) return { available: false, reason: 'no messageId given and nothing is selected', id: '', createdAt: '', categories: SUMMARY_CATEGORIES }
           if (!SUMMARY_CATEGORIES.includes(args.category)) {
             return { available: false, reason: `category must be one of ${SUMMARY_CATEGORIES.join('/')}`, id: '', createdAt: '', categories: SUMMARY_CATEGORIES }
           }
-          const result = await callCore('summary.save', {
+          const result = await callCoreFor(exec, 'summary.save', {
             messageId,
             category: args.category,
             summary: args.summary,
@@ -1779,10 +1782,10 @@ export function apply(ctx, config) {
         },
         timeoutMs: 20_000,
         isConcurrencySafe: () => false,
-        async execute(args) {
+        async execute(args, exec) {
           const messageId = typeof args.messageId === 'string' && args.messageId.trim() ? args.messageId.trim() : uiState.messageId
           if (!messageId) return { available: false, reason: 'no messageId given and nothing is selected', messageId: '', state: '' }
-          const result = await callCore('todo.set', { messageId, state: 'done' })
+          const result = await callCoreFor(exec, 'todo.set', { messageId, state: 'done' })
           if (!result.available) return { available: false, reason: result.reason.message, messageId, state: '' }
           return { available: true, reason: '', messageId, state: result.value?.state ?? 'done' }
         },

@@ -1,0 +1,30 @@
+/**
+ * dsh-mail-plugin — Cordis Config Schema（@deepseek-ai/schemastery）
+ *
+ * 导出标准 Schemastery schema，使 DSH Loader 在插件加载期校验配置、填充默认值，
+ * 并支持在设置页与 ConfigEditor 中按 schema 校验修改。
+ */
+
+import Schema from '@deepseek-ai/schemastery'
+
+export const Config = Schema.object({
+  syncIntervalMs: Schema.number()
+    .min(0)
+    .default(300_000)
+    .description('POP3 自动同步间隔（毫秒）；0 表示关闭自动同步，其余生效下限为 60000'),
+  dataDir: Schema.string()
+    .default('')
+    .description('本地数据目录（SQLite、附件与备份）；留空使用默认路径'),
+  mailWorkspace: Schema.string()
+    .default('')
+    .description('邮件专用 DSH 工作区目录；留空默认使用 <dataDir>/workspace'),
+  mailWorkspaceId: Schema.string()
+    .default('')
+    .description('已创建的邮件工作区 ID（首次创建后自动写回）'),
+  pythonPath: Schema.string()
+    .default('')
+    .description('自定义 Python 解释器路径；留空自动探测 DSH 内置 Python'),
+  coreDir: Schema.string()
+    .default('')
+    .description('自定义 mail-core 目录路径；留空自动定位包内或仓库目录'),
+})
