@@ -1,0 +1,90 @@
+name: Release Plugin
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.4.0; must match packages/dsh-mail-plugin/package.json)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release tag
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            TAG="${INPUT_TAG}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install JS verification dependencies
+        run: |
+          pnpm --dir scripts install --frozen-lockfile
+          pnpm --dir packages/dsh-mail-plugin install --frozen-lockfile
+
+      - name: Validate version and extract CHANGELOG notes
+        run: |
+          node scripts/extract-release-notes.mjs "${{ steps.meta.outputs.tag }}" \
+            --out /tmp/release-notes.md \
+            --title-out /tmp/release-title.txt
+
+      - name: Run verification suite
+        run: |
+          node scripts/verify-host.mjs
+          node scripts/verify-client.mjs
+          python3 -m unittest discover -s mail-core/tests -t mail-core
+
+      - name: Build plugin tarball
+        run: |
+          node scripts/build-package.mjs
+          ls -lh "dist/dsh-mail-plugin-${{ steps.meta.outputs.version }}.tgz"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TITLE="$(cat /tmp/release-title.txt)"
+          TAG="${{ steps.meta.outputs.tag }}"
+          ASSET="dist/dsh-mail-plugin-${{ steps.meta.outputs.version }}.tgz"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ASSET" --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes-file /tmp/release-notes.md
+          else
+            gh release create "$TAG" "$ASSET" \
+              --target "${GITHUB_SHA}" \
+              --title "$TITLE" \
+              --notes-file /tmp/release-notes.md
+          fi
