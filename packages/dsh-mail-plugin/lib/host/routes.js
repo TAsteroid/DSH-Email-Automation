@@ -192,6 +192,42 @@ export function registerMailRoutes({
       return { syncIntervalMs: ms, syncIntervalMinutes: Math.round(ms / 60_000) }
     })
 
+    route('/config/auto-triage', async (body) => {
+      const enabled = body.enabled === true
+      const scheduleId = typeof body.scheduleId === 'string' ? body.scheduleId.trim() : ''
+      if (enabled && !scheduleId) {
+        throw Object.assign(new Error('scheduleId is required when auto-triage is enabled'), { code: 'BAD_REQUEST' })
+      }
+      let minIntervalMs = MIN_INTERVAL_MS
+      if (body.minIntervalSeconds !== undefined && body.minIntervalSeconds !== '') {
+        const seconds = Number(body.minIntervalSeconds)
+        if (!Number.isInteger(seconds) || seconds < 60) {
+          throw Object.assign(new Error('minIntervalSeconds must be an integer >= 60'), { code: 'BAD_REQUEST' })
+        }
+        minIntervalMs = seconds * 1000
+      } else if (body.minIntervalMs !== undefined && body.minIntervalMs !== '') {
+        const ms = Number(body.minIntervalMs)
+        if (!Number.isInteger(ms) || ms < MIN_INTERVAL_MS) {
+          throw Object.assign(new Error(`minIntervalMs must be an integer >= ${MIN_INTERVAL_MS}`), { code: 'BAD_REQUEST' })
+        }
+        minIntervalMs = ms
+      }
+      const entry = findConfigEntry()
+      if (!entry) throw new Error('mail plugin config entry not found; edit cordis.patch.yml manually')
+      await ctx.configEditor.edit(entry, (current) => ({
+        ...current,
+        autoTriageEnabled: enabled,
+        autoTriageScheduleId: scheduleId,
+        autoTriageMinIntervalMs: minIntervalMs,
+      }))
+      return {
+        enabled,
+        scheduleId,
+        minIntervalMs,
+        minIntervalSeconds: Math.round(minIntervalMs / 1000),
+      }
+    })
+
     route('/accounts', async () => ({ accounts: requireCoreResult(await callCore('account.list'))?.accounts ?? [] }))
 
     route('/accounts/add', async (body) => {

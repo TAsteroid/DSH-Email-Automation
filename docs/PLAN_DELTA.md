@@ -5,7 +5,7 @@
 
 对照对象：`docs/PLAN.md`（v1.0，不再更新）
 更新时间：2026-11-30
-代码：`mail-core/`（Python）+ `packages/dsh-mail-plugin/`（Cordis 插件，Host 已按 ESM 模块化拆分为 `lib/host/*.js`），**schema v15**，插件版本 **v0.3.0+**（要求 DSH `>=0.2.3-alpha.2`），真实账号已接入
+代码：`mail-core/`（Python）+ `packages/dsh-mail-plugin/`（Cordis 插件，Host 已按 ESM 模块化拆分为 `lib/host/*.js`），**schema v15**，插件版本 **v0.4.0**（要求 DSH `>=0.2.3-alpha.2`），真实账号已接入
 
 ---
 
@@ -118,7 +118,7 @@
 
 ## 5. 计划书需要新增或决策的空白
 
-1. **自动摘要的 UI 快捷配置**（§9.1）。底层已基于 DSH 0.2.3 `ctx.schedule.submit` 实现可选事件驱动自动总结（`lib/auto-triage.js`，通过插件配置 `autoTriageEnabled` + `autoTriageScheduleId` 开启）；是否需要在邮箱设置页提供一键创建/绑定 Schedule 任务的向导，**待决策**。
+1. **自动摘要一键建任务向导**（§9.1）。底层已基于 DSH 0.2.3 `ctx.schedule.submit` 实现可选事件驱动自动总结（`lib/auto-triage.js`），且已在设置页提供开关、Schedule 任务 ID、节流间隔与运行状态面板；后续可按需增加一键创建 Schedule 任务的向导。
 2. **草稿继续编辑**。草稿可保存（含 HTML），但草稿箱列表暂不支持点开回到富文本编辑器；需要把草稿内容回填到 `ComposeModal`。
 3. **知识库实体索引**（§7）。现在只有「总结 + 按文件类型分类的附件」，没有公司/项目/人物等跨邮件实体页。
 4. **独立任务页与审计页**（§6.1）。审批历史已在右侧栏，但完整的操作审计与定时任务页面未做。

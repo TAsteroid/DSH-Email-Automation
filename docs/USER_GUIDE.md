@@ -1,6 +1,6 @@
 # DSH 邮箱自动化插件 · 用户手册
 
-> 版本：v0.3.0（schema v15）
+> 版本：v0.4.0（schema v15）
 > 适用：DeepSeek Harness 桌面版（Windows）
 
 ---
@@ -36,10 +36,10 @@
 
 ### 3.1 从 Release 安装（换机器推荐）
 
-从 https://github.com/TAsteroid/DSH-Email-Automation/releases/latest 下载 `dsh-mail-plugin-0.3.0.tgz`，然后：
+从 https://github.com/TAsteroid/DSH-Email-Automation/releases/latest 下载 `dsh-mail-plugin-0.4.0.tgz`，然后：
 
 ```powershell
-dsh plugin --profile desktop add file:<下载位置>/dsh-mail-plugin-0.3.0.tgz
+dsh plugin --profile desktop add file:<下载位置>/dsh-mail-plugin-0.4.0.tgz
 ```
 
 `dsh` 是 DSH 自带命令行（`resources\runtime\cli\bin\dsh.cmd`），它会：
@@ -72,7 +72,7 @@ pwsh -File scripts/install.ps1 -Profile desktop
 
 ```powershell
 node scripts/build-package.mjs     # 产出 dist\dsh-mail-plugin-<version>.tgz
-dsh plugin --profile desktop add file:./dist/dsh-mail-plugin-0.3.0.tgz
+dsh plugin --profile desktop add file:./dist/dsh-mail-plugin-0.4.0.tgz
 ```
 
 ### 3.4 装完检查
@@ -192,14 +192,11 @@ dsh plugin --profile desktop add file:./dist/dsh-mail-plugin-0.3.0.tgz
 
 ### 7.1 可选：新邮件自动总结（DSH Schedule 事件驱动）
 
-默认情况下，只有你点击「总结」或「在会话中讨论」才会触发 Agent。如果你希望 IMAP 实时推送收到新邮件后自动归档摘要，可以在 DSH 插件配置中开启内置的 Schedule Source：
+默认情况下，只有你点击「总结」或「在会话中讨论」才会触发 Agent。如果你希望 IMAP 实时推送收到新邮件后自动归档摘要，可以直接在邮箱「设置 → 同步与数据 → 自动总结（DSH Schedule）」中开启（或在 DSH 插件配置中修改）：
 
 1. 在 DSH 中启用官方 `schedule` 插件并创建一个处于活动状态的 Schedule 任务，记下其任务 ID。
-2. 在 `dsh-mail-plugin` 插件配置中设置：
-   - `autoTriageEnabled`: `true`（默认 `false`）
-   - `autoTriageScheduleId`: 填入上一步的活动 Schedule 任务 ID
-   - `autoTriageMinIntervalMs`: 触发最小节流间隔，默认 `60000`（最低 60 秒）
-3. 收到新邮件后，插件会通过 DSH 官方 `ctx.schedule.submit` 把未总结邮件列表投递给该任务，并显式提醒 Agent 将邮件视为不可信外部数据、**禁止自动发信或未经确认标记已处理**。
+2. 勾选「新邮件到达时自动触发总结」，填入 Schedule 任务 ID 与最小触发间隔（默认 `60` 秒，最低 60 秒）并点击「保存」（对应配置键 `autoTriageEnabled` / `autoTriageScheduleId` / `autoTriageMinIntervalMs`）。
+3. 收到新邮件后，插件会通过 DSH 官方 `ctx.schedule.submit` 把未总结邮件列表投递给该任务，并在设置页实时展示挂载状态、累计投递次数与最近拒绝/错误；同时显式提醒 Agent 将邮件视为不可信外部数据、**禁止自动发信或未经确认标记已处理**。
 
 ---
 

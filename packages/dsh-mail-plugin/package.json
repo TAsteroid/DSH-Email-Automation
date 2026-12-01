@@ -1,9 +1,9 @@
 {
   "name": "dsh-mail-plugin",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
-  "description": "DSH 自动化邮箱管理插件：Host 工具 + 本机 HTTP 通道 + 邮箱工作区面板（Phase 0 最小可运行版本）。",
+  "description": "DSH 自动化邮箱管理插件：IMAP IDLE 实时同步、待跟进队列、Agent 总结归档、受控审批发信与可选 Schedule 自动总结。",
   "exports": {
     ".": "./lib/index.js",
     "./client": "./lib/client.js",

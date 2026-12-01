@@ -4,7 +4,9 @@
 
 ---
 
-## Unreleased
+## v0.4.0 — DSH 0.2.3+ 对齐、安全加固、自动总结与模块化重构
+
+本次版本将最低宿主版本要求升级至 DSH `>=0.2.3-alpha.2`，全面对齐官方插件契约、补齐安全边界、新增基于 DSH Schedule 的可选自动总结能力（含设置页可视化配置），并将 Host 拆分为零构建原生 ESM 模块。
 
 ### 兼容性与安全加固（DSH 0.2.3+ 对齐）
 
@@ -19,7 +21,7 @@
   - `ctx.subprocess.spawn` 不再展开 `...process.env`，仅传入 `PYTHONUNBUFFERED` 与 `MAIL_CORE_DATA_DIR`，避免绕过 DSH `scrubbedParentEnv` 泄露宿主环境变量密钥。
   - `core.stop()` 改为异步等待子进程退出（`waitForExit` / `done`），取代切库与恢复备份前的固定 `setTimeout` 盲等。
 - **HTML 邮件预览与签名清洗加固**：
-  - 邮件 HTML 预览 iframe 注入严格 CSP（默认拦截远程图片与外部资源，提供单封「显示外部图片」开关）。
+  - 邮件 HTML 预览 iframe 注入严格 CSP（默认拦截远程图片与外部资源，提供支持中英双语的单封「显示外部图片」开关）。
   - 签名预览预先由父窗口拉取并转成 `data:` URL，修复 `sandbox=""` 隔离 iframe 在 `auth: 'required'` 下的图片 `401` 问题。
   - `mail_core/signature.py` 由正则黑名单升级为基于标准库 `html.parser` 的白名单标签/属性/协议清洗器。
 - **跨平台测试贯通**：为非 Windows 测试环境补充测试专用加密桩（生产代码 `crypto.py` 仍保持非 Windows 拒绝），并修正 `scripts/verify-host.mjs` 跨平台路径断言，Linux / CI 可全量跑通单测与验证脚本。
@@ -40,9 +42,10 @@
 - **事件驱动自动总结（可选，基于 DSH `ctx.schedule.submit`）**：
   - 新增 `lib/auto-triage.js`，通过 `ctx.inject(['schedule'], ...)` 可选挂载 DSH 官方 Schedule Source，收到 `mail.new` 事件后经短窗防抖与最小间隔节流（≥60s）投递待总结邮件列表，并显式注入不可信外部数据安全边界。
   - 在 `Config` 中新增 `autoTriageEnabled`（默认 `false`）、`autoTriageScheduleId` 与 `autoTriageMinIntervalMs`（最低 60000ms），妥善处理 `SOURCE_TASK_BUSY` 等官方拒绝码并在卸载时排空在途请求。
+  - 新增 `POST /api/dsh-mail/config/auto-triage` 路由并在邮箱「设置」页提供自动总结可视化配置表单与运行状态展示（挂载状态、累计投递次数、最近错误）。
 - **Host 原生 ESM 模块化拆分（零构建）**：
   - 将原 2,500+ 行单文件 `lib/index.js` 拆分为 `lib/host/utils.js`、`lib/host/sync.js`、`lib/host/tools.js`、`lib/host/routes.js` 与 `lib/auto-triage.js`，`lib/index.js` 收敛为约 310 行的轻量编排入口。
-- **文档与测试同步更新**：更新 `DSH_PLUGIN_COMPATIBILITY.md`、`docs/PLAN_DELTA.md`、`docs/USER_GUIDE.md`、双语 `README`，并在 `scripts/verify-host.mjs` 补充 `ctx.schedule.submit` 自动总结与节流/拒绝码测试。
+- **文档与测试同步更新**：更新 `DSH_PLUGIN_COMPATIBILITY.md`、`docs/PLAN_DELTA.md`、`docs/USER_GUIDE.md`、双语 `README`，并扩展 `scripts/verify-host.mjs` 与 `scripts/verify-client.mjs` 测试覆盖。
 
 ---
 

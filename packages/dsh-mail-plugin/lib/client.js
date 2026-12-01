@@ -483,6 +483,24 @@ window.__ModuleLoader__.load({
         settingsAccounts: '邮箱账户',
         settingsAccountsValue: '尚未配置',
         minute: '分钟',
+        remoteImagesBlocked: '已拦截外部远程图片以保护隐私',
+        showRemoteImages: '显示外部图片',
+        settingsAutoTriage: '自动总结（DSH Schedule）',
+        autoTriageEnable: '新邮件到达时自动触发总结',
+        autoTriageScheduleId: 'Schedule 任务 ID',
+        autoTriageSchedulePlaceholder: '输入 DSH 活动 Schedule 任务 ID',
+        autoTriageMinInterval: '最小触发间隔',
+        autoTriageSeconds: '秒',
+        autoTriageHint: '需先在 DSH 启用官方 schedule 插件并创建活动任务；新邮件将按 ≥60 秒节流投递，绝不自动发信或标记已处理。',
+        autoTriageState: '自动总结状态',
+        autoTriageAttached: '已挂载 Schedule',
+        autoTriageWaitingSchedule: '已开启（等待 DSH schedule 服务挂载）',
+        autoTriageDisabled: '未开启（点击总结手动触发）',
+        autoTriageSubmitted: '已投递',
+        autoTriageLastError: '最近拒绝/错误',
+        autoTriageScheduleRequired: '开启自动总结前请填写 Schedule 任务 ID',
+        autoTriageIntervalInvalid: '最小触发间隔须为不小于 60 的整数秒',
+        autoTriageSaved: '已保存（配置重载后生效）',
       },
       en: {
         nav: 'Mail',
@@ -798,6 +816,24 @@ window.__ModuleLoader__.load({
         settingsAccounts: 'Mailbox accounts',
         settingsAccountsValue: 'Not configured',
         minute: 'min',
+        remoteImagesBlocked: 'Remote images blocked to protect your privacy',
+        showRemoteImages: 'Show remote images',
+        settingsAutoTriage: 'Auto-triage (DSH Schedule)',
+        autoTriageEnable: 'Summarize new mail automatically',
+        autoTriageScheduleId: 'Schedule task ID',
+        autoTriageSchedulePlaceholder: 'Enter an active DSH Schedule task ID',
+        autoTriageMinInterval: 'Min throttle interval',
+        autoTriageSeconds: 'sec',
+        autoTriageHint: 'Requires the official DSH schedule plugin with an active task; new mail is throttled (≥60s) and never sends or marks done automatically.',
+        autoTriageState: 'Auto-triage',
+        autoTriageAttached: 'Attached to Schedule',
+        autoTriageWaitingSchedule: 'Enabled (waiting for DSH schedule service)',
+        autoTriageDisabled: 'Disabled (manual summarize only)',
+        autoTriageSubmitted: 'Submitted',
+        autoTriageLastError: 'Last refusal/error',
+        autoTriageScheduleRequired: 'Enter a Schedule task ID before enabling auto-triage',
+        autoTriageIntervalInvalid: 'Min interval must be an integer >= 60 seconds',
+        autoTriageSaved: 'Saved (takes effect after reload)',
       },
     }
 
@@ -1956,7 +1992,7 @@ window.__ModuleLoader__.load({
                   color: 'var(--dsw-alias-label-secondary)',
                 },
               },
-              h('span', null, '已拦截外部远程图片以保护隐私'),
+              h('span', null, t('remoteImagesBlocked')),
               h(
                 'button',
                 {
@@ -1964,7 +2000,7 @@ window.__ModuleLoader__.load({
                   style: styles.btnSmall,
                   onClick: () => setAllowRemoteImages(true),
                 },
-                '显示外部图片',
+                t('showRemoteImages'),
               ),
             )
           : null,
@@ -6395,9 +6431,123 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /** 可选：DSH Schedule 新邮件自动总结配置与状态展示。 */
+    function AutoTriageField({ t, status, onRefresh }) {
+      const current = (status && status.autoTriage) || {}
+      const [enabled, setEnabled] = React.useState(Boolean(current.enabled))
+      const [scheduleId, setScheduleId] = React.useState(current.scheduleId || '')
+      const [minSeconds, setMinSeconds] = React.useState(String(Math.max(60, Math.round((current.minIntervalMs || 60_000) / 1000))))
+      const [busy, setBusy] = React.useState(false)
+      const [note, setNote] = React.useState(null)
+
+      React.useEffect(() => {
+        setEnabled(Boolean(current.enabled))
+        setScheduleId(current.scheduleId || '')
+        setMinSeconds(String(Math.max(60, Math.round((current.minIntervalMs || 60_000) / 1000))))
+      }, [current.enabled, current.scheduleId, current.minIntervalMs])
+
+      const save = async () => {
+        if (busy) return
+        const trimmedId = scheduleId.trim()
+        const seconds = Number(minSeconds)
+        if (enabled && !trimmedId) {
+          setNote(t('autoTriageScheduleRequired'))
+          return
+        }
+        if (!Number.isInteger(seconds) || seconds < 60) {
+          setNote(t('autoTriageIntervalInvalid'))
+          return
+        }
+        setBusy(true)
+        setNote(null)
+        try {
+          await call('/config/auto-triage', {
+            enabled,
+            scheduleId: trimmedId,
+            minIntervalSeconds: seconds,
+          })
+          setNote(t('autoTriageSaved'))
+          if (onRefresh) onRefresh()
+        } catch (error) {
+          setNote(error.message)
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      const stateText = current.enabled
+        ? current.attached
+          ? `${t('autoTriageAttached')} · ${t('autoTriageSubmitted')} ${current.submittedCount ?? 0}`
+          : t('autoTriageWaitingSchedule')
+        : t('autoTriageDisabled')
+
+      return h(
+        'div',
+        { style: { display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 } },
+        h(
+          'div',
+          { style: styles.row },
+          h('span', { style: styles.rowKey }, t('autoTriageEnable')),
+          h(
+            'label',
+            { style: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, cursor: 'pointer' } },
+            h('input', {
+              type: 'checkbox',
+              checked: enabled,
+              onChange: (event) => setEnabled(event.target.checked),
+            }),
+            h('span', { style: styles.muted }, stateText),
+          ),
+        ),
+        h(
+          'div',
+          { style: styles.row },
+          h('span', { style: styles.rowKey }, t('autoTriageScheduleId')),
+          h('input', {
+            type: 'text',
+            value: scheduleId,
+            spellCheck: false,
+            placeholder: t('autoTriageSchedulePlaceholder'),
+            onChange: (event) => setScheduleId(event.target.value),
+            style: { ...styles.textInput, flex: 1, minWidth: 0, padding: '4px 8px' },
+          }),
+        ),
+        h(
+          'div',
+          { style: styles.row },
+          h('span', { style: styles.rowKey }, t('autoTriageMinInterval')),
+          h(
+            'span',
+            { style: { display: 'inline-flex', alignItems: 'center', gap: 8 } },
+            h('input', {
+              type: 'number',
+              min: 60,
+              step: 10,
+              value: minSeconds,
+              onChange: (event) => setMinSeconds(event.target.value),
+              style: { ...styles.textInput, width: 92, padding: '4px 8px' },
+            }),
+            h('span', { style: styles.muted }, t('autoTriageSeconds')),
+            h('button', { type: 'button', style: styles.btnSmall, disabled: busy, onClick: save }, t('save')),
+          ),
+        ),
+        h('p', { style: { ...styles.muted, margin: 0 } }, t('autoTriageHint')),
+        current.lastError
+          ? h('p', { style: { ...styles.error, margin: 0 } }, `${t('autoTriageLastError')}: ${current.lastError}`)
+          : null,
+        note ? h('p', { style: { ...styles.muted, margin: 0 } }, note) : null,
+      )
+    }
+
     function SettingsView({ t, status, onRefresh }) {
       const core = (status && status.core) || {}
       const accounts = (status && status.accounts) || []
+      const autoTriage = (status && status.autoTriage) || {}
+      const autoTriageSummary = autoTriage.enabled
+        ? autoTriage.attached
+          ? `${t('autoTriageAttached')} (${autoTriage.scheduleId || '—'} · ${t('autoTriageSubmitted')} ${autoTriage.submittedCount ?? 0})`
+          : t('autoTriageWaitingSchedule')
+        : t('autoTriageDisabled')
       return h(
         'div',
         { style: styles.reading },
@@ -6413,6 +6563,7 @@ window.__ModuleLoader__.load({
             label: t('idleState'),
             value: (status && status.idle && status.idle.lastEventAt) || t('idleWaiting'),
           }),
+          h(Row, { label: t('autoTriageState'), value: autoTriageSummary }),
           h(Row, { label: t('settingsCreds'), value: t('settingsCredsValue') }),
           core.error
             ? h('p', { style: { ...styles.error, marginTop: 8 } }, `${t('coreError')}: ${core.error.code} · ${core.error.message}`)
@@ -6423,6 +6574,8 @@ window.__ModuleLoader__.load({
           { style: { ...styles.card, ...styles.settingsBox } },
           h('p', { style: styles.sectionTitle }, t('settingsSync')),
           h(SyncIntervalField, { t, status, onRefresh }),
+          h('p', { style: styles.sectionHead }, t('settingsAutoTriage')),
+          h(AutoTriageField, { t, status, onRefresh }),
           h(
             'p',
             { style: styles.sectionHead },

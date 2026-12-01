@@ -1144,6 +1144,35 @@ const setFraction = await invoke('/api/dsh-mail/config/sync-interval', {
 })
 check(setFraction && setFraction.status === 400, `小数应 400，实际 ${setFraction && setFraction.status}`)
 
+// ---- 插件配置（自动总结 Schedule）------------------------------------------
+const autoNoId = await invoke('/api/dsh-mail/config/auto-triage', {
+  method: 'POST',
+  body: JSON.stringify({ enabled: true, scheduleId: '' }),
+})
+check(autoNoId && autoNoId.status === 400, `开启自动总结缺 scheduleId 应 400，实际 ${autoNoId && autoNoId.status}`)
+
+const autoBadInterval = await invoke('/api/dsh-mail/config/auto-triage', {
+  method: 'POST',
+  body: JSON.stringify({ enabled: true, scheduleId: 'sched-1', minIntervalSeconds: 30 }),
+})
+check(autoBadInterval && autoBadInterval.status === 400, `自动总结间隔 <60s 应 400，实际 ${autoBadInterval && autoBadInterval.status}`)
+
+const autoOk = await invoke('/api/dsh-mail/config/auto-triage', {
+  method: 'POST',
+  body: JSON.stringify({ enabled: true, scheduleId: 'sched-mail', minIntervalSeconds: 120 }),
+})
+check(autoOk && autoOk.status === 200, `保存自动总结配置应 200，实际 ${autoOk && autoOk.status}`)
+check(
+  configEdits.some(
+    (entry) =>
+      entry.next &&
+      entry.next.autoTriageEnabled === true &&
+      entry.next.autoTriageScheduleId === 'sched-mail' &&
+      entry.next.autoTriageMinIntervalMs === 120_000,
+  ),
+  '保存自动总结应写回 autoTriageEnabled / autoTriageScheduleId / autoTriageMinIntervalMs',
+)
+
 // ---- Schemastery Config 校验 ----------------------------------------------
 check(typeof Config === 'function', '应导出 Schemastery Config schema')
 if (typeof Config === 'function') {
