@@ -4,6 +4,21 @@
 
 ---
 
+## v0.4.1 — 修复工具输出 Schema 校验与上下文渲染补全
+
+本次为补丁版本，修复在 DSH `0.2.3+` 实机运行中暴露的工具输出 Schema 校验失败及 Agent 上下文工具渲染信息过少的问题。
+
+### 修复与改进
+
+- **修复 `mail_status` 严格 Schema 校验失败**：在 `mail_status` 的 `output.schema.properties.core` 中补充声明 `schemaVersion: { type: 'number' }`，并将 `execute()` 改为显式构造白名单字段（避免后续新增 `snapshot()` 字段再次触发 `additionalProperties: false` 拦截）；同时将输出文本优化为 `mail v0.4.1 (schema v15)`。
+- **修复 `mail_related` 错误路径 Schema 不一致**：在缺少选中邮件或查询失败时返回合法空对象 `source`，不再返回违反 `type: 'object'` 约束的 `null`。
+- **补全 4 个 Agent 上下文工具的 `render()` 输出**：
+  - `mail_triage_context` 输出邮件正文、已有历史摘要、同线程邮件列表（含 `id`）、相关邮件列表（含匹配原因与 `id`）以及附件列表（含 `attachmentId` 与下载状态），单次调用即可提供完整上下文。
+  - `mail_thread`、`mail_related` 与 `mail_attachments` 补全逐条邮件 `id` 与附件 `id=` 输出，消除 Agent 多余工具调用与猜测附件 ID 导致的 `attachment not found`。
+- **防回归测试**：`scripts/verify-host.mjs` 新增与 DSH `dsh-tools` 等价的严格递归 `output.schema` 校验器，对全部 19 个工具执行返回值全量校验。
+
+---
+
 ## v0.4.0 — DSH 0.2.3+ 对齐、安全加固、自动总结与模块化重构
 
 本次版本将最低宿主版本要求升级至 DSH `>=0.2.3-alpha.2`，全面对齐官方插件契约、补齐安全边界、新增基于 DSH Schedule 的可选自动总结能力（含设置页可视化配置），并将 Host 拆分为零构建原生 ESM 模块。

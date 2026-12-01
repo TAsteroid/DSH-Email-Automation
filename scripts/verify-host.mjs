@@ -186,6 +186,9 @@ function handleMethod(method, params) {
   }
   if (method === 'message.delete') return { deleted: true, trashed: params.permanent !== true, localOnly: false }
   if (method === 'message.restore') return { restored: true, folder: params.folder ?? 'INBOX' }
+  if (method === 'attachment.text') {
+    return { filename: 'quote.pdf', kind: 'pdf', chars: 12, truncated: false, text: 'Quote detail' }
+  }
   if (method === 'attachment.list') {
     return {
       attachments: [
@@ -312,6 +315,48 @@ const testOutsidePath = join(here, '..', 'package.json')
 const prevApiKey = process.env.DEEPSEEK_API_KEY
 process.env.DEEPSEEK_API_KEY = 'sk-must-not-leak-to-subprocess'
 
+/** 模拟 DSH dsh-tools 的严格 output.schema 校验（type / required / additionalProperties: false）。 */
+function validateOutputSchema(value, schema, path = 'value', errors = []) {
+  if (!schema || typeof schema !== 'object') return errors
+  const expectedType = schema.type
+  if (expectedType === 'object') {
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+      errors.push(`${path}: expected object, got ${value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value}`)
+      return errors
+    }
+    const props = schema.properties || {}
+    if (Array.isArray(schema.required)) {
+      for (const key of schema.required) {
+        if (!(key in value)) errors.push(`${path}.${key}: required property missing`)
+      }
+    }
+    for (const [key, val] of Object.entries(value)) {
+      if (key in props) {
+        validateOutputSchema(val, props[key], `${path}.${key}`, errors)
+      } else if (schema.additionalProperties === false) {
+        errors.push(`${path}.${key}: is not a declared property (additionalProperties: false)`)
+      }
+    }
+  } else if (expectedType === 'array') {
+    if (!Array.isArray(value)) {
+      errors.push(`${path}: expected array, got ${value === null ? 'null' : typeof value}`)
+      return errors
+    }
+    if (schema.items) {
+      value.forEach((item, idx) => validateOutputSchema(item, schema.items, `${path}[${idx}]`, errors))
+    }
+  } else if (expectedType === 'string') {
+    if (typeof value !== 'string') errors.push(`${path}: expected string, got ${value === null ? 'null' : typeof value}`)
+  } else if (expectedType === 'number') {
+    if (typeof value !== 'number' || !Number.isFinite(value)) errors.push(`${path}: expected number, got ${value === null ? 'null' : typeof value}`)
+  } else if (expectedType === 'boolean') {
+    if (typeof value !== 'boolean') errors.push(`${path}: expected boolean, got ${value === null ? 'null' : typeof value}`)
+  }
+  return errors
+}
+
+const schemaValidatedTools = new Set()
+
 const ctx = {
   effect: (fn) => {
     const result = fn()
@@ -319,7 +364,17 @@ const ctx = {
   },
   tools: {
     register: (definition) => {
-      tools.set(definition.name, definition)
+      const wrapped = {
+        ...definition,
+        async execute(args, exec) {
+          const result = await definition.execute(args, exec)
+          const errs = validateOutputSchema(result, definition.output?.schema, 'value')
+          check(errs.length === 0, `工具 "${definition.name}" 输出违反 output.schema: ${errs.join('; ')}`)
+          schemaValidatedTools.add(definition.name)
+          return result
+        },
+      }
+      tools.set(definition.name, wrapped)
       return () => tools.delete(definition.name)
     },
   },
@@ -1300,6 +1355,82 @@ if (statuses && statuses.body) {
   check(triage.status().attached === false, '卸载 effect 后 attached 应重置为 false')
 }
 
+// ---- 补齐其余工具调用与 render 内容校验，确保 19/19 工具全过 output.schema ---
+{
+  const searchTool = tools.get('mail_search')
+  if (searchTool) {
+    const res = await searchTool.execute({ query: '报价', limit: 5 }, {})
+    check(res.available === true, 'mail_search 应可用')
+  }
+  const contactsTool = tools.get('mail_contacts')
+  if (contactsTool) {
+    const res = await contactsTool.execute({}, {})
+    check(res.available === true, 'mail_contacts 应可用')
+  }
+  const draftSaveTool = tools.get('mail_draft_save')
+  if (draftSaveTool) {
+    const res = await draftSaveTool.execute({ accountId: 'acc_1', to: 'a@example.com', subject: 's', body: 'b' }, {})
+    check(res.available === true, 'mail_draft_save 应可用')
+  }
+  const reqApprovalTool = tools.get('mail_request_approval')
+  if (reqApprovalTool) {
+    const res = await reqApprovalTool.execute({ draftId: 'dr_1' }, {})
+    check(res.available === true, 'mail_request_approval 应可用')
+  }
+  const attTextTool = tools.get('mail_attachment_text')
+  if (attTextTool) {
+    const res = await attTextTool.execute({ attachmentId: 'att_1' }, {})
+    check(res.available === true, 'mail_attachment_text 应可用')
+  }
+
+  // mail_related 缺省选中邮件的报错路径也必须满足 output.schema（不得返回 source: null）
+  await invoke('/api/dsh-mail/ui/state', { method: 'POST', body: JSON.stringify({ messageId: '', tab: 'inbox' }) })
+  const relErr = await tools.get('mail_related').execute({}, {})
+  check(relErr.available === false && relErr.source && typeof relErr.source === 'object', 'mail_related 失败路径应返回空对象而非 null')
+
+  // render() 应把列表 ID / 附件 ID / 正文呈现给 Agent
+  const threadRendered = tools.get('mail_thread').output.render({}, {
+    available: true,
+    threadId: 'th_1',
+    subject: '报价讨论',
+    messages: [{ id: 'msg_10', subject: '报价讨论', fromAddr: 'a@x.com', toAddr: 'b@x.com', date: '2026-12-01', folder: 'INBOX' }],
+  })[0].text
+  check(threadRendered.includes('msg_10'), `mail_thread.render 应包含邮件 id，实际 ${threadRendered}`)
+
+  const relatedRendered = tools.get('mail_related').output.render({}, {
+    available: true,
+    source: { id: 'msg_1', subject: '报价', fromAddr: 'a@x.com', threadId: 'th_1' },
+    items: [{ id: 'msg_22', subject: 'Re: 报价', fromAddr: 'b@x.com', date: '2026-12-01', folder: 'INBOX', reason: '同一对话' }],
+  })[0].text
+  check(relatedRendered.includes('msg_22') && relatedRendered.includes('同一对话'), 'mail_related.render 应包含关联邮件 id 与匹配原因')
+
+  const attRendered = tools.get('mail_attachments').output.render({}, {
+    available: true,
+    messageId: 'msg_1',
+    attachments: [{ id: 'att_99', filename: 'spec.pdf', contentType: 'application/pdf', size: 1234, fetched: false, path: '' }],
+  })[0].text
+  check(attRendered.includes('id=att_99') && attRendered.includes('not downloaded'), `mail_attachments.render 应包含附件 id 与下载状态，实际 ${attRendered}`)
+
+  const triageRendered = tools.get('mail_triage_context').output.render({}, {
+    available: true,
+    hasHistory: false,
+    message: { id: 'msg_1', subject: '报价单', fromAddr: 'a@x.com', toAddr: 'me@x.com', date: '2026-12-01', text: '详见附件报价。' },
+    thread: [{ id: 'msg_0', subject: '报价单', fromAddr: 'me@x.com', date: '2026-11-30' }],
+    related: [{ id: 'msg_2', subject: '历史报价', fromAddr: 'a@x.com', date: '2026-11-01', reason: '同一发件人' }],
+    summaries: [],
+    attachments: [{ id: 'att_99', filename: 'spec.pdf', contentType: 'application/pdf', size: 1234, fetchedAt: '' }],
+  })[0].text
+  check(
+    triageRendered.includes('详见附件报价') && triageRendered.includes('msg_0') && triageRendered.includes('msg_2') && triageRendered.includes('id=att_99'),
+    'mail_triage_context.render 应输出正文、线程/关联 id 与附件 id',
+  )
+
+  check(
+    schemaValidatedTools.size === tools.size,
+    `应完成全部 ${tools.size} 个工具的严格 output.schema 校验，实际覆盖 ${schemaValidatedTools.size} 个`,
+  )
+}
+
 // ---- 工具 exec.signal 协作取消 ---------------------------------------------
 const abortCheckTool = tools.get('mail_accounts')
 if (abortCheckTool) {
@@ -1326,7 +1457,7 @@ if (failures.length > 0) {
 }
 
 console.log('OK')
-console.log(`  工具: ${[...tools.keys()].join(', ')}`)
+console.log(`  工具: ${[...tools.keys()].join(', ')}（${schemaValidatedTools.size}/${tools.size} 已通过严格 output.schema 校验）`)
 console.log(`  路由: ${[...routes.keys()].join(', ')}`)
 console.log(`  RPC: 握手 + ${received.length} 条请求（含 account.add 参数转换）`)
 console.log(`  守门: 未准入(401) / 写路由 GET(405) / 跨源 / 跨站 / 坏 JSON / 缺密码 / 非法端口 全部拒绝；准入局域网放行`)

@@ -6,7 +6,7 @@ Brings a real mailbox into DeepSeek Harness: real-time mail push, automatic foll
 
 The plugin has two halves: a DSH host plugin (`packages/dsh-mail-plugin/`) and a pure-stdlib Python Core (`mail-core/`, spawned and supervised by the plugin — you never run it yourself). All data lives in a local SQLite database; mailbox passwords are encrypted with Windows DPAPI.
 
-Current version: **v0.4.0** (database schema v15)
+Current version: **v0.4.1** (database schema v15)
 
 ## What it does
 
@@ -31,7 +31,7 @@ Current version: **v0.4.0** (database schema v15)
 
 ```powershell
 # download the tgz from https://github.com/TAsteroid/DSH-Email-Automation/releases/latest
-dsh plugin --profile desktop add file:<path>/dsh-mail-plugin-0.4.0.tgz
+dsh plugin --profile desktop add file:<path>/dsh-mail-plugin-0.4.1.tgz
 ```
 
 `dsh` is the CLI shipped with DSH; it installs the package into the profile and registers it in both `dependencies` and `dsh.profile.bundles`.
@@ -40,7 +40,7 @@ dsh plugin --profile desktop add file:<path>/dsh-mail-plugin-0.4.0.tgz
 
 ```powershell
 node scripts/build-package.mjs     # produces dist\dsh-mail-plugin-<version>.tgz
-dsh plugin --profile desktop add file:./dist/dsh-mail-plugin-0.4.0.tgz
+dsh plugin --profile desktop add file:./dist/dsh-mail-plugin-0.4.1.tgz
 ```
 
 > On another machine, copy the `.tgz` over and replace `./dist/...` with its real path.
