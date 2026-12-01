@@ -1,0 +1,732 @@
+/**
+ * dsh-mail-plugin 本机 HTTP 通道（/api/dsh-mail/* 与 SSE 事件流）。
+ */
+
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import { isAbsolute, join, resolve, sep } from 'node:path'
+import {
+  API_PREFIX,
+  MIN_INTERVAL_MS,
+  PORT_DEFAULTS,
+  REBASE_MARKER,
+  SYNC_TIMEOUT_MS,
+  normalizeProtocol,
+  normalizeSecurity,
+  readJsonBody,
+  rejectReason,
+  requirePort,
+  requireText,
+  syncIntervalMs,
+  writeJson,
+} from './utils.js'
+
+export function registerMailRoutes({
+  ctx,
+  config,
+  dataDir,
+  getCore,
+  ensureCore,
+  callCore,
+  snapshot,
+  syncHelpers,
+  sseClients,
+  findConfigEntry,
+  mailWorkspacePath,
+  mailWorkspaceId,
+  setUiState,
+  log,
+  markNotReady,
+}) {
+  const { syncTrashFolders, syncFolderByName, syncAllAccounts } = syncHelpers
+
+  // 3) 本机 HTTP 通道（DSH 0.2.3 webServer 默认 auth: 'required'，由宿主 Connection 统一做 Host/Origin 与凭据准入）
+  ctx.effect(() => {
+    const disposers = []
+
+    const route = (path, handle, { allowGet = false } = {}) => {
+      disposers.push(
+        ctx.webServer.register({
+          kind: 'exact',
+          path: `${API_PREFIX}${path}`,
+          auth: 'required',
+          handler: async (req, res, peer) => {
+            if (!peer) return writeJson(res, 401, { ok: false, code: 'UNAUTHORIZED', message: 'authentication required' })
+            const denied = rejectReason(req)
+            if (denied) return writeJson(res, 403, { ok: false, code: 'FORBIDDEN', message: denied })
+            if (req.method !== 'POST' && !(allowGet && req.method === 'GET')) {
+              return writeJson(res, 405, {
+                ok: false,
+                code: 'METHOD',
+                message: allowGet ? 'GET or POST only' : 'POST only',
+              })
+            }
+            let body = {}
+            if (req.method === 'POST') {
+              try {
+                body = await readJsonBody(req)
+              } catch (error) {
+                return writeJson(res, 400, {
+                  ok: false,
+                  code: 'BAD_BODY',
+                  message: error instanceof Error ? error.message : String(error),
+                })
+              }
+            }
+            try {
+              const value = await handle(body)
+              return writeJson(res, 200, { ok: true, value })
+            } catch (error) {
+              const code = error?.code ?? 'BAD_REQUEST'
+              const status =
+                code === 'NOT_FOUND'
+                  ? 404
+                  : code === 'BAD_REQUEST'
+                    ? 400
+                    : code === 'CREDENTIAL_MISSING'
+                      ? 409
+                      : code === 'FORBIDDEN'
+                        ? 403
+                        : 502
+              return writeJson(res, status, { ok: false, code, message: error?.message ?? String(error) })
+            }
+          },
+        }),
+      )
+    }
+
+    // ---- 附件原始字节（供界面转交给 DSH 会话）------------------------------
+    disposers.push(
+      ctx.webServer.register({
+        kind: 'exact',
+        path: `${API_PREFIX}/attachments/raw`,
+        auth: 'required',
+        handler: async (req, res, peer) => {
+          if (!peer) return writeJson(res, 401, { ok: false, code: 'UNAUTHORIZED', message: 'authentication required' })
+          const denied = rejectReason(req)
+          if (denied) return writeJson(res, 403, { ok: false, code: 'FORBIDDEN', message: denied })
+          if (req.method !== 'GET') return writeJson(res, 405, { ok: false, code: 'METHOD', message: 'GET only' })
+          const url = new URL(req.url ?? '/', 'http://127.0.0.1')
+          const id = url.searchParams.get('id') ?? ''
+          if (!id) return writeJson(res, 400, { ok: false, code: 'BAD_REQUEST', message: 'id is required' })
+          const result = await callCore('attachment.get', { id })
+          if (!result.available) return writeJson(res, 404, { ok: false, code: 'NOT_FOUND', message: result.reason.message })
+          const path = result.value?.path ?? ''
+          if (!path || !existsSync(path)) {
+            return writeJson(res, 404, { ok: false, code: 'NOT_FOUND', message: 'attachment file is missing locally' })
+          }
+          const data = readFileSync(path)
+          res.writeHead(200, {
+            'content-type': result.value?.contentType || 'application/octet-stream',
+            'content-length': data.length,
+            'cache-control': 'no-store',
+          })
+          res.end(data)
+          return undefined
+        },
+      }),
+    )
+
+    // ---- 实时事件（SSE）----------------------------------------------------
+    // 已验证 webServer 支持长连接流式响应：新邮件等事件直接推给界面。
+    disposers.push(
+      ctx.webServer.register({
+        kind: 'exact',
+        path: `${API_PREFIX}/events`,
+        auth: 'required',
+        handler: async (req, res, peer) => {
+          if (!peer) return writeJson(res, 401, { ok: false, code: 'UNAUTHORIZED', message: 'authentication required' })
+          const denied = rejectReason(req)
+          if (denied) return writeJson(res, 403, { ok: false, code: 'FORBIDDEN', message: denied })
+          if (req.method !== 'GET') return writeJson(res, 405, { ok: false, code: 'METHOD', message: 'GET only' })
+          res.writeHead(200, {
+            'content-type': 'text/event-stream; charset=utf-8',
+            'cache-control': 'no-cache, no-transform',
+            connection: 'keep-alive',
+            'x-accel-buffering': 'no',
+          })
+          try {
+            res.write(': connected\n\n')
+          } catch {
+            return undefined
+          }
+          sseClients.add(res)
+          const drop = () => {
+            sseClients.delete(res)
+          }
+          res.on?.('close', drop)
+          res.on?.('error', drop)
+          return new Promise((resolve) => {
+            res.on?.('close', resolve)
+            res.on?.('error', resolve)
+          })
+        },
+      }),
+    )
+
+    // Core 明明活着、只是这个调用失败时，保留它自己的错误码（别一律说成 CORE_DOWN）
+    const requireCoreResult = (result) => {
+      if (result.available) return result.value
+      const error = new Error(result.reason?.message ?? 'mail core unavailable')
+      error.code = result.reason?.code ?? 'CORE_DOWN'
+      throw error
+    }
+
+    route('/ping', async () => ({ pong: true, at: new Date().toISOString() }), { allowGet: true })
+    route('/status', async () => snapshot())
+
+    // ---- 插件配置（自动同步间隔）------------------------------------------
+    route('/config', async () => {
+      const ms = syncIntervalMs(config)
+      return { syncIntervalMs: ms, syncIntervalMinutes: Math.round(ms / 60_000) }
+    })
+
+    route('/config/sync-interval', async (body) => {
+      const minutes = Number(body.minutes)
+      if (!Number.isInteger(minutes) || minutes < 0) {
+        throw Object.assign(new Error('minutes must be a non-negative integer'), { code: 'BAD_REQUEST' })
+      }
+      const ms = minutes === 0 ? 0 : Math.max(MIN_INTERVAL_MS, minutes * 60_000)
+      const entry = findConfigEntry()
+      if (!entry) throw new Error('mail plugin config entry not found; edit cordis.patch.yml manually')
+      await ctx.configEditor.edit(entry, (current) => ({ ...current, syncIntervalMs: ms }))
+      return { syncIntervalMs: ms, syncIntervalMinutes: Math.round(ms / 60_000) }
+    })
+
+    route('/accounts', async () => ({ accounts: requireCoreResult(await callCore('account.list'))?.accounts ?? [] }))
+
+    route('/accounts/add', async (body) => {
+      const password = requireText(body.password, 'password')
+      const address = requireText(body.address, 'address')
+      // 用户名默认与邮箱地址相同；服务器要求别的登录名时才单独给
+      const username =
+        typeof body.username === 'string' && body.username.trim().length > 0 ? body.username.trim() : address
+      const protocol = normalizeProtocol(body.protocol)
+      const imapSecurity = normalizeSecurity(body.imapSecurity, 'ssl')
+      const smtpSecurity = normalizeSecurity(body.smtpSecurity, 'ssl')
+      const params = {
+        address,
+        displayName: typeof body.displayName === 'string' ? body.displayName.trim() : '',
+        protocol,
+        imapHost: requireText(body.imapHost, 'imapHost'),
+        imapPort: requirePort(body.imapPort, 'imapPort', PORT_DEFAULTS[protocol][imapSecurity]),
+        imapSecurity,
+        username,
+        password,
+        smtpHost: typeof body.smtpHost === 'string' ? body.smtpHost.trim() : '',
+        smtpPort: requirePort(body.smtpPort, 'smtpPort', PORT_DEFAULTS.smtp[smtpSecurity]),
+        smtpSecurity,
+      }
+      const result = await callCore('account.add', params)
+      return requireCoreResult(result)
+    })
+
+    route('/accounts/remove', async (body) => {
+      const id = requireText(body.id, 'id')
+      return requireCoreResult(await callCore('account.remove', { id }))
+    })
+
+    route('/accounts/test', async (body) => {
+      const id = requireText(body.id, 'id')
+      return requireCoreResult(await callCore('account.test', { id }))
+    })
+
+    // 更新密码（不删账号，保数据）；成功后重启 IDLE
+    // 签名内嵌图片：上传 / 列表 / 删除 / 读取
+    route('/accounts/signature/image', async (body) => {
+      const accountId = requireText(body.accountId, 'accountId')
+      const filename = typeof body.filename === 'string' && body.filename.trim() ? body.filename.trim() : 'signature.png'
+      const contentBase64 = requireText(body.contentBase64, 'contentBase64')
+      return requireCoreResult(await callCore('account.addSignatureImage', { accountId, filename, contentBase64 }, { timeoutMs: 60_000 }))
+    })
+
+    route('/accounts/signature/images', async (body) => {
+      const accountId = requireText(body.accountId, 'accountId')
+      return requireCoreResult(await callCore('account.listSignatureImages', { accountId }))
+    })
+
+    route('/accounts/signature/image/remove', async (body) => {
+      const id = requireText(body.id, 'id')
+      return requireCoreResult(await callCore('account.deleteSignatureImage', { id }))
+    })
+
+    // 账户签名（HTML）：保存前由 Core 清理脚本/事件属性
+    route('/accounts/signature', async (body) => {
+      const accountId = requireText(body.accountId, 'accountId')
+      const html = typeof body.html === 'string' ? body.html : ''
+      return requireCoreResult(await callCore('account.setSignature', { accountId, html }))
+    })
+    route('/accounts/password', async (body) => {
+      const id = requireText(body.id, 'id')
+      const password = requireText(body.password, 'password')
+      const value = requireCoreResult(await callCore('account.updateCredential', { id, password }))
+      try {
+        await callCore('idle.stop', {})
+        await callCore('idle.start', {})
+      } catch (error) {
+        log(`idle restart skipped: ${error?.message ?? error}`)
+      }
+      return value
+    })
+
+    route('/folders', async (body) => {
+      const accountId = requireText(body.accountId, 'accountId')
+      return requireCoreResult(await callCore('folder.list', { accountId }))
+    })
+
+    route('/search', async (body) => {
+      const query = requireText(body.query, 'query')
+      const limit = body.limit === undefined ? 50 : Number(body.limit)
+      if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new Error('limit must be 1..200')
+      return requireCoreResult(await callCore('message.search', { query, limit }))
+    })
+
+    route('/contacts', async () => requireCoreResult(await callCore('contact.list', {})))
+
+    route('/contacts/add', async (body) => {
+      const name = requireText(body.name, 'name')
+      const params = {
+        name,
+        email: typeof body.email === 'string' ? body.email.trim() : '',
+        phone: typeof body.phone === 'string' ? body.phone.trim() : '',
+        company: typeof body.company === 'string' ? body.company.trim() : '',
+        title: typeof body.title === 'string' ? body.title.trim() : '',
+        notes: typeof body.notes === 'string' ? body.notes.trim() : '',
+      }
+      return requireCoreResult(await callCore('contact.add', params))
+    })
+
+    route('/contacts/remove', async (body) => {
+      const id = requireText(body.id, 'id')
+      return requireCoreResult(await callCore('contact.remove', { id }))
+    })
+
+    route('/templates', async () => requireCoreResult(await callCore('template.list', {})))
+
+    route('/templates/add', async (body) => {
+      const name = requireText(body.name, 'name')
+      return requireCoreResult(
+        await callCore('template.add', {
+          name,
+          subject: typeof body.subject === 'string' ? body.subject.trim() : '',
+          body: typeof body.body === 'string' ? body.body : '',
+        }),
+      )
+    })
+
+    route('/templates/remove', async (body) => {
+      const id = requireText(body.id, 'id')
+      return requireCoreResult(await callCore('template.remove', { id }))
+    })
+
+    // ---- 草稿 / 审批 / 发送（批准与执行是用户操作，不暴露给 Agent）----------
+    route('/drafts', async (body) => {
+      const params = {}
+      if (typeof body.accountId === 'string' && body.accountId.trim()) params.accountId = body.accountId.trim()
+      return requireCoreResult(await callCore('draft.list', params))
+    })
+
+    route('/drafts/save', async (body) => {
+      const params = {
+        accountId: requireText(body.accountId, 'accountId'),
+        to: typeof body.to === 'string' ? body.to.trim() : '',
+        cc: typeof body.cc === 'string' ? body.cc.trim() : '',
+        subject: typeof body.subject === 'string' ? body.subject : '',
+        body: typeof body.body === 'string' ? body.body : '',
+        bodyHtml: typeof body.bodyHtml === 'string' ? body.bodyHtml : '',
+      }
+      if (typeof body.draftId === 'string' && body.draftId.trim()) params.draftId = body.draftId.trim()
+      return requireCoreResult(await callCore('draft.save', params))
+    })
+
+    route('/drafts/remove', async (body) => {
+      const id = requireText(body.id, 'id')
+      return requireCoreResult(await callCore('draft.remove', { id }))
+    })
+
+    route('/approvals', async () => requireCoreResult(await callCore('approval.list', {})))
+
+    route('/approvals/request', async (body) => {
+      const draftId = requireText(body.draftId, 'draftId')
+      const params = { draftId }
+      if (body.ttlMinutes !== undefined) params.ttlMinutes = Number(body.ttlMinutes)
+      return requireCoreResult(await callCore('approval.request', params))
+    })
+
+    route('/approvals/reject', async (body) => {
+      const id = requireText(body.id, 'id')
+      return requireCoreResult(await callCore('approval.reject', { id }))
+    })
+
+    // 批准与执行没有 HTTP 入口：见文件头的发送安全模型。
+    route('/actions/execute', async () => {
+      throw Object.assign(new Error('sending requires the agent approval prompt (mail_send_draft); there is no HTTP send endpoint'), {
+        code: 'FORBIDDEN',
+      })
+    })
+
+    // 批量标记已读/未读
+    route('/messages/seen', async (body) => {
+      const ids = Array.isArray(body.ids) ? body.ids.filter((id) => typeof id === 'string' && id.trim()) : []
+      if (ids.length === 0) throw Object.assign(new Error('ids is required'), { code: 'BAD_REQUEST' })
+      return requireCoreResult(await callCore('message.markSeen', { ids, seen: body.seen === true }, { timeoutMs: 120_000 }))
+    })
+
+    // 批量移动邮件到指定文件夹（仅 IMAP）
+    route('/messages/move', async (body) => {
+      const ids = Array.isArray(body.ids) ? body.ids.filter((id) => typeof id === 'string' && id.trim()) : []
+      const folder = requireText(body.folder, 'folder')
+      if (ids.length === 0) throw Object.assign(new Error('ids is required'), { code: 'BAD_REQUEST' })
+      return requireCoreResult(await callCore('message.move', { ids, folder }, { timeoutMs: 180_000 }))
+    })
+    // 打开邮件后标记已读（IMAP 账户会顺带通知服务器）
+    route('/messages/read', async (body) => {
+      const id = requireText(body.id, 'id')
+      return requireCoreResult(await callCore('message.markRead', { id }))
+    })
+    route('/messages', async (body) => {
+      const params = {}
+      if (typeof body.accountId === 'string' && body.accountId.trim()) params.accountId = body.accountId.trim()
+      if (typeof body.folder === 'string' && body.folder.trim()) params.folder = body.folder.trim()
+      if (body.limit !== undefined) params.limit = Number(body.limit) || undefined
+      if (body.offset !== undefined) params.offset = Number(body.offset) || undefined
+      return requireCoreResult(await callCore('message.list', params))
+    })
+
+    route('/message', async (body) => {
+      const id = requireText(body.id, 'id')
+      return requireCoreResult(await callCore('message.get', { id }))
+    })
+
+    route('/messages/delete', async (body) => {
+      const id = requireText(body.id, 'id')
+      const params = { id, permanent: body.permanent === true }
+      const value = requireCoreResult(await callCore('message.delete', params, { timeoutMs: 60_000 }))
+      // 移到已删除后立刻补同步一次，否则「已删除」页签要等下次心跳才看到
+      if (value && value.trashed) await syncTrashFolders()
+      return value
+    })
+
+    // ---- 恢复已删除邮件 -----------------------------------------------------
+    route('/messages/restore', async (body) => {
+      const id = requireText(body.id, 'id')
+      const params = { id }
+      if (typeof body.folder === 'string' && body.folder.trim()) params.folder = body.folder.trim()
+      const value = requireCoreResult(await callCore('message.restore', params, { timeoutMs: 60_000 }))
+      // 恢复后立刻同步目标文件夹，界面当场能看到
+      if (value && value.folder) await syncFolderByName(value.folder)
+      return value
+    })
+
+    // ---- 附件 --------------------------------------------------------------
+    route('/attachments', async (body) => {
+      const params = {}
+      if (typeof body.messageId === 'string' && body.messageId.trim()) params.messageId = body.messageId.trim()
+      if (typeof body.accountId === 'string' && body.accountId.trim()) params.accountId = body.accountId.trim()
+      if (body.pendingOnly === true) params.pendingOnly = true
+      return requireCoreResult(await callCore('attachment.list', params))
+    })
+
+    route('/attachments/fetch', async (body) => {
+      const id = requireText(body.id, 'id')
+      const params = { id }
+      if (body.maxBytes !== undefined) params.maxBytes = Number(body.maxBytes)
+      return requireCoreResult(await callCore('attachment.fetch', params, { timeoutMs: 120_000 }))
+    })
+
+    route('/attachments/dismiss', async (body) => {
+      const id = requireText(body.id, 'id')
+      return requireCoreResult(await callCore('attachment.dismiss', { id }))
+    })
+
+    // 删除本地文件副本（保留元数据，之后可重新下载）
+    route('/attachments/delete', async (body) => {
+      const id = requireText(body.id, 'id')
+      return requireCoreResult(await callCore('attachment.deleteLocal', { id }))
+    })
+
+    // 提取附件文本，供 Agent 阅读
+    route('/attachments/text', async (body) => {
+      const id = requireText(body.id, 'id')
+      const params = { id }
+      if (body.maxChars !== undefined) params.maxChars = Number(body.maxChars)
+      return requireCoreResult(await callCore('attachment.text', params, { timeoutMs: 60_000 }))
+    })
+
+    // 老邮件补附件元数据（v8 之前同步的邮件没有附件记录）
+    route('/attachments/backfill', async (body) => {
+      const params = {}
+      if (typeof body.accountId === 'string' && body.accountId.trim()) params.accountId = body.accountId.trim()
+      if (typeof body.folder === 'string' && body.folder.trim()) params.folder = body.folder.trim()
+      if (body.limit !== undefined) params.limit = Number(body.limit)
+      return requireCoreResult(await callCore('attachment.backfill', params, { timeoutMs: SYNC_TIMEOUT_MS }))
+    })
+
+    // ---- 待办 / 总结 --------------------------------------------------------
+    route('/todo', async (body) => {
+      const params = {}
+      if (typeof body.accountId === 'string' && body.accountId.trim()) params.accountId = body.accountId.trim()
+      if (typeof body.state === 'string') params.state = body.state
+      if (body.limit !== undefined) params.limit = Number(body.limit)
+      return requireCoreResult(await callCore('todo.list', params))
+    })
+
+    route('/todo/set', async (body) => {
+      const messageId = requireText(body.messageId, 'messageId')
+      const state = typeof body.state === 'string' ? body.state : ''
+      return requireCoreResult(await callCore('todo.set', { messageId, state }))
+    })
+
+    route('/summary', async (body) => {
+      const params = {}
+      if (typeof body.messageId === 'string' && body.messageId.trim()) params.messageId = body.messageId.trim()
+      if (typeof body.threadId === 'string' && body.threadId.trim()) params.threadId = body.threadId.trim()
+      if (typeof body.category === 'string' && body.category.trim()) params.category = body.category.trim()
+      if (body.limit !== undefined) params.limit = Number(body.limit)
+      return requireCoreResult(await callCore('summary.list', params))
+    })
+
+    route('/summary/delete', async (body) => {
+      const id = requireText(body.id, 'id')
+      return requireCoreResult(await callCore('summary.delete', { id }))
+    })
+
+    route('/summary/context', async (body) => {
+      const messageId = requireText(body.messageId, 'messageId')
+      return requireCoreResult(await callCore('summary.context', { messageId }, { timeoutMs: 60_000 }))
+    })
+
+    // ---- 数据目录（数据库位置）--------------------------------------------
+    route('/config/data-dir', async () => ({ path: dataDir, dbPath: join(dataDir, 'mail.db') }))
+
+    route('/config/data-dir/set', async (body) => {
+      const target = requireText(body.path, 'path')
+      if (!isAbsolute(target)) throw Object.assign(new Error('path must be absolute'), { code: 'BAD_REQUEST' })
+      if (target === dataDir) return { path: dataDir, dbPath: join(dataDir, 'mail.db'), moved: false }
+
+      const entry = findConfigEntry()
+      if (!entry) throw new Error('mail plugin config entry not found')
+
+      const targetDb = join(target, 'mail.db')
+      const sourceDb = join(dataDir, 'mail.db')
+      const overwrite = body.overwrite === true
+      if (existsSync(targetDb) && !overwrite) {
+        throw Object.assign(new Error(`database already exists at ${targetDb}`), { code: 'BAD_REQUEST' })
+      }
+
+      mkdirSync(target, { recursive: true })
+      let copied = false
+      if (existsSync(sourceDb)) {
+        // 先停 Core 并等待退出，避免复制到写了一半的 SQLite
+        try {
+          await getCore().stop()
+        } catch {
+          // 已经停了就无所谓
+        }
+        copyFileSync(sourceDb, targetDb)
+        // SQLite 是 WAL 模式：最近的写入可能还在 -wal 里，必须一起复制
+        for (const suffix of ['-wal', '-shm']) {
+          const from = `${sourceDb}${suffix}`
+          if (existsSync(from)) copyFileSync(from, `${targetDb}${suffix}`)
+        }
+        for (const extra of ['attachments', 'backups']) {
+          const from = join(dataDir, extra)
+          const to = join(target, extra)
+          if (existsSync(from)) cpSync(from, to, { recursive: true })
+        }
+        copied = true
+      }
+
+      // 改配置会触发插件重载，Core 随之用新目录重启
+      // 先留标记：新 Core 起来后把附件 local_path 从旧目录改到新目录
+      try {
+        writeFileSync(join(target, REBASE_MARKER), dataDir, 'utf8')
+      } catch (error) {
+        log(`rebase marker not written: ${error?.message ?? error}`)
+      }
+      await ctx.configEditor.edit(entry, (current) => ({ ...current, dataDir: target }))
+      return { path: target, dbPath: targetDb, moved: copied }
+    })
+
+    // ---- 邮件工作区 & 联系人会话 -------------------------------------------
+    route('/config/workspace', async () => ({ path: mailWorkspacePath(), workspaceId: mailWorkspaceId() }))
+
+    route('/config/workspace/set', async (body) => {
+      const entry = findConfigEntry()
+      if (!entry) throw new Error('mail plugin config entry not found')
+      const next = {}
+      if (typeof body.path === 'string' && body.path.trim()) next.mailWorkspace = body.path.trim()
+      if (typeof body.workspaceId === 'string') next.mailWorkspaceId = body.workspaceId.trim()
+      if (Object.keys(next).length === 0) throw Object.assign(new Error('nothing to update'), { code: 'BAD_REQUEST' })
+      // 先在写配置前算好返回值：配置重载是异步的，这时读 config 还是旧值
+      const nextPath = typeof next.mailWorkspace === 'string' ? next.mailWorkspace : mailWorkspacePath()
+      const nextId = typeof next.mailWorkspaceId === 'string' ? next.mailWorkspaceId : mailWorkspaceId()
+      await ctx.configEditor.edit(entry, (current) => ({ ...current, ...next }))
+      return { path: nextPath, workspaceId: nextId }
+    })
+
+    route('/sessions/lookup', async (body) => {
+      const email = requireText(body.email, 'email')
+      const params = { email }
+      if (typeof body.accountId === 'string' && body.accountId.trim()) params.accountId = body.accountId.trim()
+      return requireCoreResult(await callCore('contactSession.get', params))
+    })
+
+    route('/sessions/bind', async (body) => {
+      const email = requireText(body.email, 'email')
+      const sessionId = requireText(body.sessionId, 'sessionId')
+      const accountId = requireText(body.accountId, 'accountId')
+      const params = { accountId, email, sessionId }
+      if (typeof body.workspaceId === 'string') params.workspaceId = body.workspaceId
+      if (typeof body.title === 'string') params.title = body.title
+      return requireCoreResult(await callCore('contactSession.set', params))
+    })
+
+    // ---- 维护：附件路径重定位（切库后修复历史记录）--------------------------
+    route('/admin/rebase', async (body) => {
+      const from = requireText(body.from, 'from')
+      const to = requireText(body.to, 'to')
+      return requireCoreResult(await callCore('admin.rebasePaths', { from, to }, { timeoutMs: 120_000 }))
+    })
+
+    // ---- 30 天清理 ----------------------------------------------------------
+    route('/admin/cleanup', async (body) => {
+      const params = {}
+      if (body.olderThanDays !== undefined) params.olderThanDays = Number(body.olderThanDays)
+      if (body.dryRun === true) params.dryRun = true
+      if (body.limit !== undefined) params.limit = Number(body.limit)
+      return requireCoreResult(await callCore('admin.cleanup', params, { timeoutMs: 300_000 }))
+    })
+
+    // ---- 签名图片字节（设置页预览用）--------------------------------------
+    disposers.push(
+      ctx.webServer.register({
+        kind: 'exact',
+        path: `${API_PREFIX}/accounts/signature/image/raw`,
+        auth: 'required',
+        handler: async (req, res, peer) => {
+          if (!peer) return writeJson(res, 401, { ok: false, code: 'UNAUTHORIZED', message: 'authentication required' })
+          const denied = rejectReason(req)
+          if (denied) return writeJson(res, 403, { ok: false, code: 'FORBIDDEN', message: denied })
+          if (req.method !== 'GET') return writeJson(res, 405, { ok: false, code: 'METHOD', message: 'GET only' })
+          const url = new URL(req.url ?? '/', 'http://127.0.0.1')
+          const id = url.searchParams.get('id') ?? ''
+          if (!id) return writeJson(res, 400, { ok: false, code: 'BAD_REQUEST', message: 'id is required' })
+          const result = await callCore('account.getSignatureImage', { id })
+          if (!result.available) return writeJson(res, 404, { ok: false, code: 'NOT_FOUND', message: result.reason.message })
+          const data = Buffer.from(result.value?.contentBase64 || '', 'base64')
+          if (data.length === 0) return writeJson(res, 404, { ok: false, code: 'NOT_FOUND', message: 'image is missing' })
+          res.writeHead(200, {
+            'content-type': result.value?.mime || 'image/png',
+            'content-length': data.length,
+            'cache-control': 'no-store',
+          })
+          res.end(data)
+          return undefined
+        },
+      }),
+    )
+    // ---- 界面上下文（读取用户当前操作位置，不需审批）------------------------
+    route('/ui/state', async (body) => {
+      return setUiState({
+        messageId: typeof body.messageId === 'string' ? body.messageId.trim() : '',
+        accountId: typeof body.accountId === 'string' ? body.accountId.trim() : '',
+        folder: typeof body.folder === 'string' ? body.folder.trim() : '',
+        tab: typeof body.tab === 'string' ? body.tab.trim() : '',
+        updatedAt: new Date().toISOString(),
+      })
+    })
+
+    route('/sync', async (body) => {
+      const accountId = requireText(body.accountId, 'accountId')
+      const folder = typeof body.folder === 'string' && body.folder.trim() ? body.folder.trim() : 'INBOX'
+      const limit = body.limit === undefined ? 50 : Number(body.limit)
+      if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new Error('limit must be 1..200')
+      if (body.reset === true) {
+        const cleared = await callCore('sync.reset', { accountId, folder }, { timeoutMs: SYNC_TIMEOUT_MS })
+        requireCoreResult(cleared)
+      }
+      return requireCoreResult(
+        await callCore('sync.run', { accountId, folder, limit }, { timeoutMs: SYNC_TIMEOUT_MS }),
+      )
+    })
+
+    route('/sync/all', async () => syncAllAccounts())
+
+    // 诊断用：IDLE 工作线程状态
+    route('/idle/status', async () => requireCoreResult(await callCore('idle.status', {})))
+
+    // ---- 线程 / 历史回溯 ---------------------------------------------------
+    route('/threads', async (body) => {
+      const params = {}
+      if (typeof body.accountId === 'string' && body.accountId.trim()) params.accountId = body.accountId.trim()
+      if (typeof body.folder === 'string' && body.folder.trim()) params.folder = body.folder.trim()
+      if (body.limit !== undefined) params.limit = Number(body.limit)
+      return requireCoreResult(await callCore('thread.list', params))
+    })
+
+    route('/thread', async (body) => {
+      const threadId = requireText(body.threadId, 'threadId')
+      return requireCoreResult(await callCore('thread.get', { threadId }))
+    })
+
+    route('/history/backfill', async (body) => {
+      const accountId = requireText(body.accountId, 'accountId')
+      const folder = requireText(body.folder, 'folder')
+      const params = { accountId, folder }
+      if (typeof body.before === 'string' && body.before.trim()) params.before = body.before.trim()
+      if (body.limit !== undefined) params.limit = Number(body.limit)
+      return requireCoreResult(await callCore('history.backfill', params, { timeoutMs: SYNC_TIMEOUT_MS }))
+    })
+
+    // ---- 备份 --------------------------------------------------------------
+    route('/backup', async () => requireCoreResult(await callCore('admin.backup', {}, { timeoutMs: 120_000 })))
+
+    route('/backups', async () => requireCoreResult(await callCore('admin.backups', {})))
+
+    // 从备份恢复：只允许 backups 目录内的文件；先把当前库另存，再替换并重启 Core
+    route('/backups/restore', async (body) => {
+      const source = requireText(body.path, 'path')
+      const backupsDir = join(dataDir, 'backups')
+      const resolved = resolve(source)
+      const root = resolve(backupsDir)
+      if (!resolved.startsWith(`${root}${sep}`)) {
+        throw Object.assign(new Error('backup must live inside the backups directory'), { code: 'BAD_REQUEST' })
+      }
+      if (!existsSync(resolved)) throw Object.assign(new Error('backup file not found'), { code: 'NOT_FOUND' })
+
+      try {
+        await getCore().stop()
+      } catch {
+        // 已经停了也无所谓
+      }
+      markNotReady()
+
+      mkdirSync(backupsDir, { recursive: true })
+      const currentDb = join(dataDir, 'mail.db')
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+      let saved = ''
+      if (existsSync(currentDb)) {
+        saved = join(backupsDir, `pre-restore-${stamp}.db`)
+        copyFileSync(currentDb, saved)
+      }
+      copyFileSync(resolved, currentDb)
+      for (const suffix of ['-wal', '-shm']) {
+        const stale = `${currentDb}${suffix}`
+        if (existsSync(stale)) unlinkSync(stale)
+      }
+
+      await ensureCore()
+      return { restored: resolved, savedCurrent: saved }
+    })
+
+    route('/sync/reset', async (body) => {
+      const accountId = requireText(body.accountId, 'accountId')
+      const folder = typeof body.folder === 'string' && body.folder.trim() ? body.folder.trim() : 'INBOX'
+      return requireCoreResult(await callCore('sync.reset', { accountId, folder }, { timeoutMs: SYNC_TIMEOUT_MS }))
+    })
+
+    return () => {
+      for (const dispose of disposers) dispose()
+    }
+  }, 'mail: http bridge')
+}

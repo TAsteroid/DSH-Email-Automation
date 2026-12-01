@@ -16,7 +16,9 @@ import { dirname, join } from 'node:path'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const hostPath = join(here, '..', 'packages', 'dsh-mail-plugin', 'lib', 'index.js')
+const autoTriagePath = join(here, '..', 'packages', 'dsh-mail-plugin', 'lib', 'auto-triage.js')
 const { apply, inject, name, Config } = await import(`file://${hostPath.replace(/\\/g, '/')}`)
+const { createAutoTriageSource } = await import(`file://${autoTriagePath.replace(/\\/g, '/')}`)
 
 const failures = []
 const check = (condition, message) => {
@@ -1148,6 +1150,9 @@ if (typeof Config === 'function') {
   const defaults = Config({})
   check(defaults.syncIntervalMs === 300_000, `Config 默认同步间隔应为 300000，实际 ${defaults.syncIntervalMs}`)
   check(defaults.dataDir === '', 'Config 默认 dataDir 应为空串')
+  check(defaults.autoTriageEnabled === false, 'Config 默认 autoTriageEnabled 应为 false')
+  check(defaults.autoTriageScheduleId === '', 'Config 默认 autoTriageScheduleId 应为空串')
+  check(defaults.autoTriageMinIntervalMs === 60_000, `Config 默认 autoTriageMinIntervalMs 应为 60000，实际 ${defaults.autoTriageMinIntervalMs}`)
   let badRejected = false
   try {
     Config({ syncIntervalMs: -5 })
@@ -1155,6 +1160,115 @@ if (typeof Config === 'function') {
     badRejected = true
   }
   check(badRejected, 'Config 应拒绝负数 syncIntervalMs')
+  let badAutoInterval = false
+  try {
+    Config({ autoTriageMinIntervalMs: 5_000 })
+  } catch {
+    badAutoInterval = true
+  }
+  check(badAutoInterval, 'Config 应拒绝小于 60000ms 的 autoTriageMinIntervalMs')
+}
+
+if (statuses && statuses.body) {
+  const parsed = JSON.parse(statuses.body)
+  check(parsed.value.autoTriage && parsed.value.autoTriage.enabled === false, '默认 status.autoTriage.enabled 应为 false')
+  check(parsed.value.autoTriage && parsed.value.autoTriage.attached === false, '默认 status.autoTriage.attached 应为 false')
+}
+
+// ---- Phase C: 自动总结 Source (ctx.schedule.submit) ------------------------
+{
+  const submitted = []
+  let shouldBusy = false
+  let disposeAutoTriage = null
+  const fakeScheduleCtx = {
+    inject(deps, fn) {
+      if (deps.includes('schedule')) {
+        fn({
+          schedule: {
+            async submit(id, payload) {
+              if (shouldBusy) {
+                throw Object.assign(new Error('task busy'), { code: 'SOURCE_TASK_BUSY' })
+              }
+              submitted.push({ id, payload })
+            },
+          },
+          effect(cb) {
+            disposeAutoTriage = cb()
+          },
+        })
+      }
+    },
+  }
+  const fakeCallCore = async (method) => {
+    if (method === 'todo.list') {
+      return {
+        available: true,
+        value: {
+          todos: [
+            { messageId: 'msg-new-1', fromAddr: 'client@example.com', subject: '最新报价单', date: '2026-04-20', hasSummary: false },
+            { messageId: 'msg-done-2', fromAddr: 'old@example.com', subject: '已总结邮件', date: '2026-04-19', hasSummary: true },
+          ],
+        },
+      }
+    }
+    return { available: false, reason: { message: 'unused' } }
+  }
+
+  const triage = createAutoTriageSource({
+    ctx: fakeScheduleCtx,
+    config: { autoTriageEnabled: true, autoTriageScheduleId: 'sched-mail-triage', autoTriageMinIntervalMs: 60_000 },
+    callCore: fakeCallCore,
+    debounceMs: 10,
+  })
+  check(triage.status().enabled === true && triage.status().attached === true, '启用自动总结并挂载 schedule 后 attached 应为 true')
+
+  // 1) 正常触发并去重（过滤掉 hasSummary=true 的旧待办）
+  triage.onNewMail({ accountId: 'acc_1', stored: 1 })
+  await new Promise((r) => setTimeout(r, 40))
+  check(submitted.length === 1, `应向 schedule.submit 投递 1 次，实际 ${submitted.length}`)
+  check(submitted[0]?.id === 'sched-mail-triage', 'submit 应投递到配置的 scheduleId')
+  check(submitted[0]?.payload?.text.includes('msg-new-1'), '投递文本应包含未总结邮件 messageId')
+  check(!submitted[0]?.payload?.text.includes('msg-done-2'), '投递文本应过滤已总结邮件')
+  check(submitted[0]?.payload?.text.includes('不可信外部数据'), '投递文本应包含不可信数据安全提示')
+  check(triage.status().submittedCount === 1 && triage.status().lastError === '', '成功投递后应递增 submittedCount')
+
+  // 2) 60s 内再次收到新邮件应被节流
+  triage.onNewMail({ accountId: 'acc_1', stored: 2 })
+  await new Promise((r) => setTimeout(r, 40))
+  check(submitted.length === 1, '最小间隔内重复事件应被节流')
+
+  // 3) SOURCE_TASK_BUSY 拒绝码应记录 lastError 且不抛出未捕获异常
+  let busyDispose = null
+  const busyTriage = createAutoTriageSource({
+    ctx: {
+      inject(deps, fn) {
+        if (deps.includes('schedule')) {
+          fn({
+            schedule: {
+              async submit() {
+                throw Object.assign(new Error('task busy'), { code: 'SOURCE_TASK_BUSY' })
+              },
+            },
+            effect(cb) {
+              busyDispose = cb()
+            },
+          })
+        }
+      },
+    },
+    config: { autoTriageEnabled: true, autoTriageScheduleId: 'sched-busy', autoTriageMinIntervalMs: 60_000 },
+    callCore: fakeCallCore,
+    debounceMs: 10,
+  })
+  busyTriage.onNewMail({ accountId: 'acc_1', stored: 1 })
+  await new Promise((r) => setTimeout(r, 40))
+  check(busyTriage.status().lastError.includes('SOURCE_TASK_BUSY'), `SOURCE_TASK_BUSY 应记录到 lastError，实际 "${busyTriage.status().lastError}"`)
+  check(busyTriage.status().submittedCount === 0, '被拒绝时不应增加 submittedCount')
+
+  // 4) effect 卸载后应清理并解除挂载
+  if (typeof disposeAutoTriage === 'function') await disposeAutoTriage()
+  if (typeof busyDispose === 'function') await busyDispose()
+  check(triage.status().attached === false, '卸载 effect 后 attached 应重置为 false')
 }
 
 // ---- 工具 exec.signal 协作取消 ---------------------------------------------
@@ -1187,4 +1301,5 @@ console.log(`  工具: ${[...tools.keys()].join(', ')}`)
 console.log(`  路由: ${[...routes.keys()].join(', ')}`)
 console.log(`  RPC: 握手 + ${received.length} 条请求（含 account.add 参数转换）`)
 console.log(`  守门: 未准入(401) / 写路由 GET(405) / 跨源 / 跨站 / 坏 JSON / 缺密码 / 非法端口 全部拒绝；准入局域网放行`)
+console.log(`  自动总结: ctx.schedule.submit 投递 / 60s 节流 / SOURCE_TASK_BUSY 降级 / 卸载排空 OK`)
 console.log(`  定时器: ${intervals[0].ms}ms（配置 1000ms 被抬到下限）`)

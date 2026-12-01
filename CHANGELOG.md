@@ -35,6 +35,15 @@
   - 注册 `sidebar.panellist.trailing` Slot，在 DSH 左侧导航栏直接展示未读/待办数字角标。
   - 客户端渲染测试依赖升级至 **React 19.3.1**。
 
+### 新邮件自动总结与 Host 模块化重构
+
+- **事件驱动自动总结（可选，基于 DSH `ctx.schedule.submit`）**：
+  - 新增 `lib/auto-triage.js`，通过 `ctx.inject(['schedule'], ...)` 可选挂载 DSH 官方 Schedule Source，收到 `mail.new` 事件后经短窗防抖与最小间隔节流（≥60s）投递待总结邮件列表，并显式注入不可信外部数据安全边界。
+  - 在 `Config` 中新增 `autoTriageEnabled`（默认 `false`）、`autoTriageScheduleId` 与 `autoTriageMinIntervalMs`（最低 60000ms），妥善处理 `SOURCE_TASK_BUSY` 等官方拒绝码并在卸载时排空在途请求。
+- **Host 原生 ESM 模块化拆分（零构建）**：
+  - 将原 2,500+ 行单文件 `lib/index.js` 拆分为 `lib/host/utils.js`、`lib/host/sync.js`、`lib/host/tools.js`、`lib/host/routes.js` 与 `lib/auto-triage.js`，`lib/index.js` 收敛为约 310 行的轻量编排入口。
+- **文档与测试同步更新**：更新 `DSH_PLUGIN_COMPATIBILITY.md`、`docs/PLAN_DELTA.md`、`docs/USER_GUIDE.md`、双语 `README`，并在 `scripts/verify-host.mjs` 补充 `ctx.schedule.submit` 自动总结与节流/拒绝码测试。
+
 ---
 
 ## v0.3.0 — 富文本编辑与 HTML 邮件阅读

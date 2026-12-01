@@ -4,8 +4,8 @@
 > 两者冲突时以本文为准。计划书里没被本文列出的条款仍然有效。
 
 对照对象：`docs/PLAN.md`（v1.0，不再更新）
-更新时间：2026-11-07
-代码：`mail-core/`（Python）+ `packages/dsh-mail-plugin/`（Cordis 插件），**schema v15**，插件版本 **v0.3.0**，真实账号已接入
+更新时间：2026-11-30
+代码：`mail-core/`（Python）+ `packages/dsh-mail-plugin/`（Cordis 插件，Host 已按 ESM 模块化拆分为 `lib/host/*.js`），**schema v15**，插件版本 **v0.3.0+**（要求 DSH `>=0.2.3-alpha.2`），真实账号已接入
 
 ---
 
@@ -25,18 +25,17 @@
 
 | 阶段 | 计划书要求 | 实际状态 | 证据 |
 |---|---|---|---|
-| Phase 0 插件勘察 | 兼容性文档 + 最小插件 + 三项验收 | ✅ 完成 | `DSH_PLUGIN_COMPATIBILITY.md`；`mail_status`、`main` 面板、`sidebar.panellist` 实测 |
-| Phase 1 Mail Core 基础 | 服务可启停、库可迁移、API 认证、任务队列可恢复 | ✅ 主体 | Core 由插件 `ctx.subprocess` 拉起；schema 自动迁移 v1→v15（迁移前自动备份）；**持久化任务队列未做**（同步为同步调用） |
+| Phase 0 插件勘察 | 兼容性文档 + 最小插件 + 三项验收 | ✅ 完成 | `DSH_PLUGIN_COMPATIBILITY.md`（已按 DSH `>=0.2.3-alpha.2` 官方仓库复核）；`mail_status`、`main` 面板、`sidebar.panellist` + `trailing` 角标实测 |
+| Phase 1 Mail Core 基础 | 服务可启停、库可迁移、API 认证、任务队列可恢复 | ✅ 主体 | Core 由插件 `ctx.subprocess` 拉起（仅传必需增量 env）；schema 自动迁移 v1→v15（迁移前自动备份）；**持久化任务队列未做**（同步为同步调用） |
 | Phase 2 连接与同步 | IMAP/IDLE/增量、UIDVALIDITY、去重、线程关联 | ✅ 完成 | IMAP + POP3 增量、UIDVALIDITY 重置、幂等去重、多账户隔离、线程关联；**IMAP IDLE 实时推送**；每次同步按服务器 FLAGS 刷新已读状态 |
 | Phase 3 解析/缓存/知识库 | MIME 解析、FTS5、30 天缓存、备份 | ✅ 完成 | MIME 解析、FTS5（含中文子串回退）、历史回溯、备份（迁移前自动 + 手动，保留 10 份）、**从备份恢复**、**30 天正文清理（带守卫，schema v12）** |
-| Phase 4 AI 工作流 | Agent Adapter、摘要/分类/提取/待办 | ✅ 人工触发闭环 | 通过 DSH 会话实现：待跟进/收件箱/通讯录「在会话中讨论」→ 建会话（按发件人复用）→ 附件作为文件发送 → Agent 总结并按 8 类归档；**自动触发仍受限于宿主接口**（见第 5 节） |
-| Phase 5 草稿与审批 | 草稿版本、审批哈希、SMTP 发送、删除/移动 | ✅ 完成 | `draft.*` / `approval.*` / `action.execute`；哈希（含 HTML）、过期、幂等、审计；删除/恢复到回收站、批量移动（IMAP MOVE，回退 COPY+EXPUNGE） |
-| Phase 6 插件适配层 | 工具注册、事件、权限、健康检查 | ✅ 完成 | **19 个工具**、**68 条路由**、SSE 事件、Core 健康状态 |
-| Phase 7 邮箱 UI | 总览/收件箱/AI/草稿/审批/知识库/任务/设置/审计 | ✅ 主体完成 | 10 个页签全部可用；AI 工作台已并入待跟进；审批改为右侧历史栏（只读）；知识库含总结/文件分类；任务页与独立审计页未做 |
-| Phase 8 安装升级发布 | PowerShell 脚本、开机启动、备份恢复 | ✅ 完成 | `install/uninstall/upgrade.ps1`、tgz 打包（`dsh plugin add file:`）、备份恢复、用户手册、中英双语 README、GitHub Releases（v0.1.0→v0.3.0） |
+| Phase 4 AI 工作流 | Agent Adapter、摘要/分类/提取/待办 | ✅ 人工 + 可选自动触发 | 人工闭环：待跟进/收件箱/通讯录「在会话中讨论」→ 建会话（按发件人复用）→ `ctx.fileUpload` 上传附件 → Agent 总结并按 8 类归档；**事件驱动自动总结**：通过 DSH 官方 `ctx.schedule.submit` 实现可选 Source（`lib/auto-triage.js`，默认关闭、≥60s 节流） |
+| Phase 5 草稿与审批 | 草稿版本、审批哈希、SMTP 发送、删除/移动 | ✅ 完成 | `draft.*` / `approval.*` / `action.execute`；哈希（含 HTML）、过期、幂等、审计；`mail_send_draft` 传 `callId` 并优先读 `ctx.approval.overrideOf`；删除/恢复到回收站、批量移动（IMAP MOVE，回退 COPY+EXPUNGE） |
+| Phase 6 插件适配层 | 工具注册、事件、权限、健康检查 | ✅ 完成 | **19 个工具**（支持 `exec.signal` 取消）、**68 条路由**（`auth: 'required'`）、Schemastery `Config`、SSE 事件、Core 健康状态；Host 已拆分为 `lib/host/{utils,sync,tools,routes}.js` 与 `lib/auto-triage.js` |
+| Phase 7 邮箱 UI | 总览/收件箱/AI/草稿/审批/知识库/任务/设置/审计 | ✅ 主体完成 | 10 个页签全部可用；React 19 兼容、接入 `useTheme` 深浅自适应、`sidebar.panellist.trailing` 角标；HTML 预览严格 CSP + 按封外部图片开关；任务页与独立审计页未做 |
+| Phase 8 安装升级发布 | PowerShell 脚本、开机启动、备份恢复 | ✅ 完成 | `install/uninstall/upgrade.ps1`、tgz 打包（`dsh plugin add file:`）、备份恢复、用户手册、中英双语 README、统一 `CHANGELOG.md` |
 
-测试现状：Python **236 项**（协议/存储/DPAPI/IMAP/POP3/SMTP/同步/搜索/联系人/模板/草稿/审批/发送/签名/附件/批量操作/迁移/线程/回溯/备份/清理），JS 两套（`verify-host` 假子进程测协议接线与守门、`verify-client` 真实 React 渲染），外加 `scripts/e2e_sync.py` 与 `scripts/e2e_send.py`。
-全量 Python 约 97 秒（新库初始化跳过逐步骤 fsync 后从 450 秒降下来）。
+测试现状：Python **238 项**（协议/存储/DPAPI/IMAP/POP3/SMTP/同步/搜索/联系人/模板/草稿/审批/发送/签名白名单清洗/附件/批量操作/迁移/线程/回溯/备份/清理；Linux CI 可通过测试专用加密桩全量运行），JS 两套（`verify-host` 假子进程测协议接线、守门、Config、协作取消与 `ctx.schedule.submit` 自动总结；`verify-client` 真实 React 19.3.1 渲染），外加 `scripts/e2e_sync.py` 与 `scripts/e2e_send.py`。
 
 ---
 
@@ -47,20 +46,20 @@
 | §1.3 / §11.2 | DSH 关闭后继续收信、任务计划程序开机启动 | **放弃**，只在 DSH 运行时同步 | 宿主 timer/subprocess 随 DSH 退出终止 |
 | §4.1 | 账户字段含 `credential_reference` | 改为 `password_blob`（DPAPI 密文）+ `protocol` + `signature_html` | 实际加密与扩展不同 |
 | §4.2 | IMAP IDLE + 指数退避重连 | IMAP 走 IDLE（阿里邮箱约 5 分钟断连，240 秒主动重发）；POP3 仍轮询 | 按阿里云官方示例实现 |
-| §4.4 | AI 自动流水线 | **半自动**：摘要/分类由人工点「总结/在会话中讨论」触发，Agent 调 `mail_summary_save` 归档 | 宿主无插件→Agent 调用接口 |
+| §4.4 | AI 自动流水线 | **人工为主 + 可选事件驱动自动总结**：支持手动点「总结/在会话中讨论」，也支持开启 `autoTriageEnabled` 并绑定 DSH Schedule 任务通过 `ctx.schedule.submit` 触发 | 对齐 DSH 0.2.3 Schedule Source 投递契约 |
 | §5.1 | 13 个工具 | 实际 **19 个**：新增 `mail_attachments` `mail_attachment_text` `mail_triage_context` `mail_current` `mail_thread` `mail_related` `mail_summary_save` `mail_mark_done` 等 | 会话与总结阶段扩展 |
-| §5.3 | 6 个 DSH 事件 | **不实现** | 宿主无插件→Agent 事件通道 |
+| §5.3 | 6 个 DSH 事件 | **不实现自定义总线事件**；新邮件事件改为 SSE 推送前端 + 可选 `ctx.schedule.submit` 投递 | 按 DSH 0.2.3 公开接口收敛 |
 | §6.1 | 9 个一级页面 | **10 个页签**：待跟进/收件箱/发件箱/草稿箱/已删除/垃圾邮件/模板/通讯录/知识库/设置 | AI 工作台并入待跟进；审批改为右侧栏 |
 | §6.2 | 三栏阅读 | 三栏 + 对话气泡；**详情可切 HTML / 纯文本** | 用户评审后的实际形态 |
 | §7.1 | FastAPI + SQLAlchemy + Alembic | **纯标准库**：`sqlite3` 手写迁移 + stdio JSON-RPC | 决策 D6 |
 | §7.2 | 18 张表 | schema v15 实际 15 张：`meta` `accounts` `folders` `messages` `sync_state` `contacts` `templates` `drafts` `approvals` `mail_actions` `contact_sessions` `summaries` `attachments` `signature_images` `messages_fts` | 按阶段演进 |
 | §8 | 30 天缓存 + 历史回溯 | 回溯 ✅；**清理已实现**（v12 `admin.cleanup`）：只清「早于 N 天 + 已有摘要 + 不在待办」正文，保留回溯定位字段 | 守卫条件已具备 |
-| §9.1 | Agent Adapter 抽象 | 由「DSH 会话 + 工具」替代，无自动调用 | 见第 5 节 |
-| §10.3 | 本机 API 127.0.0.1 + 访问令牌 | 插件 HTTP 路由（同源守门）+ 到 Core 的 stdio 管道 | 决策 D5 |
-| §12 | REST 风格 `/api/v1/*` | Core 用 RPC 方法名；插件对外 `/api/dsh-mail/*` | 实际实现 |
+| §9.1 | Agent Adapter 抽象 | 由「DSH 会话 + 工具」与可选 `ctx.schedule.submit` Source 实现 | 复用 DSH 宿主调度而非自建模型调用 |
+| §10.3 | 本机 API 127.0.0.1 + 访问令牌 | 插件 HTTP 路由（DSH `webServer` `auth: 'required'` + 同源纵深守门）+ 到 Core 的 stdio 管道 | 决策 D5 & DSH 0.2.3 对齐 |
+| §12 | REST 风格 `/api/v1/*` | Core 用 RPC 方法名；插件对外 `/api/dsh-mail/*`（Client 用文档相对路径 `api/dsh-mail`） | 实际实现 |
 | §14 | 技术栈表 | 去掉 FastAPI/SQLAlchemy/Alembic | 同上 |
 | §16 | 阶段顺序 | Phase 2 先于 3；期间插入大量计划外功能 | 见第 3 节 |
-| §17 | 测试策略 | 236 Python + JS 双套；**未做故障注入与提示词注入测试** | 按需补 |
+| §17 | 测试策略 | 238 Python + JS 双套；**未做故障注入与提示词注入端到端演练** | 按需补 |
 | §19 | 首期交付清单 | 见第 4 节 | — |
 
 ---
@@ -119,13 +118,13 @@
 
 ## 5. 计划书需要新增或决策的空白
 
-1. **自动摘要**（§9.1 的 Agent Adapter）。宿主仍没有「插件发起一次 Agent 调用」的公开接口，所以新邮件不会自动总结。两条现实路径：继续人工点「总结」，或由 Core 直接调模型 API（绕过 DSH Agent，需要单独授权与计费口径）。**待决策。**
+1. **自动摘要的 UI 快捷配置**（§9.1）。底层已基于 DSH 0.2.3 `ctx.schedule.submit` 实现可选事件驱动自动总结（`lib/auto-triage.js`，通过插件配置 `autoTriageEnabled` + `autoTriageScheduleId` 开启）；是否需要在邮箱设置页提供一键创建/绑定 Schedule 任务的向导，**待决策**。
 2. **草稿继续编辑**。草稿可保存（含 HTML），但草稿箱列表暂不支持点开回到富文本编辑器；需要把草稿内容回填到 `ComposeModal`。
 3. **知识库实体索引**（§7）。现在只有「总结 + 按文件类型分类的附件」，没有公司/项目/人物等跨邮件实体页。
 4. **独立任务页与审计页**（§6.1）。审批历史已在右侧栏，但完整的操作审计与定时任务页面未做。
 5. **多账户收件箱**。账户栏可切换，但文件夹发现/同步仍以所选账户为准，未做「全部账户合并视图」。
 6. **受控操作范围**。删除/移动目前不需要审批（仅发送需要）；计划书 §10 是否要求其它操作也走审批，未决策。
-7. **提示词注入与故障注入测试**（§17）。邮件正文是不可信输入，目前没有针对性的注入测试。
+7. **提示词注入与故障注入测试**（§17）。邮件正文是不可信输入，目前没有针对性的端到端注入演练测试。
 
 ---
 
@@ -133,7 +132,7 @@
 
 1. **草稿回填编辑**（小而直接，补齐富文本闭环）
 2. **知识库实体索引**（公司/项目/联系人聚合页）
-3. **自动摘要**（取决于第 5 节第 1 条的决策）
+3. **自动总结设置页向导**（基于已有 `autoTriage*` 配置与 `ctx.schedule.submit`）
 4. **提示词注入测试**（安全相关，成本低）
 5. 独立审计页 / 任务页（按需）
 
