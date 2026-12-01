@@ -26,6 +26,7 @@ export function registerMailTools({ ctx, callCore, snapshot, syncSentFolders, ap
                 properties: {
                   state: { type: 'string' },
                   version: { type: 'string' },
+                  schemaVersion: { type: 'number' },
                   dbPath: { type: 'string' },
                   dataDir: { type: 'string' },
                   python: { type: 'string' },
@@ -40,8 +41,9 @@ export function registerMailTools({ ctx, callCore, snapshot, syncSentFolders, ap
             required: ['phase', 'core', 'accounts', 'counters'],
           },
           render(_args, value) {
+            const schemaTag = value.core.schemaVersion ? ` (schema v${value.core.schemaVersion})` : ''
             const lines = [
-              `mail phase ${value.phase}`,
+              `mail v${value.phase}${schemaTag}`,
               `core ${value.core.state}${value.core.version ? ` v${value.core.version}` : ''}`,
               `db ${value.core.dbPath || '(not started)'}`,
               `accounts ${value.accounts.length}`,
@@ -55,9 +57,19 @@ export function registerMailTools({ ctx, callCore, snapshot, syncSentFolders, ap
         isConcurrencySafe: () => true,
         async execute(_args, exec) {
           const value = await snapshot({ signal: exec?.signal })
+          const c = value.core || {}
           return {
             phase: value.phase,
-            core: { ...value.core, error: value.core.error ? value.core.error.message : '' },
+            core: {
+              state: c.state ?? '',
+              version: c.version ?? '',
+              schemaVersion: Number(c.schemaVersion) || 0,
+              dbPath: c.dbPath ?? '',
+              dataDir: c.dataDir ?? '',
+              python: c.python ?? '',
+              coreDir: c.coreDir ?? '',
+              error: c.error ? c.error.message : '',
+            },
             accounts: value.accounts,
             counters: value.counters,
           }
@@ -734,7 +746,11 @@ export function registerMailTools({ ctx, callCore, snapshot, syncSentFolders, ap
           },
           render(_args, value) {
             if (!value.available) return [{ type: 'text', text: `thread unavailable: ${value.reason ?? 'unknown'}` }]
-            return [{ type: 'text', text: `thread ${value.threadId}: ${value.messages.length} message(s) — ${value.subject}` }]
+            const lines = [`thread ${value.threadId}: ${value.messages.length} message(s) — ${value.subject}`]
+            for (const msg of value.messages) {
+              lines.push(`- [${msg.date || '?'}] ${msg.fromAddr || '?'} · ${msg.subject || '(no subject)'} (${msg.id})`)
+            }
+            return [{ type: 'text', text: lines.join('\n') }]
           },
         },
         timeoutMs: 30_000,
@@ -817,16 +833,21 @@ export function registerMailTools({ ctx, callCore, snapshot, syncSentFolders, ap
           },
           render(_args, value) {
             if (!value.available) return [{ type: 'text', text: `related unavailable: ${value.reason ?? 'unknown'}` }]
-            return [{ type: 'text', text: `${value.items.length} related message(s) for ${value.source?.subject ?? ''}` }]
+            const lines = [`${value.items.length} related message(s) for ${value.source?.subject ?? ''}`]
+            for (const item of value.items) {
+              lines.push(`- [${item.date || '?'}] ${item.fromAddr || '?'} · ${item.subject || '(no subject)'} [${item.reason}] (${item.id})`)
+            }
+            return [{ type: 'text', text: lines.join('\n') }]
           },
         },
         timeoutMs: 60_000,
         isConcurrencySafe: () => true,
         async execute(args, exec) {
+          const emptySource = { id: '', subject: '', fromAddr: '', threadId: '' }
           const id = typeof args.messageId === 'string' && args.messageId.trim() ? args.messageId.trim() : getUiState().messageId
-          if (!id) return { available: false, reason: 'no messageId given and nothing is selected', source: null, items: [] }
+          if (!id) return { available: false, reason: 'no messageId given and nothing is selected', source: emptySource, items: [] }
           const source = await callCoreFor(exec, 'message.get', { id })
-          if (!source.available) return { available: false, reason: source.reason.message, source: null, items: [] }
+          if (!source.available) return { available: false, reason: source.reason.message, source: emptySource, items: [] }
           const message = source.value ?? {}
           const limit = Number.isInteger(args.limit) && args.limit > 0 ? args.limit : 10
 
@@ -941,7 +962,10 @@ export function registerMailTools({ ctx, callCore, snapshot, syncSentFolders, ap
               {
                 type: 'text',
                 text: value.attachments
-                  .map((item) => `${item.filename} (${item.contentType}, ${item.size} B)${item.fetched ? ' ✓local' : ''}`)
+                  .map(
+                    (item) =>
+                      `- ${item.filename} (${item.contentType}, ${item.size} B, id=${item.id}, ${item.fetched ? '✓local' : 'not downloaded'})`,
+                  )
                   .join('\n'),
               },
             ]
@@ -1066,12 +1090,43 @@ export function registerMailTools({ ctx, callCore, snapshot, syncSentFolders, ap
           },
           render(_args, value) {
             if (!value.available) return [{ type: 'text', text: `context unavailable: ${value.reason ?? 'unknown'}` }]
+            const msg = value.message || {}
             const lines = [
               `thread: ${value.thread.length} · related: ${value.related.length} · summaries: ${value.summaries.length} · attachments: ${value.attachments.length}`,
             ]
+            if (msg.id || msg.subject || msg.text) {
+              lines.push(
+                '',
+                `[message ${msg.id || '?'}] ${msg.subject || '(no subject)'}`,
+                `from ${msg.fromAddr || '?'} · to ${msg.toAddr || '?'} · ${msg.date || '?'}`,
+              )
+              if (msg.text) lines.push('', String(msg.text).slice(0, 4000))
+            }
             if (value.hasHistory) {
-              lines.push('历史总结存在，必须先向用户列出来并询问如何处理：')
+              lines.push('', '历史总结存在，必须先向用户列出来并询问如何处理：')
               for (const item of value.summaries) lines.push(`- [${item.category}] ${item.summary}`)
+            }
+            if (value.thread.length > 0) {
+              lines.push('', 'thread messages:')
+              for (const item of value.thread) {
+                lines.push(`- [${item.date || '?'}] ${item.fromAddr || '?'} · ${item.subject || '(no subject)'} (${item.id || '?'})`)
+              }
+            }
+            if (value.related.length > 0) {
+              lines.push('', 'related messages:')
+              for (const item of value.related) {
+                const why = item.reason ? ` [${item.reason}]` : ''
+                lines.push(`- [${item.date || '?'}] ${item.fromAddr || '?'} · ${item.subject || '(no subject)'}${why} (${item.id || '?'})`)
+              }
+            }
+            if (value.attachments.length > 0) {
+              lines.push('', 'attachments:')
+              for (const item of value.attachments) {
+                const fetched = Boolean(item.fetched || item.fetchedAt)
+                lines.push(
+                  `- ${item.filename || '?'} (${item.contentType || '?'}, ${Number(item.size) || 0} B, id=${item.id || '?'}, ${fetched ? '✓local' : 'not downloaded'})`,
+                )
+              }
             }
             return [{ type: 'text', text: lines.join('\n') }]
           },
