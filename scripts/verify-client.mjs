@@ -908,6 +908,34 @@ function runRealReactPass() {
     const lightDoc = views.emailHtmlDocument('<p>Hello</p>', { allowRemoteImages: true, theme: 'light' })
     check(lightDoc.includes('img-src data: https: http:'), '[真实渲染] 开启外部图片后应放行 https/http')
     check(lightDoc.includes('#ffffff'), '[真实渲染] 浅色主题应使用浅色画布')
+
+    const msgWithRemoteImg = renderToStaticMarkup(
+      h(views.MessageHtml, { t, html: '<p>Quote</p><img src="https://cdn.example/logo.png">' }),
+    )
+    check(msgWithRemoteImg.includes('t:mail.remoteImagesBlocked'), '[真实渲染] 远程图片提示应走 i18n key')
+    check(msgWithRemoteImg.includes('t:mail.showRemoteImages'), '[真实渲染] 显示远程图片按钮应走 i18n key')
+
+    const settingsAutoTriage = renderToStaticMarkup(
+      h(views.SettingsView, {
+        t,
+        status: {
+          ...statusPayload,
+          autoTriage: {
+            enabled: true,
+            scheduleId: 'sched-inbox-01',
+            attached: true,
+            minIntervalMs: 120_000,
+            submittedCount: 4,
+            lastSubmittedAt: '2026-12-01T00:00:00Z',
+            lastError: 'SOURCE_TASK_BUSY: task busy',
+          },
+        },
+      }),
+    )
+    check(settingsAutoTriage.includes('t:mail.settingsAutoTriage'), '[真实渲染] 设置页应显示自动总结区块')
+    check(settingsAutoTriage.includes('sched-inbox-01'), '[真实渲染] 设置页应回显 Schedule 任务 ID')
+    check(settingsAutoTriage.includes('t:mail.autoTriageAttached'), '[真实渲染] 设置页应显示已挂载 Schedule 状态')
+    check(settingsAutoTriage.includes('SOURCE_TASK_BUSY'), '[真实渲染] 设置页应展示最近一次 Schedule 拒绝/错误')
   } finally {
     console.error = originalError
   }
