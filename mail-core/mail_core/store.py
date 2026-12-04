@@ -43,6 +43,10 @@ Schema v14 adds ``signature_images``, the local files referenced by ``cid:``
 from a signature (files live under ``<data-dir>/signature-images``).
 Schema v15 adds ``drafts.body_html``: rich-text drafts keep their HTML next to
 the plain-text fallback, and the approval content hash covers both.
+Schema v16 adds ``kb_folders`` and ``kb_folder_items`` so users can organise
+knowledge-base summaries and downloaded attachments into custom folders in
+parallel with the built-in file-type classification; deleting a folder only
+drops its membership rows and never deletes underlying summaries or files.
 """
 
 from __future__ import annotations
@@ -58,7 +62,7 @@ from typing import Callable, Iterable, Optional, Union
 
 from . import threads
 
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 16
 
 _MIGRATION_1 = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -511,6 +515,43 @@ def _migrate_to_v15(conn: sqlite3.Connection) -> None:
         )
 
 
+# Schema v16: custom user folders for the Knowledge Base (parallel to file-type
+# grouping).  Deleting a folder cascades only its membership rows; underlying
+# summaries and attachments are never deleted.
+def _migrate_to_v16(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS kb_folders (
+            id          TEXT PRIMARY KEY,
+            name        TEXT NOT NULL,
+            parent_id   TEXT NOT NULL DEFAULT '',
+            created_at  TEXT NOT NULL,
+            updated_at  TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_kb_folders_parent "
+        "ON kb_folders (parent_id, name)"
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS kb_folder_items (
+            folder_id   TEXT NOT NULL,
+            item_kind   TEXT NOT NULL,
+            item_id     TEXT NOT NULL,
+            added_at    TEXT NOT NULL,
+            PRIMARY KEY (folder_id, item_kind, item_id),
+            FOREIGN KEY (folder_id) REFERENCES kb_folders (id) ON DELETE CASCADE
+        )
+        """
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_kb_folder_items_item "
+        "ON kb_folder_items (item_kind, item_id)"
+    )
+
+
 MIGRATIONS: dict[int, Union[str, Callable[[sqlite3.Connection], None]]] = {
     1: _MIGRATION_1,
     2: _migrate_to_v2,
@@ -527,7 +568,10 @@ MIGRATIONS: dict[int, Union[str, Callable[[sqlite3.Connection], None]]] = {
     13: _migrate_to_v13,
     14: _migrate_to_v14,
     15: _migrate_to_v15,
+    16: _migrate_to_v16,
 }
+
+KB_ITEM_KINDS = ("attachment", "summary")
 
 
 # Columns of ``contacts`` a caller may change through ``contact.update``;
@@ -2305,6 +2349,11 @@ class Store:
             cursor = self._conn.execute(
                 "DELETE FROM summaries WHERE id = ?", (summary_id,)
             )
+            if cursor.rowcount > 0:
+                self._conn.execute(
+                    "DELETE FROM kb_folder_items WHERE item_kind = 'summary' AND item_id = ?",
+                    (summary_id,),
+                )
         return cursor.rowcount > 0
 
     # -- contacts ----------------------------------------------------------
@@ -2908,3 +2957,185 @@ class Store:
                 "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
                 (key, str(value)),
             )
+
+    # -- knowledge base folders (schema v16) -------------------------------
+
+    @staticmethod
+    def _kb_folder_to_dict(row: sqlite3.Row, item_count: int = 0) -> dict:
+        return {
+            "id": row["id"],
+            "name": row["name"],
+            "parentId": row["parent_id"],
+            "createdAt": row["created_at"],
+            "updatedAt": row["updated_at"],
+            "itemCount": int(item_count),
+        }
+
+    def get_kb_folder(self, folder_id: str) -> Optional[dict]:
+        row = self._conn.execute(
+            "SELECT * FROM kb_folders WHERE id = ?", (folder_id,)
+        ).fetchone()
+        if row is None:
+            return None
+        count_row = self._conn.execute(
+            "SELECT COUNT(*) AS n FROM kb_folder_items WHERE folder_id = ?",
+            (folder_id,),
+        ).fetchone()
+        return self._kb_folder_to_dict(row, int(count_row["n"]) if count_row else 0)
+
+    def list_kb_folders(self) -> dict:
+        """Return all custom KB folders (with item counts) and membership mappings."""
+        folder_rows = self._conn.execute(
+            "SELECT * FROM kb_folders ORDER BY name COLLATE NOCASE ASC, created_at ASC"
+        ).fetchall()
+        count_rows = self._conn.execute(
+            "SELECT folder_id, COUNT(*) AS n FROM kb_folder_items GROUP BY folder_id"
+        ).fetchall()
+        counts = {row["folder_id"]: int(row["n"]) for row in count_rows}
+        item_rows = self._conn.execute(
+            "SELECT folder_id, item_kind, item_id, added_at FROM kb_folder_items "
+            "ORDER BY added_at DESC, item_id ASC"
+        ).fetchall()
+        return {
+            "folders": [
+                self._kb_folder_to_dict(row, counts.get(row["id"], 0))
+                for row in folder_rows
+            ],
+            "items": [
+                {
+                    "folderId": row["folder_id"],
+                    "itemKind": row["item_kind"],
+                    "itemId": row["item_id"],
+                    "addedAt": row["added_at"],
+                }
+                for row in item_rows
+            ],
+        }
+
+    def create_kb_folder(
+        self,
+        name: str,
+        parent_id: str = "",
+        folder_id: Optional[str] = None,
+    ) -> dict:
+        clean_name = str(name or "").strip()
+        if not clean_name:
+            raise ValueError("folder name is required")
+        clean_parent = str(parent_id or "").strip()
+        if clean_parent:
+            parent_exists = self._conn.execute(
+                "SELECT 1 FROM kb_folders WHERE id = ?", (clean_parent,)
+            ).fetchone()
+            if parent_exists is None:
+                raise LookupError("parent folder not found")
+        fid = folder_id or f"kbf_{uuid.uuid4().hex[:16]}"
+        now = utc_now()
+        with self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO kb_folders (id, name, parent_id, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (fid, clean_name, clean_parent, now, now),
+            )
+        return {
+            "id": fid,
+            "name": clean_name,
+            "parentId": clean_parent,
+            "createdAt": now,
+            "updatedAt": now,
+            "itemCount": 0,
+        }
+
+    def rename_kb_folder(self, folder_id: str, name: str) -> Optional[dict]:
+        clean_name = str(name or "").strip()
+        if not clean_name:
+            raise ValueError("folder name is required")
+        now = utc_now()
+        with self._conn:
+            cursor = self._conn.execute(
+                "UPDATE kb_folders SET name = ?, updated_at = ? WHERE id = ?",
+                (clean_name, now, folder_id),
+            )
+        if cursor.rowcount == 0:
+            return None
+        return self.get_kb_folder(folder_id)
+
+    def delete_kb_folder(self, folder_id: str) -> bool:
+        """Delete a custom folder and its membership links only; never deletes files or summaries."""
+        row = self._conn.execute(
+            "SELECT parent_id FROM kb_folders WHERE id = ?", (folder_id,)
+        ).fetchone()
+        if row is None:
+            return False
+        parent_id = row["parent_id"]
+        with self._conn:
+            # Reparent any child folders so nothing is orphaned.
+            self._conn.execute(
+                "UPDATE kb_folders SET parent_id = ? WHERE parent_id = ?",
+                (parent_id, folder_id),
+            )
+            self._conn.execute(
+                "DELETE FROM kb_folder_items WHERE folder_id = ?", (folder_id,)
+            )
+            cursor = self._conn.execute(
+                "DELETE FROM kb_folders WHERE id = ?", (folder_id,)
+            )
+        return cursor.rowcount > 0
+
+    def assign_kb_folder_items(
+        self,
+        folder_id: str,
+        items: Iterable[tuple[str, str]],
+        replace: bool = False,
+    ) -> int:
+        """Assign (item_kind, item_id) pairs to a folder; optionally replacing prior folder links."""
+        exists = self._conn.execute(
+            "SELECT 1 FROM kb_folders WHERE id = ?", (folder_id,)
+        ).fetchone()
+        if exists is None:
+            raise LookupError("folder not found")
+        normalized: list[tuple[str, str]] = []
+        for raw_kind, raw_id in items:
+            kind = str(raw_kind or "").strip()
+            item_id = str(raw_id or "").strip()
+            if kind not in KB_ITEM_KINDS:
+                raise ValueError(f"unsupported itemKind: {kind!r}")
+            if not item_id:
+                raise ValueError("itemId is required")
+            normalized.append((kind, item_id))
+        now = utc_now()
+        assigned = 0
+        with self._conn:
+            for kind, item_id in normalized:
+                if replace:
+                    self._conn.execute(
+                        "DELETE FROM kb_folder_items WHERE item_kind = ? AND item_id = ?",
+                        (kind, item_id),
+                    )
+                self._conn.execute(
+                    """
+                    INSERT OR IGNORE INTO kb_folder_items (folder_id, item_kind, item_id, added_at)
+                    VALUES (?, ?, ?, ?)
+                    """,
+                    (folder_id, kind, item_id, now),
+                )
+                assigned += 1
+            self._conn.execute(
+                "UPDATE kb_folders SET updated_at = ? WHERE id = ?",
+                (now, folder_id),
+            )
+        return assigned
+
+    def unassign_kb_folder_item(
+        self, folder_id: str, item_kind: str, item_id: str
+    ) -> bool:
+        if item_kind not in KB_ITEM_KINDS:
+            raise ValueError(f"unsupported itemKind: {item_kind!r}")
+        with self._conn:
+            cursor = self._conn.execute(
+                "DELETE FROM kb_folder_items WHERE folder_id = ? AND item_kind = ? AND item_id = ?",
+                (folder_id, item_kind, item_id),
+            )
+        return cursor.rowcount > 0
+

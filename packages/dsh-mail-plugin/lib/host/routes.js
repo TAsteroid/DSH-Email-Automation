@@ -531,6 +531,55 @@ export function registerMailRoutes({
       return requireCoreResult(await callCore('summary.context', { messageId }, { timeoutMs: 60_000 }))
     })
 
+    // ---- 知识库自定义文件夹（与按类型分类并行）-----------------------------
+    route('/kb/folders', async () => {
+      return requireCoreResult(await callCore('kbFolder.list', {}))
+    })
+
+    route('/kb/folders/create', async (body) => {
+      const name = requireText(body.name, 'name')
+      const parentId = typeof body.parentId === 'string' ? body.parentId.trim() : ''
+      return requireCoreResult(await callCore('kbFolder.create', { name, parentId }))
+    })
+
+    route('/kb/folders/rename', async (body) => {
+      const id = requireText(body.id, 'id')
+      const name = requireText(body.name, 'name')
+      return requireCoreResult(await callCore('kbFolder.rename', { id, name }))
+    })
+
+    route('/kb/folders/delete', async (body) => {
+      const id = requireText(body.id, 'id')
+      return requireCoreResult(await callCore('kbFolder.delete', { id }))
+    })
+
+    route('/kb/folders/assign', async (body) => {
+      const folderId = requireText(body.folderId, 'folderId')
+      const replace = body.replace === true
+      if (Array.isArray(body.items)) {
+        const items = body.items
+          .filter((entry) => entry && typeof entry === 'object')
+          .map((entry) => ({
+            itemKind: requireText(entry.itemKind, 'itemKind'),
+            itemId: requireText(entry.itemId, 'itemId'),
+          }))
+        if (items.length === 0) {
+          throw Object.assign(new Error('items must not be empty'), { code: 'BAD_REQUEST' })
+        }
+        return requireCoreResult(await callCore('kbFolder.assign', { folderId, items, replace }))
+      }
+      const itemKind = requireText(body.itemKind, 'itemKind')
+      const itemId = requireText(body.itemId, 'itemId')
+      return requireCoreResult(await callCore('kbFolder.assign', { folderId, itemKind, itemId, replace }))
+    })
+
+    route('/kb/folders/unassign', async (body) => {
+      const folderId = requireText(body.folderId, 'folderId')
+      const itemKind = requireText(body.itemKind, 'itemKind')
+      const itemId = requireText(body.itemId, 'itemId')
+      return requireCoreResult(await callCore('kbFolder.unassign', { folderId, itemKind, itemId }))
+    })
+
     // ---- 数据目录（数据库位置）--------------------------------------------
     route('/config/data-dir', async () => ({ path: dataDir, dbPath: join(dataDir, 'mail.db') }))
 

@@ -250,6 +250,12 @@ class Service:
             "summary.list": self._summary_list,
             "summary.delete": self._summary_delete,
             "summary.context": self._summary_context,
+            "kbFolder.list": self._kb_folder_list,
+            "kbFolder.create": self._kb_folder_create,
+            "kbFolder.rename": self._kb_folder_rename,
+            "kbFolder.delete": self._kb_folder_delete,
+            "kbFolder.assign": self._kb_folder_assign,
+            "kbFolder.unassign": self._kb_folder_unassign,
             "thread.list": self._thread_list,
             "thread.get": self._thread_get,
             "history.backfill": self._history_backfill,
@@ -1122,6 +1128,87 @@ class Service:
         """Everything an Agent needs before summarising one message."""
         message_id = _require_str(params, "messageId")
         return summaries.build_context(self.store, message_id)
+
+    # -- knowledge base folders --------------------------------------------
+
+    def _kb_folder_list(self, params: dict) -> dict:
+        """List custom KB folders (with counts) and all item memberships."""
+        return self.store.list_kb_folders()
+
+    def _kb_folder_create(self, params: dict) -> dict:
+        name = _require_str(params, "name")
+        parent_id = _optional_str(params, "parentId", "").strip()
+        try:
+            folder = self.store.create_kb_folder(name=name, parent_id=parent_id)
+        except LookupError as exc:
+            raise MailCoreError(NOT_FOUND, str(exc)) from exc
+        except ValueError as exc:
+            raise MailCoreError(BAD_REQUEST, str(exc)) from exc
+        return {"folder": folder}
+
+    def _kb_folder_rename(self, params: dict) -> dict:
+        folder_id = _require_str(params, "id")
+        name = _require_str(params, "name")
+        try:
+            folder = self.store.rename_kb_folder(folder_id=folder_id, name=name)
+        except ValueError as exc:
+            raise MailCoreError(BAD_REQUEST, str(exc)) from exc
+        if folder is None:
+            raise MailCoreError(NOT_FOUND, "folder not found")
+        return {"folder": folder}
+
+    def _kb_folder_delete(self, params: dict) -> dict:
+        folder_id = _require_str(params, "id")
+        if not self.store.delete_kb_folder(folder_id):
+            raise MailCoreError(NOT_FOUND, "folder not found")
+        return {"deleted": True, "id": folder_id}
+
+    def _kb_folder_assign(self, params: dict) -> dict:
+        folder_id = _require_str(params, "folderId")
+        replace = bool(params.get("replace", False))
+        raw_items = params.get("items")
+        pairs: list[tuple[str, str]] = []
+        if isinstance(raw_items, list):
+            if len(raw_items) > 200:
+                raise MailCoreError(BAD_REQUEST, "too many items (max 200)")
+            for entry in raw_items:
+                if not isinstance(entry, dict):
+                    raise MailCoreError(BAD_REQUEST, "items entries must be objects")
+                kind = str(entry.get("itemKind") or "").strip()
+                item_id = str(entry.get("itemId") or "").strip()
+                pairs.append((kind, item_id))
+        else:
+            kind = _require_str(params, "itemKind")
+            item_id = _require_str(params, "itemId")
+            pairs.append((kind, item_id))
+        if not pairs:
+            raise MailCoreError(BAD_REQUEST, "at least one item is required")
+        try:
+            assigned = self.store.assign_kb_folder_items(
+                folder_id=folder_id, items=pairs, replace=replace
+            )
+        except LookupError as exc:
+            raise MailCoreError(NOT_FOUND, str(exc)) from exc
+        except ValueError as exc:
+            raise MailCoreError(BAD_REQUEST, str(exc)) from exc
+        return {"folderId": folder_id, "assigned": assigned}
+
+    def _kb_folder_unassign(self, params: dict) -> dict:
+        folder_id = _require_str(params, "folderId")
+        item_kind = _require_str(params, "itemKind")
+        item_id = _require_str(params, "itemId")
+        try:
+            removed = self.store.unassign_kb_folder_item(
+                folder_id=folder_id, item_kind=item_kind, item_id=item_id
+            )
+        except ValueError as exc:
+            raise MailCoreError(BAD_REQUEST, str(exc)) from exc
+        return {
+            "removed": removed,
+            "folderId": folder_id,
+            "itemKind": item_kind,
+            "itemId": item_id,
+        }
 
     # -- threads -----------------------------------------------------------
 
