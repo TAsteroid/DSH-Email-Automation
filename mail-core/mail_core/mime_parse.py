@@ -11,6 +11,7 @@ carries :data:`TRUNCATION_MARKER`.
 
 from __future__ import annotations
 
+import base64
 import email
 import email.header
 import email.utils
@@ -19,11 +20,32 @@ import re
 from datetime import timezone
 from html.parser import HTMLParser
 from typing import Any
+from urllib.parse import unquote
 
 MAX_RAW_BYTES = 1024 * 1024
 MAX_BODY_BYTES = 512 * 1024
+MAX_INLINE_IMAGE_BYTES = 256 * 1024
+MAX_INLINE_TOTAL_BYTES = 384 * 1024
 TRUNCATION_MARKER = " [truncated]"
 SNIPPET_LENGTH = 200
+
+# Only safe raster image types are inlined as data: URIs (never SVG).
+_INLINE_IMAGE_TYPES = frozenset(
+    {
+        "image/png",
+        "image/jpeg",
+        "image/jpg",
+        "image/gif",
+        "image/webp",
+        "image/bmp",
+        "image/x-icon",
+        "image/vnd.microsoft.icon",
+    }
+)
+_CID_ATTR = re.compile(
+    r"""(\b(?:src|background)\s*=\s*)(?:(?:"\s*cid:([^"]+?)")|(?:'\s*cid:([^']+?)')|(?:\s*cid:([^\s>"']+)))""",
+    re.IGNORECASE,
+)
 
 # Block-level tags get a line break in the text rendering of an HTML body.
 _BLOCK_TAGS = frozenset(
@@ -186,6 +208,95 @@ def html_to_text(html: str) -> str:
     return "\n".join(line for line in lines if line)
 
 
+def _normalize_cid(value: str) -> str:
+    text = str(value or "").strip()
+    if text.startswith("<") and text.endswith(">"):
+        text = text[1:-1].strip()
+    return unquote(text).strip().lower()
+
+
+def inline_cid_images(
+    message: email.message.Message, html_text: str
+) -> tuple[str, int]:
+    """Rewrite ``cid:`` references in ``html_text`` using embedded MIME image parts.
+
+    Only safe raster image parts within size bounds are converted into
+    ``data:<mime>;base64,...`` URIs so sandboxed HTML previews (whose CSP
+    allows ``img-src data:``) display embedded logos/signatures locally without
+    any network request.
+    """
+    if not html_text or "cid:" not in html_text.lower():
+        return html_text, 0
+
+    by_cid: dict[str, tuple[str, bytes]] = {}
+    by_name: dict[str, tuple[str, bytes]] = {}
+    for part in message.walk():
+        if part.is_multipart():
+            continue
+        content_type = (part.get_content_type() or "").lower()
+        if content_type not in _INLINE_IMAGE_TYPES:
+            continue
+        if content_type == "image/jpg":
+            content_type = "image/jpeg"
+        try:
+            raw = part.get_payload(decode=True)
+        except Exception:
+            raw = None
+        if not isinstance(raw, (bytes, bytearray)) or not raw:
+            continue
+        raw_bytes = bytes(raw)
+        if len(raw_bytes) > MAX_INLINE_IMAGE_BYTES:
+            continue
+        cid_header = part.get("Content-ID")
+        if cid_header:
+            key = _normalize_cid(cid_header)
+            if key:
+                by_cid.setdefault(key, (content_type, raw_bytes))
+        location = part.get("Content-Location")
+        if location:
+            loc_key = _normalize_cid(location)
+            if loc_key:
+                by_name.setdefault(loc_key, (content_type, raw_bytes))
+                by_name.setdefault(loc_key.rsplit("/", 1)[-1], (content_type, raw_bytes))
+        filename = _attachment_filename(part)
+        if filename:
+            by_name.setdefault(filename.strip().lower(), (content_type, raw_bytes))
+
+    if not by_cid and not by_name:
+        return html_text, 0
+
+    encoded_cache: dict[str, str] = {}
+    total_raw_used = 0
+    resolved = 0
+
+    def _replace(match: re.Match) -> str:
+        nonlocal total_raw_used, resolved
+        prefix = match.group(1)
+        raw_ref = match.group(2) or match.group(3) or match.group(4) or ""
+        key = _normalize_cid(raw_ref)
+        if not key:
+            return match.group(0)
+        entry = by_cid.get(key) or by_name.get(key)
+        if entry is None and "@" in key:
+            entry = by_name.get(key.split("@", 1)[0])
+        if entry is None:
+            return match.group(0)
+        content_type, raw_bytes = entry
+        data_uri = encoded_cache.get(key)
+        if data_uri is None:
+            if total_raw_used + len(raw_bytes) > MAX_INLINE_TOTAL_BYTES:
+                return match.group(0)
+            total_raw_used += len(raw_bytes)
+            b64 = base64.b64encode(raw_bytes).decode("ascii")
+            data_uri = f"data:{content_type};base64,{b64}"
+            encoded_cache[key] = data_uri
+        resolved += 1
+        return f'{prefix}"{data_uri}"'
+
+    updated = _CID_ATTR.sub(_replace, html_text)
+    return updated, resolved
+
+
 def extract_bodies(message: email.message.Message) -> tuple[str, str]:
     """Return ``(text, html)``; text falls back to a tag-stripped HTML body."""
     plain: list[str] = []
@@ -204,6 +315,11 @@ def extract_bodies(message: email.message.Message) -> tuple[str, str]:
                 html.append(decoded)
 
     html_text = "\n".join(html)
+    if html_text and "cid:" in html_text.lower():
+        try:
+            html_text, _ = inline_cid_images(message, html_text)
+        except Exception:
+            pass
     text = "\n".join(plain)
     if not text.strip() and html_text.strip():
         text = html_to_text(html_text)

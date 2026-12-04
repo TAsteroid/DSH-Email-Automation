@@ -8,6 +8,9 @@
 
 ### 功能改进与问题修复
 
+- **修复部分邮件不弹远程图片提示且图片裂图**：
+  - **支持解析 MIME `cid:` 内嵌图片（如企业签名 Logo）**：`mail_core/mime_parse.py` 新增 `inline_cid_images`，在同步解析邮件时将安全光栅图片（PNG/JPEG/GIF/WebP/BMP/ICO，严格排除 SVG 并限制体积）内联为 `data:` URI，受 CSP `img-src data:` 直接放行且零外网请求；同时新增非阻塞 RPC `message.hydrateInline` 与路由 `POST /api/dsh-mail/message/inline`，`MessageHtml` 打开历史已同步的 `cid:` 邮件时自动按需补拉一次并回写 SQLite 缓存。
+  - **修复外部远程图片检测遗漏与协议相对链接加载失败**：升级 `hasRemoteImages` 支持协议相对 `//`、属性内含 `>`（如 `title="Name <a@b.com>"`）、`srcset`、`background`、`poster` 与 Outlook VML `<v:imagedata>`；`sanitizeEmailHtml` 自动将 `src="//..."` 补全为 `https://` 以解决 `<iframe srcDoc>`（`about:srcdoc` 基准）点击「显示外部图片」仍无法加载的问题；并在图片加载完成后自动重算 iframe 高度。
 - **修复点击「同步所有账户并刷新」导致邮件暂时消失与刷新过慢，全面优化 Mail Core 并发与性能**：
   - **消除 Mail Core 队头阻塞**：`mail-core` 的 `__main__.serve` 对网络耗时 RPC（`sync.run` / `sync.runAccount` / `history.backfill` / `message.markRead` / `message.markSeen`）启用 `ThreadPoolExecutor` 并发派发，并在 `Service` 中将全局 `self._lock` 严格收敛为仅保护毫秒级 SQLite 读写（网络 I/O 与 MIME 解析全程不持锁，改用按账号隔离的同步锁），同步期间界面读取邮件、搜索、查看状态均保持毫秒级响应，彻底消除 20s 超时导致的白屏/清空。
   - **单连接多文件夹复用 + 多账号并发 + 批量拉取**：新增 `sync.runAccount` RPC 在单条暖 IMAP 连接上连续同步账号的 5 个文件夹（减少 4× TCP/TLS/LOGIN 握手），Host `syncAllAccounts` 改为多账号并发执行；IMAP `UID FETCH` 改为 10 封批量拉取（异常自动回退单封），POP3 同步按本地 UID 去重跳过已下载邮件；`Store` 启用 WAL `synchronous=NORMAL`、`busy_timeout=10000`、16MB 缓存与 `batch_set_message_seen_flags` 单事务批量写 FLAGS。

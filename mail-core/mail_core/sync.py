@@ -1690,3 +1690,64 @@ def move_messages_remote(
                 connection.logout()
             except Exception:
                 pass
+
+
+def hydrate_inline_images(
+    store: Store,
+    account: dict,
+    password: str,
+    message: dict,
+    *,
+    db_lock: Any = None,
+) -> dict:
+    """Resolve ``cid:`` inline images for an already-cached IMAP message.
+
+    Fetches the raw RFC822 message once, converts embedded raster images into
+    ``data:`` URIs, persists the updated ``body_html`` back into SQLite, and
+    returns ``{"html": ..., "resolved": N}``.  POP3 or already-hydrated mail
+    is a fast no-op.
+    """
+    html = str(message.get("html") or "")
+    if not html or "cid:" not in html.lower():
+        return {"html": html, "resolved": 0}
+    if (account.get("protocol") or "imap") != "imap":
+        return {"html": html, "resolved": 0}
+
+    import email as _email
+
+    folder = str(message.get("folder") or DEFAULT_FOLDER)
+    uid = int(message.get("uid") or 0)
+    if uid <= 0:
+        return {"html": html, "resolved": 0}
+    wire_folder = imap_client.encode_mailbox(folder)
+    connection = None
+    try:
+        connection = _open_imap_session(account, password)
+        status, data = connection.select(wire_folder, readonly=True)
+        if status != "OK":
+            raise imap_client.ImapError(f"SELECT {folder} failed: {_text(data)}")
+        expected_uv = int(message.get("uidvalidity") or 0)
+        server_uv = _read_uidvalidity(connection, wire_folder)
+        if expected_uv and server_uv is not None and int(server_uv) != expected_uv:
+            return {"html": html, "resolved": 0}
+        raw, _size, _seen = _fetch_one(connection, uid)
+    except MailCoreError:
+        raise
+    except _IMAP_FAILURES as exc:
+        raise imap_client.ImapError(
+            f"hydrate inline images failed: {_redact(exc, password)}"
+        ) from None
+    finally:
+        if connection is not None:
+            try:
+                connection.logout()
+            except Exception:
+                pass
+
+    parsed_msg = _email.message_from_bytes(raw)
+    updated_html, resolved = mime_parse.inline_cid_images(parsed_msg, html)
+    if resolved > 0 and updated_html != html:
+        with _lock_ctx(db_lock):
+            store.update_message_html(str(message["id"]), updated_html)
+    return {"html": updated_html, "resolved": resolved}
+

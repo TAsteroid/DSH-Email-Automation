@@ -433,6 +433,12 @@ export function registerMailRoutes({
       return requireCoreResult(await callCore('message.get', { id }))
     })
 
+    // 按需补拉历史已同步邮件中尚未内联的 cid: 签名/正文图片，并回写本地缓存
+    route('/message/inline', async (body) => {
+      const id = requireText(body.id, 'id')
+      return requireCoreResult(await callCore('message.hydrateInline', { id }, { timeoutMs: 60_000 }))
+    })
+
     route('/messages/delete', async (body) => {
       const id = requireText(body.id, 'id')
       const params = { id, permanent: body.permanent === true }
