@@ -904,7 +904,7 @@ function runRealReactPass() {
     const todoSplitters = (todoWithAccounts.match(/role="separator"/g) || []).length
     check(todoSplitters === 1, `[真实渲染] 待跟进统一左侧栏后应为列表｜工作卡 1 处分隔条，实际 ${todoSplitters}`)
 
-    // 其它视图同样为两栏（1 处分隔条）
+    // 其它视图同样为两栏（1 处垂直分隔条；通讯录额外含底部内联 Agent 协作栏水平拖动条）
     for (const [label, View] of [
       ['发件箱', views.SentView],
       ['模板', views.TemplatesView],
@@ -913,8 +913,8 @@ function runRealReactPass() {
       const markup = renderToStaticMarkup(
         h(View, { t, status: { ...statusPayload, accounts: twoAccounts }, accountId: null, onSelectAccount: () => {} }),
       )
-      const splitters = (markup.match(/role="separator"/g) || []).length
-      check(splitters === 1, `[真实渲染] ${label} 统一左侧栏后应有 1 处分隔条，实际 ${splitters}`)
+      const verticalSplitters = (markup.match(/aria-orientation="vertical"/g) || []).length
+      check(verticalSplitters === 1, `[真实渲染] ${label} 统一左侧栏后应有 1 处垂直分隔条，实际 ${verticalSplitters}`)
     }
 
     check(pageMarkup.includes('t:mail.composeNew'), '[真实渲染] 面板应有新建邮件主按钮')
@@ -1005,13 +1005,24 @@ function runRealReactPass() {
     check(attachmentCard.includes('t:mail.attachmentAnalyze'), '[真实渲染] 附件卡片应有下载并分析按钮')
     check(attachmentCard.includes('t:mail.attachmentHint'), '[真实渲染] 附件卡片应说明下载后才能分析')
 
-    // 通讯录：字段 + Agent 提示词区
-    const contactsMarkup = renderToStaticMarkup(h(views.ContactsView, { t }))
+    // 通讯录：字段 + 底部内联实时 Agent 协作栏（不再展示旧版「无公开接口」提示）
+    const contactsMarkup = renderToStaticMarkup(h(views.ContactsView, { t, status: statusPayload }))
     for (const key of ['contactName', 'contactEmail', 'contactPhone', 'contactCompany', 'contactTitle', 'contactNotes']) {
       check(contactsMarkup.includes(`t:mail.${key}`), `[真实渲染] 通讯录缺少字段 ${key}`)
     }
-    check(contactsMarkup.includes('t:mail.contactChatTitle'), '[真实渲染] 通讯录应有 Agent 区')
-    check(contactsMarkup.includes('t:mail.contactChatCopy'), '[真实渲染] 应有复制提示词按钮')
+    check(contactsMarkup.includes('data-mail-agent-dock="true"'), '[真实渲染] 通讯录应挂载内联实时 Agent 协作栏')
+    check(contactsMarkup.includes('t:mail.contactChatTitle'), '[真实渲染] 通讯录应有 Agent 区标题')
+    check(contactsMarkup.includes('t:mail.contactChatCopy'), '[真实渲染] 通讯录 Agent 区应保留复制提示词按钮')
+    check(contactsMarkup.includes('t:mail.agentChatSend'), '[真实渲染] 通讯录 Agent 区应有发送按钮')
+    for (const chipKey of ['contactChipHistory', 'contactChipDraftEmail', 'contactChipFollowUp']) {
+      check(contactsMarkup.includes(`t:mail.${chipKey}`), `[真实渲染] 通讯录 Agent 区缺少快捷芯片 ${chipKey}`)
+    }
+    check(!contactsMarkup.includes('t:mail.contactChatHint'), '[真实渲染] 通讯录不应再渲染旧版静态提示文案')
+    check(
+      !String(views.messages.zh.contactChatHint || '').includes('没有向运行中的 Agent 注入消息') &&
+        !String(views.messages.en.contactChatHint || '').includes('no public API to inject'),
+      '[i18n] contactChatHint 不得再残留「无公开接口」过时文案',
+    )
 
     // 模板：本地保存
     const templatesMarkup = renderToStaticMarkup(h(views.TemplatesView, { t }))
