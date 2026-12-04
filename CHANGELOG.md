@@ -6,8 +6,9 @@
 
 ## Unreleased
 
-### 问题修复
+### 功能改进与问题修复
 
+- **通讯录升级为内联实时 Agent 协作栏**：`ContactsView` 右侧底部接入与收件箱/待跟进一致的 `AgentMailComposer`（基于 `ctx.sessions.retain` 实时流式对话、工具调用状态药丸、按联系人邮箱自动复用历史会话、可拖拽高度、一键打开完整会话、复制提示词与 3 个联系人快捷指令芯片「梳理往来邮件 / 起草跟进邮件 / 整理待办事项」），并移除旧版「DSH 无公开接口」过时提示文案。
 - **修复收件箱标记已读/未读后角标未即时更新**：
   - `InboxView` 打开未读邮件（`selectMessage`）以及多选「标为已读 / 标为未读」（`bulkMark`）现会**立即乐观更新** `status.counters.unread` 并在请求完成后调用 `onRefresh()` 与后端对账，同步更新插件左侧栏「收件箱」角标与 DSH 左侧栏邮箱角标（所有未读变已读后立刻消失，标为未读后立刻出现）；同时补齐 `InboxView` / `FolderView` / `SearchView` 在阅读、删除、移动、同步与历史回溯后的状态刷新。
   - 修复 `FolderView` 的 `bulkDelete` / `bulkMove` 中误调用 `loadMessages()`（应为 `load(folder)`）的问题。

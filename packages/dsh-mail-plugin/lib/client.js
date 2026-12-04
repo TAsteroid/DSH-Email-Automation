@@ -238,10 +238,13 @@ window.__ModuleLoader__.load({
         contactSaved: '已保存',
         contactsEmpty: '还没有联系人',
         contactChatTitle: '让 Agent 处理这个联系人',
-        contactChatPlaceholder: '例如：给这个人起草一封回复邮件，语气正式一些…',
+        contactChatPlaceholder: '例如：给这个人起草一封回复邮件，语气正式一些…（Enter 发送，Shift+Enter 换行）',
         contactChatCopy: '复制提示词',
         contactChatCopied: '已复制到剪贴板',
-        contactChatHint: 'DSH 目前没有向运行中的 Agent 注入消息的公开接口，这里生成一段带联系人上下文的提示词，复制到对话里发出。',
+        contactChatHint: '直接在此与 Agent 实时对话（按联系人邮箱自动复用会话，也可一键打开完整会话或复制提示词）。',
+        contactChipHistory: '梳理往来邮件',
+        contactChipDraftEmail: '起草跟进邮件',
+        contactChipFollowUp: '整理待办事项',
         reply: '回复',
         replyAll: '回复全部',
         forward: '转发',
@@ -615,10 +618,13 @@ window.__ModuleLoader__.load({
         contactSaved: 'Saved',
         contactsEmpty: 'No contacts yet',
         contactChatTitle: 'Ask the Agent about this contact',
-        contactChatPlaceholder: 'e.g. Draft a formal reply to this person…',
+        contactChatPlaceholder: 'e.g. Draft a formal reply to this person… (Enter to send, Shift+Enter for newline)',
         contactChatCopy: 'Copy prompt',
         contactChatCopied: 'Copied to clipboard',
-        contactChatHint: 'DSH exposes no public API to inject a message into a running Agent, so this composes a prompt with the contact context for you to paste into the conversation.',
+        contactChatHint: 'Chat live with the Agent right here (reuses the session bound to this contact email, with one-click full session view or prompt copy).',
+        contactChipHistory: 'Review email history',
+        contactChipDraftEmail: 'Draft follow-up email',
+        contactChipFollowUp: 'List action items',
         reply: 'Reply',
         replyAll: 'Reply all',
         forward: 'Forward',
@@ -3002,12 +3008,19 @@ window.__ModuleLoader__.load({
     function AgentMailComposer({
       t,
       message,
+      contactEmail = '',
+      contextKey = '',
       accountId = '',
       onSend,
       sending,
       storageKey = 'agentDock',
       dockSpec,
       sessionId: externalSessionId = '',
+      title,
+      placeholder,
+      copyLabel,
+      chips: customChips,
+      buildCopyPrompt,
     }) {
       const hostActions = React.useContext(HostActionsContext)
       const [text, setText] = React.useState('')
@@ -3030,8 +3043,8 @@ window.__ModuleLoader__.load({
       const retainRef = React.useRef(null)
       const feedRef = React.useRef(null)
       const sentForMsgRef = React.useRef('')
-      const senderEmail = extractEmail(message && message.fromAddr)
-      const messageKey = (message && (message.id || message.messageId || message.subject)) || ''
+      const senderEmail = extractEmail((message && message.fromAddr) || contactEmail)
+      const messageKey = contextKey || (message && (message.id || message.messageId || message.subject)) || ''
 
       React.useEffect(() => {
         if (externalSessionId) setSessionId(externalSessionId)
@@ -3120,15 +3133,18 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const prompt = [
-        `邮件主题：${(message && message.subject) || ''}`,
-        `发件人：${(message && message.fromAddr) || ''}`,
-        `时间：${(message && message.date) || ''}`,
-        '',
-        ((message && message.text) || '').slice(0, 2000),
-        '',
-        `请基于以上邮件：${text.trim() || '帮我起草一封回复。'}`,
-      ].join('\n')
+      const prompt =
+        typeof buildCopyPrompt === 'function'
+          ? buildCopyPrompt(text)
+          : [
+              `邮件主题：${(message && message.subject) || ''}`,
+              `发件人：${(message && message.fromAddr) || ''}`,
+              `时间：${(message && message.date) || ''}`,
+              '',
+              ((message && message.text) || '').slice(0, 2000),
+              '',
+              `请基于以上邮件：${text.trim() || '帮我起草一封回复。'}`,
+            ].join('\n')
 
       const copy = async () => {
         try {
@@ -3156,7 +3172,10 @@ window.__ModuleLoader__.load({
 
       const hasFeedContent =
         chatState.items.length > 0 || Boolean(chatState.liveText) || chatState.activeTools.length > 0 || chatState.running || Boolean(chatState.promptError)
-      const chips = [t('agentChipSummarize'), t('agentChipDraftReply'), t('agentChipActionItems')]
+      const chips =
+        Array.isArray(customChips) && customChips.length > 0
+          ? customChips
+          : [t('agentChipSummarize'), t('agentChipDraftReply'), t('agentChipActionItems')]
 
       const renderToolPill = (tl, idx) =>
         h(
@@ -3219,7 +3238,7 @@ window.__ModuleLoader__.load({
                 },
               },
               h(SvgIcon, { name: 'sparkles', size: 15 }),
-              t('agentChatTitle'),
+              title || t('agentChatTitle'),
             ),
             sessionId
               ? h(
@@ -3267,7 +3286,7 @@ window.__ModuleLoader__.load({
               'button',
               { type: 'button', className: 'dm-btn', style: styles.btnSmall, onClick: copy },
               h(SvgIcon, { name: 'copy', size: 12 }),
-              t('agentChatCopy'),
+              copyLabel || t('agentChatCopy'),
             ),
             h(
               'button',
@@ -3412,7 +3431,7 @@ window.__ModuleLoader__.load({
           h('textarea', {
             style: { ...styles.textArea, flex: hasFeedContent && expanded ? '0 0 54px' : 1, minHeight: 42, resize: 'none' },
             value: text,
-            placeholder: t('agentChatPlaceholder'),
+            placeholder: placeholder || t('agentChatPlaceholder'),
             onChange: (event) => {
               setText(event.target.value)
               setCopied(false)
@@ -5963,7 +5982,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /** 通讯录：左列表 / 右详情 + Agent 提示词生成。 */
+    /** 通讯录：左列表 / 右详情 + 底部内联实时 Agent 协作栏。 */
     function ContactsView({ t, status, accountId, onSelectAccount }) {
       const accounts = (status && status.accounts) || []
       const blank = { name: '', email: '', phone: '', company: '', title: '', notes: '' }
@@ -5971,8 +5990,6 @@ window.__ModuleLoader__.load({
       const [selectedId, setSelectedId] = React.useState(null)
       const [draft, setDraft] = React.useState(blank)
       const [note, setNote] = React.useState(null)
-      const [prompt, setPrompt] = React.useState('')
-      const [copied, setCopied] = React.useState(false)
       const [busy, setBusy] = React.useState(false)
       const [bulkBusy, setBulkBusy] = React.useState(false)
       const selection = useSelection()
@@ -6025,7 +6042,6 @@ window.__ModuleLoader__.load({
               }
             : blank,
         )
-        setPrompt('')
         setNote(null)
       }
 
@@ -6074,44 +6090,42 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const composePrompt = () => {
+      const composePrompt = (custom) => {
         const who = [draft.name, draft.company, draft.title].filter(Boolean).join(' / ')
         const lines = [`联系人：${who || draft.email || '(未命名)'}`]
         if (draft.email) lines.push(`邮箱：${draft.email}`)
         if (draft.phone) lines.push(`电话：${draft.phone}`)
         if (draft.notes) lines.push(`备注：${draft.notes}`)
-        lines.push('', prompt.trim() || '请根据以上联系人信息帮我处理相关邮件。')
+        lines.push(
+          '',
+          (custom && String(custom).trim()) || '请结合该联系人的历史往来邮件与备注，帮我梳理近期重点或起草跟进邮件。',
+        )
         return lines.join('\n')
-      }
-
-      const copyPrompt = async () => {
-        const text = composePrompt()
-        try {
-          if (typeof navigator !== 'undefined' && navigator.clipboard) {
-            await navigator.clipboard.writeText(text)
-          }
-          setCopied(true)
-        } catch {
-          setNote(text)
-        }
       }
 
       const hostActions = React.useContext(HostActionsContext)
       const [agentBusy, setAgentBusy] = React.useState(false)
+      const targetAccountId = accountId || (accounts[0] && accounts[0].id) || ''
 
-      /** 把联系人交给 Agent：按联系人邮箱复用会话（同一人后续讨论都在同一条里）。 */
-      const discussWithAgent = async () => {
-        if (agentBusy) return
+      /** 把联系人交给 Agent（优先内联实时对话，按联系人邮箱复用同一条会话）。 */
+      const discussWithAgent = async (custom, options) => {
+        if (agentBusy) return { ok: false }
         setAgentBusy(true)
         try {
-          const prompt = composePrompt()
+          const isFollowUp = Boolean(options && options.isFollowUp && custom)
+          const textToSend = isFollowUp ? custom : composePrompt(custom)
           const email = extractEmail(draft.email)
           const title = draft.name || draft.email || '联系人'
-          const result = await hostActions.openAgentSession({ prompt, email, title })
+          const send =
+            typeof hostActions.sendInlineAgentMessage === 'function'
+              ? hostActions.sendInlineAgentMessage
+              : hostActions.openAgentSession
+          const result = await send({ prompt: textToSend, email, title, accountId: targetAccountId })
           if (!result.ok) {
-            const fallback = await hostActions.fallbackToDraft(prompt, result.error)
+            const fallback = await hostActions.fallbackToDraft(textToSend, result.error)
             setNote(`${fallback.opened ? t('todoSessionDraftOpened') : t('todoSessionFailed')}${fallback.message}`)
           }
+          return result
         } finally {
           setAgentBusy(false)
         }
@@ -6161,7 +6175,6 @@ window.__ModuleLoader__.load({
               onClick: () => {
                 setSelectedId(null)
                 setDraft(blank)
-                setPrompt('')
                 setNote(null)
               },
             },
@@ -6169,52 +6182,48 @@ window.__ModuleLoader__.load({
           ),
         }),
         right: h(
-          'form',
-          { style: styles.detail, onSubmit: save },
-          h('p', { style: styles.sectionTitle }, selectedId ? draft.name || t('contacts') : t('contactNew')),
-          h('div', { style: styles.formGrid }, field('contactName', 'name'), field('contactEmail', 'email', { type: 'email' })),
-          h('div', { style: styles.formGrid }, field('contactPhone', 'phone'), field('contactCompany', 'company')),
-          h('div', { style: styles.formGrid }, field('contactTitle', 'title')),
+          'div',
+          { style: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden' } },
           h(
-            'label',
-            { style: styles.formRow },
-            h('span', { style: styles.label }, t('contactNotes')),
-            h('textarea', {
-              style: styles.textArea,
-              value: draft.notes,
-              onChange: (event) => setDraft((prev) => ({ ...prev, notes: event.target.value })),
-            }),
-          ),
-          h(
-            'div',
-            { style: styles.formActions },
-            h('button', { type: 'submit', style: styles.btn, disabled: busy }, t('contactSave')),
-            selectedId ? h('button', { type: 'button', style: styles.dangerBtn, onClick: remove, disabled: busy }, t('contactDelete')) : null,
-            note ? h('span', { style: styles.muted }, note) : null,
-          ),
-          contacts.length === 0 ? h('p', { style: styles.muted }, t('contactsEmpty')) : null,
-          h(
-            'div',
-            { style: styles.chatBox },
-            h('p', { style: styles.sectionTitle }, t('contactChatTitle')),
-            h('textarea', {
-              style: styles.textArea,
-              value: prompt,
-              placeholder: t('contactChatPlaceholder'),
-              onChange: (event) => {
-                setPrompt(event.target.value)
-                setCopied(false)
-              },
-            }),
+            'form',
+            { style: { ...styles.detail, flex: 1, minHeight: 0, overflowY: 'auto' }, onSubmit: save },
+            h('p', { style: styles.sectionTitle }, selectedId ? draft.name || t('contacts') : t('contactNew')),
+            h('div', { style: styles.formGrid }, field('contactName', 'name'), field('contactEmail', 'email', { type: 'email' })),
+            h('div', { style: styles.formGrid }, field('contactPhone', 'phone'), field('contactCompany', 'company')),
+            h('div', { style: styles.formGrid }, field('contactTitle', 'title')),
+            h(
+              'label',
+              { style: styles.formRow },
+              h('span', { style: styles.label }, t('contactNotes')),
+              h('textarea', {
+                style: styles.textArea,
+                value: draft.notes,
+                onChange: (event) => setDraft((prev) => ({ ...prev, notes: event.target.value })),
+              }),
+            ),
             h(
               'div',
               { style: styles.formActions },
-              h('button', { type: 'button', style: styles.btn, disabled: agentBusy, onClick: discussWithAgent }, t('agentChatSend')),
-              h('button', { type: 'button', style: styles.btnSmall, onClick: copyPrompt }, t('contactChatCopy')),
-              copied ? h('span', { style: styles.muted }, t('contactChatCopied')) : null,
+              h('button', { type: 'submit', style: styles.btn, disabled: busy }, t('contactSave')),
+              selectedId ? h('button', { type: 'button', style: styles.dangerBtn, onClick: remove, disabled: busy }, t('contactDelete')) : null,
+              note ? h('span', { style: styles.muted }, note) : null,
             ),
-            h('p', { style: styles.muted }, t('contactChatHint')),
+            contacts.length === 0 ? h('p', { style: styles.muted }, t('contactsEmpty')) : null,
           ),
+          h(AgentMailComposer, {
+            t,
+            contactEmail: draft.email,
+            contextKey: selectedId || draft.email || 'contact_new',
+            accountId: targetAccountId,
+            onSend: discussWithAgent,
+            sending: agentBusy,
+            storageKey: 'contactAgentDock',
+            title: t('contactChatTitle'),
+            placeholder: t('contactChatPlaceholder'),
+            copyLabel: t('contactChatCopy'),
+            chips: [t('contactChipHistory'), t('contactChipDraftEmail'), t('contactChipFollowUp')],
+            buildCopyPrompt: composePrompt,
+          }),
         ),
       })
       return h(
