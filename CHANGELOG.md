@@ -8,6 +8,11 @@
 
 ### 修复与改进
 
+- **AI 协作栏升级为内联实时对话**：
+  - `createHostActions` 新增 `sendInlineAgentMessage`、`lookupContactSession`、`retainSession` 与 `openSessionInDsh`，基于 DSH 0.2.3 `ctx.sessions.retain(..., { connection: true })` 实时订阅 `binding.eventSource` 与 `binding.session` 快照流，支持在收件箱与待跟进详情页底部的 `AgentMailComposer` 内直接开展多轮实时对话、展示流式输出与工具调用状态药丸、随时中止生成，并保留「打开完整会话」一键跳转按钮；若宿主不支持 `sessions.retain` 则自动降级为打开完整会话。
+  - 同一封邮件的后续追问自动省略重复上下文前缀，保持对话气泡简洁；新增 3 个快捷指令芯片（总结核心要点 / 起草委婉回复 / 提取行动项）与 `Enter` 直接发送、`Shift+Enter` 换行。
+  - **修复复用联系人旧会话丢弃新提示词的 Bug**：此前 `openAgentSession` 命中已绑定联系人会话后会直接跳走而漏派发新 `prompt` 与附件；现已改为统一调用 `dispatchPromptToSession` 派发。
+  - 修复 `AgentMailComposer` 忽略 `storageKey` 与 `dockSpec` 导致待跟进协作栏高度持久化串键的问题。
 - **修复 `mail_status` 严格 Schema 校验失败**：在 `mail_status` 的 `output.schema.properties.core` 中补充声明 `schemaVersion: { type: 'number' }`，并将 `execute()` 改为显式构造白名单字段（避免后续新增 `snapshot()` 字段再次触发 `additionalProperties: false` 拦截）；同时将输出文本优化为 `mail v<version> (schema v15)`。
 - **修复 `mail_related` 错误路径 Schema 不一致**：在缺少选中邮件或查询失败时返回合法空对象 `source`，不再返回违反 `type: 'object'` 约束的 `null`。
 - **补全 4 个 Agent 上下文工具的 `render()` 输出**：

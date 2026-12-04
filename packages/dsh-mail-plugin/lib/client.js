@@ -28,6 +28,11 @@ window.__ModuleLoader__.load({
 
     const defaultHostActions = {
       openAgentSession: async () => ({ ok: false, error: 'session services unavailable' }),
+      sendInlineAgentMessage: async () => ({ ok: false, error: 'session services unavailable' }),
+      lookupContactSession: async () => '',
+      retainSession: () => null,
+      openSessionInDsh: () => false,
+      canInlineChat: false,
       fallbackToDraft: async (prompt, error) => {
         try {
           if (typeof navigator !== 'undefined' && navigator.clipboard) await navigator.clipboard.writeText(prompt)
@@ -501,6 +506,16 @@ window.__ModuleLoader__.load({
         autoTriageScheduleRequired: '开启自动总结前请填写 Schedule 任务 ID',
         autoTriageIntervalInvalid: '最小触发间隔须为不小于 60 的整数秒',
         autoTriageSaved: '已保存（配置重载后生效）',
+        agentInlineLive: '内联实时会话',
+        agentInlineThinking: '思考中…',
+        agentInlineOpenFull: '在完整会话中打开',
+        agentInlineExpand: '展开对话',
+        agentInlineCollapse: '收起对话',
+        agentInlineStop: '停止',
+        agentInlineEmpty: '直接输入问题即可在此与 Agent 多轮对话，不会跳出当前邮件。',
+        agentChipSummarize: '按 8 类总结归档',
+        agentChipDraftReply: '起草专业回复',
+        agentChipActionItems: '提取关键条款与待办',
       },
       en: {
         nav: 'Mail',
@@ -834,6 +849,16 @@ window.__ModuleLoader__.load({
         autoTriageScheduleRequired: 'Enter a Schedule task ID before enabling auto-triage',
         autoTriageIntervalInvalid: 'Min interval must be an integer >= 60 seconds',
         autoTriageSaved: 'Saved (takes effect after reload)',
+        agentInlineLive: 'Inline session',
+        agentInlineThinking: 'Thinking…',
+        agentInlineOpenFull: 'Open full session',
+        agentInlineExpand: 'Expand chat',
+        agentInlineCollapse: 'Collapse chat',
+        agentInlineStop: 'Stop',
+        agentInlineEmpty: 'Chat with the Agent right here without leaving this email.',
+        agentChipSummarize: 'Summarize & file (8 cats)',
+        agentChipDraftReply: 'Draft a reply',
+        agentChipActionItems: 'Extract terms & action items',
       },
     }
 
@@ -2476,19 +2501,204 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /** 详情页底部的 Agent 区：常驻阅读区底部，高度可上下拖动，正文单独滚动。 */
-    function AgentMailComposer({ t, message, onSend, sending, storageKey = 'agentDock', dockSpec }) {
+    /** 从 DSH SessionEventWindow 与 SessionSnapshot 提取内联对话列表、流式文本与工具调用胶囊。 */
+    function extractInlineSessionState(eventWindow, sessionSnapshot) {
+      let rawEntries = []
+      if (Array.isArray(eventWindow)) {
+        rawEntries = eventWindow
+      } else if (eventWindow && typeof eventWindow.toArray === 'function') {
+        rawEntries = eventWindow.toArray()
+      } else if (eventWindow && Array.isArray(eventWindow.entries)) {
+        rawEntries = eventWindow.entries
+      } else if (eventWindow && typeof eventWindow[Symbol.iterator] === 'function') {
+        rawEntries = Array.from(eventWindow)
+      }
+
+      const textFromBlocks = (blocks) => {
+        if (typeof blocks === 'string') return blocks
+        if (!Array.isArray(blocks)) return ''
+        return blocks
+          .filter((b) => b && (b.type === 'text' || typeof b === 'string'))
+          .map((b) => (typeof b === 'string' ? b : b.text || ''))
+          .join('\n')
+          .trim()
+      }
+
+      const items = []
+      let pendingTools = []
+      const toolByCallId = new Map()
+      let liveText = ''
+      let liveAttempt = ''
+
+      for (let i = 0; i < rawEntries.length; i += 1) {
+        const entry = rawEntries[i]
+        const ev = entry && entry.event ? entry.event : entry
+        if (!ev || typeof ev !== 'object') continue
+        const type = ev.type || ''
+        const data = ev.data || {}
+        const key = String(ev.seq ?? i)
+
+        if (type === 'user/message') {
+          const msg = data.message || data
+          const text = textFromBlocks(msg.content ?? msg.text)
+          if (text) {
+            items.push({ id: `u_${key}`, role: 'user', text, time: ev.time || 0 })
+          }
+        } else if (type === 'tool/call') {
+          const callId = data.callId || `tc_${key}`
+          const toolEntry = { callId, name: data.name || 'tool', done: false, isError: false }
+          pendingTools.push(toolEntry)
+          toolByCallId.set(callId, toolEntry)
+        } else if (type === 'tool/result') {
+          const msg = data.message || {}
+          const callId = msg.toolCallId || data.callId || ''
+          const existing = callId ? toolByCallId.get(callId) : null
+          if (existing) {
+            existing.done = true
+            existing.isError = Boolean(msg.isError)
+          }
+        } else if (type === 'assistant/live-chunk') {
+          const attempt = String(data.attemptId || '')
+          if (attempt && attempt !== liveAttempt) {
+            liveAttempt = attempt
+            liveText = ''
+          }
+          const chunk = data.chunk || {}
+          const delta =
+            chunk.type === 'text-delta' || chunk.type === 'text' || chunk.type === 'content_block_delta'
+              ? chunk.delta || chunk.text || ''
+              : typeof chunk.text === 'string' && chunk.type !== 'reasoning' && chunk.type !== 'reasoning-delta'
+                ? chunk.text
+                : ''
+          if (delta) liveText += delta
+        } else if (type === 'assistant/message') {
+          const msg = data.message || data
+          const text = textFromBlocks(msg.content ?? msg.text)
+          if (text || pendingTools.length > 0) {
+            items.push({
+              id: `a_${key}`,
+              role: 'assistant',
+              text,
+              tools: pendingTools.map((tl) => ({ ...tl })),
+              time: ev.time || 0,
+            })
+            pendingTools = []
+          }
+          liveText = ''
+          liveAttempt = ''
+        }
+      }
+
+      // 若有尚未落盘的乐观发送回显，立即展示，确保 0ms 交互反馈
+      const pendingSubs = (sessionSnapshot && Array.isArray(sessionSnapshot.pendingSubmissions) && sessionSnapshot.pendingSubmissions) || []
+      for (const sub of pendingSubs) {
+        if (sub && sub.text) {
+          items.push({ id: `p_${sub.requestId || sub.time}`, role: 'user', text: sub.text, pending: true, time: sub.time || 0 })
+        }
+      }
+
+      const running = Boolean(sessionSnapshot && sessionSnapshot.running)
+      const promptError =
+        sessionSnapshot && sessionSnapshot.promptError && sessionSnapshot.promptError.error
+          ? sessionSnapshot.promptError.error.message || String(sessionSnapshot.promptError.error)
+          : ''
+
+      return {
+        items: items.slice(-24),
+        liveText: liveText.trim(),
+        activeTools: pendingTools.map((tl) => ({ ...tl })),
+        running,
+        openState: (sessionSnapshot && sessionSnapshot.openState) || 'open',
+        promptError,
+      }
+    }
+
+    /** 详情页底部的 Agent 内联协作区：支持直接多轮对话与实时流式回复，高度可拖动，并保留一键打开完整会话。 */
+    function AgentMailComposer({
+      t,
+      message,
+      accountId = '',
+      onSend,
+      sending,
+      storageKey = 'agentDock',
+      dockSpec,
+      sessionId: externalSessionId = '',
+    }) {
+      const hostActions = React.useContext(HostActionsContext)
       const [text, setText] = React.useState('')
       const [copied, setCopied] = React.useState(false)
-      const DOCK_SPEC = { initial: 120, min: 76, max: 420 }
-      const [height, setHeight] = React.useState(() => storedWidth('agentDock', DOCK_SPEC))
+      const [sessionId, setSessionId] = React.useState(externalSessionId || '')
+      const [chatState, setChatState] = React.useState({
+        items: [],
+        liveText: '',
+        activeTools: [],
+        running: false,
+        openState: 'cold',
+        promptError: '',
+      })
+      const [expanded, setExpanded] = React.useState(true)
+      const DOCK_SPEC = dockSpec || { initial: 156, min: 92, max: 520 }
+      const [height, setHeight] = React.useState(() => storedWidth(storageKey, DOCK_SPEC))
       const [dragging, setDragging] = React.useState(false)
       const [hovered, setHovered] = React.useState(false)
       const dragRef = React.useRef(null)
+      const retainRef = React.useRef(null)
+      const feedRef = React.useRef(null)
+      const sentForMsgRef = React.useRef('')
+      const senderEmail = extractEmail(message && message.fromAddr)
+      const messageKey = (message && (message.id || message.messageId || message.subject)) || ''
 
       React.useEffect(() => {
-        storeWidth('agentDock', height)
-      }, [height])
+        if (externalSessionId) setSessionId(externalSessionId)
+      }, [externalSessionId])
+
+      // 切换发件人时自动查找是否已有绑定的会话，以便直接回显历史对话
+      React.useEffect(() => {
+        let cancelled = false
+        if (externalSessionId) return undefined
+        setSessionId('')
+        setChatState({ items: [], liveText: '', activeTools: [], running: false, openState: 'cold', promptError: '' })
+        if (!senderEmail || !hostActions || typeof hostActions.lookupContactSession !== 'function') return undefined
+        void hostActions
+          .lookupContactSession(senderEmail, accountId)
+          .then((found) => {
+            if (!cancelled && found) setSessionId(found)
+          })
+          .catch(() => {})
+        return () => {
+          cancelled = true
+        }
+      }, [senderEmail, accountId, externalSessionId, hostActions])
+
+      // 留存并实时订阅绑定的 DSH Session 事件流
+      React.useEffect(() => {
+        if (retainRef.current) {
+          retainRef.current.release()
+          retainRef.current = null
+        }
+        if (!sessionId || !hostActions || typeof hostActions.retainSession !== 'function') return undefined
+        const handle = hostActions.retainSession(sessionId, (next) => {
+          setChatState(next)
+          if (next.items.length > 0 || next.liveText || next.running) {
+            setExpanded(true)
+          }
+        })
+        retainRef.current = handle
+        return () => {
+          if (retainRef.current === handle) retainRef.current = null
+          if (handle && typeof handle.release === 'function') handle.release()
+        }
+      }, [sessionId, hostActions])
+
+      // 有新流式分片或新消息时自动滚到底部
+      React.useEffect(() => {
+        const el = feedRef.current
+        if (el) el.scrollTop = el.scrollHeight
+      }, [chatState.items.length, chatState.liveText, chatState.activeTools.length])
+
+      React.useEffect(() => {
+        storeWidth(storageKey, height)
+      }, [storageKey, height])
 
       const down = (event) => {
         if (typeof event.button === 'number' && event.button !== 0) return
@@ -2526,11 +2736,11 @@ window.__ModuleLoader__.load({
       }
 
       const prompt = [
-        `邮件主题：${message.subject || ''}`,
-        `发件人：${message.fromAddr || ''}`,
-        `时间：${message.date || ''}`,
+        `邮件主题：${(message && message.subject) || ''}`,
+        `发件人：${(message && message.fromAddr) || ''}`,
+        `时间：${(message && message.date) || ''}`,
         '',
-        (message.text || '').slice(0, 2000),
+        ((message && message.text) || '').slice(0, 2000),
         '',
         `请基于以上邮件：${text.trim() || '帮我起草一封回复。'}`,
       ].join('\n')
@@ -2543,6 +2753,47 @@ window.__ModuleLoader__.load({
           setCopied(false)
         }
       }
+
+      const submit = async (overrideText) => {
+        if (!onSend || sending === true) return
+        const custom = typeof overrideText === 'string' ? overrideText.trim() : text.trim()
+        const isFollowUp = Boolean(sessionId && messageKey && sentForMsgRef.current === messageKey && custom)
+        setText('')
+        setCopied(false)
+        setExpanded(true)
+        const res = await onSend(custom, { isFollowUp, sessionId })
+        if (res && res.sessionId) {
+          sentForMsgRef.current = messageKey
+          setSessionId(res.sessionId)
+          setHeight((prev) => Math.max(prev, 260))
+        }
+      }
+
+      const hasFeedContent =
+        chatState.items.length > 0 || Boolean(chatState.liveText) || chatState.activeTools.length > 0 || chatState.running || Boolean(chatState.promptError)
+      const chips = [t('agentChipSummarize'), t('agentChipDraftReply'), t('agentChipActionItems')]
+
+      const renderToolPill = (tl, idx) =>
+        h(
+          'span',
+          {
+            key: `${tl.callId || tl.name}_${idx}`,
+            style: {
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 4,
+              padding: '1px 7px',
+              borderRadius: 6,
+              fontSize: 11,
+              background: 'var(--dsw-alias-bg-layer-2)',
+              border: '1px solid var(--dsw-alias-border-l1)',
+              color: tl.isError ? 'var(--dsw-alias-state-error-primary)' : 'var(--dsw-alias-label-secondary)',
+            },
+          },
+          tl.isError ? '!' : tl.done ? '✓' : '…',
+          ' ',
+          tl.name,
+        )
 
       return h(
         'div',
@@ -2561,7 +2812,7 @@ window.__ModuleLoader__.load({
             onPointerCancel: up,
             onPointerEnter: () => setHovered(true),
             onPointerLeave: () => setHovered(false),
-            onDoubleClick: () => setHeight(DOCK_SPEC.initial),
+            onDoubleClick: () => setHeight(hasFeedContent ? 280 : DOCK_SPEC.initial),
           },
           h('div', { style: styles.rowHandleLine(dragging || hovered) }),
         ),
@@ -2570,24 +2821,193 @@ window.__ModuleLoader__.load({
           { style: { ...styles.agentDock, height } },
           h(
             'div',
-            { style: { display: 'flex', alignItems: 'center', gap: 8, flex: 'none' } },
+            { style: { display: 'flex', alignItems: 'center', gap: 6, flex: 'none', flexWrap: 'wrap' } },
             h('span', { style: { ...styles.sectionTitle, margin: 0 } }, t('agentChatTitle')),
+            sessionId
+              ? h(
+                  'span',
+                  {
+                    style: {
+                      fontSize: 11,
+                      padding: '1px 7px',
+                      borderRadius: 999,
+                      background: 'var(--dsw-alias-bg-layer-2)',
+                      color: chatState.running ? 'var(--dsw-alias-state-business-primary)' : 'var(--dsw-alias-state-success-primary)',
+                    },
+                  },
+                  chatState.running ? t('agentInlineThinking') : t('agentInlineLive'),
+                )
+              : null,
             h('span', { style: styles.spacer }),
             copied ? h('span', { style: { ...styles.muted, margin: 0 } }, t('composeCopied')) : null,
+            chatState.running && retainRef.current && typeof retainRef.current.stop === 'function'
+              ? h(
+                  'button',
+                  { type: 'button', style: styles.dangerBtn, onClick: () => retainRef.current && retainRef.current.stop() },
+                  t('agentInlineStop'),
+                )
+              : null,
+            hasFeedContent
+              ? h(
+                  'button',
+                  { type: 'button', style: styles.btnSmall, onClick: () => setExpanded((prev) => !prev) },
+                  expanded ? t('agentInlineCollapse') : t('agentInlineExpand'),
+                )
+              : null,
+            sessionId && hostActions && typeof hostActions.openSessionInDsh === 'function'
+              ? h(
+                  'button',
+                  { type: 'button', style: styles.btnSmall, onClick: () => hostActions.openSessionInDsh(sessionId) },
+                  t('agentInlineOpenFull'),
+                )
+              : null,
+            h('button', { type: 'button', style: styles.btnSmall, onClick: copy }, t('agentChatCopy')),
             h(
               'button',
-              { type: 'button', style: styles.btn, disabled: sending === true, onClick: () => onSend && onSend(text.trim()) },
+              { type: 'button', style: styles.btn, disabled: sending === true, onClick: () => void submit() },
               t('agentChatSend'),
             ),
-            h('button', { type: 'button', style: styles.btnSmall, onClick: copy }, t('agentChatCopy')),
+          ),
+          hasFeedContent && expanded
+            ? h(
+                'div',
+                {
+                  ref: feedRef,
+                  'data-mail-inline-feed': 'true',
+                  style: {
+                    flex: '1 1 0',
+                    minHeight: 56,
+                    overflowY: 'auto',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                    padding: '8px 10px',
+                    borderRadius: 'var(--dsw-radius-sm)',
+                    border: '1px solid var(--dsw-alias-border-l1)',
+                    background: 'var(--dsw-alias-bg-base)',
+                  },
+                },
+                chatState.items.map((item) =>
+                  item.role === 'user'
+                    ? h(
+                        'div',
+                        {
+                          key: item.id,
+                          style: {
+                            alignSelf: 'flex-end',
+                            maxWidth: '86%',
+                            padding: '6px 10px',
+                            borderRadius: 'var(--dsw-radius-md)',
+                            background: 'var(--dsw-alias-state-business-primary)',
+                            color: 'var(--dsw-alias-label-primary-inverted)',
+                            fontSize: 12,
+                            lineHeight: 1.55,
+                            whiteSpace: 'pre-wrap',
+                            wordBreak: 'break-word',
+                            opacity: item.pending ? 0.78 : 1,
+                          },
+                        },
+                        item.text,
+                      )
+                    : h(
+                        'div',
+                        {
+                          key: item.id,
+                          style: {
+                            alignSelf: 'flex-start',
+                            maxWidth: '94%',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 4,
+                          },
+                        },
+                        item.tools && item.tools.length > 0
+                          ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 4 } }, item.tools.map(renderToolPill))
+                          : null,
+                        item.text
+                          ? h(
+                              'div',
+                              {
+                                style: {
+                                  padding: '6px 10px',
+                                  borderRadius: 'var(--dsw-radius-md)',
+                                  background: 'var(--dsw-alias-bg-layer-2)',
+                                  color: 'var(--dsw-alias-label-primary)',
+                                  fontSize: 12,
+                                  lineHeight: 1.6,
+                                  whiteSpace: 'pre-wrap',
+                                  wordBreak: 'break-word',
+                                },
+                              },
+                              item.text,
+                            )
+                          : null,
+                      ),
+                ),
+                chatState.activeTools.length > 0 || chatState.liveText || chatState.running
+                  ? h(
+                      'div',
+                      { style: { alignSelf: 'flex-start', maxWidth: '94%', display: 'flex', flexDirection: 'column', gap: 4 } },
+                      chatState.activeTools.length > 0
+                        ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 4 } }, chatState.activeTools.map(renderToolPill))
+                        : null,
+                      chatState.liveText
+                        ? h(
+                            'div',
+                            {
+                              style: {
+                                padding: '6px 10px',
+                                borderRadius: 'var(--dsw-radius-md)',
+                                background: 'var(--dsw-alias-bg-layer-2)',
+                                color: 'var(--dsw-alias-label-primary)',
+                                fontSize: 12,
+                                lineHeight: 1.6,
+                                whiteSpace: 'pre-wrap',
+                                wordBreak: 'break-word',
+                              },
+                            },
+                            chatState.liveText,
+                          )
+                        : chatState.running
+                          ? h('span', { style: { ...styles.muted, margin: 0 } }, t('agentInlineThinking'))
+                          : null,
+                    )
+                  : null,
+                chatState.promptError
+                  ? h('p', { style: { ...styles.error, margin: 0, fontSize: 12 } }, chatState.promptError)
+                  : null,
+              )
+            : null,
+          h(
+            'div',
+            { style: { display: 'flex', gap: 6, flexWrap: 'wrap', flex: 'none' } },
+            chips.map((chip) =>
+              h(
+                'button',
+                {
+                  key: chip,
+                  type: 'button',
+                  style: { ...styles.btnSmall, borderRadius: 999 },
+                  disabled: sending === true,
+                  onClick: () => void submit(chip),
+                },
+                chip,
+              ),
+            ),
           ),
           h('textarea', {
-            style: { ...styles.textArea, flex: 1, minHeight: 0, resize: 'none' },
+            style: { ...styles.textArea, flex: hasFeedContent && expanded ? '0 0 54px' : 1, minHeight: 42, resize: 'none' },
             value: text,
             placeholder: t('agentChatPlaceholder'),
             onChange: (event) => {
               setText(event.target.value)
               setCopied(false)
+            },
+            onKeyDown: (event) => {
+              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent?.isComposing) {
+                event.preventDefault()
+                void submit()
+              }
             },
           }),
         ),
@@ -2854,7 +3274,7 @@ window.__ModuleLoader__.load({
     }
 
     /** 右栏：选中邮件的正文。 */
-    function MessageDetail({ t, message, accountAddress, actions, agentChat, onAgentSend, agentBusy }) {
+    function MessageDetail({ t, message, accountAddress, accountId = '', actions, agentChat, onAgentSend, agentBusy }) {
       const hasHtml = Boolean(message && message.html && String(message.html).trim())
       const [bodyView, setBodyView] = React.useState(() => {
         try {
@@ -2929,7 +3349,7 @@ window.__ModuleLoader__.load({
             ? h(MessageHtml, { t, html: message.html })
             : h(ThreadBubbles, { t, message, accountAddress }),
         ),
-        agentChat ? h(AgentMailComposer, { t, message, onSend: onAgentSend, sending: agentBusy }) : null,
+        agentChat ? h(AgentMailComposer, { t, message, accountId, onSend: onAgentSend, sending: agentBusy }) : null,
       )
     }
     function InboxView({ t, status, onRefresh, accountId, onSelectAccount }) {
@@ -3025,9 +3445,9 @@ window.__ModuleLoader__.load({
       const hostActions = React.useContext(HostActionsContext)
       const [agentBusy, setAgentBusy] = React.useState(false)
 
-      /** 把当前邮件交给 Agent：自定义提问可选，默认按「分析这封邮件」处理。 */
-      const startAgent = async (custom) => {
-        if (!detail || agentBusy) return
+      /** 把当前邮件交给 Agent（优先内联对话，无需跳离收件箱）：自定义提问可选，默认按「分析这封邮件」处理。 */
+      const startAgent = async (custom, options) => {
+        if (!detail || agentBusy) return { ok: false }
         setAgentBusy(true)
         try {
           const base = [
@@ -3035,15 +3455,27 @@ window.__ModuleLoader__.load({
             '',
             '先调用 mail_triage_context 拉取上下文（同线程、相关邮件、历史总结、附件），再按下面的要求处理。',
           ].join('\n')
-          const prompt = custom ? `${base}\n\n我的要求：${custom}` : base
+          const isFollowUp = Boolean(options && options.isFollowUp && custom)
+          const prompt = isFollowUp ? custom : custom ? `${base}\n\n我的要求：${custom}` : base
           const email = extractEmail(detail.fromAddr)
           const targetAccountId = accountId || (accounts[0] && accounts[0].id) || ''
           const title = email || detail.fromAddr || detail.subject || '邮件会话'
-          const result = await hostActions.openAgentSession({ prompt, email, title, messageId: detail.id, accountId: targetAccountId })
+          const send =
+            typeof hostActions.sendInlineAgentMessage === 'function'
+              ? hostActions.sendInlineAgentMessage
+              : hostActions.openAgentSession
+          const result = await send({
+            prompt,
+            email,
+            title,
+            messageId: isFollowUp ? '' : detail.id,
+            accountId: targetAccountId,
+          })
           if (!result.ok) {
             const fallback = await hostActions.fallbackToDraft(prompt, result.error)
             setNote(`${fallback.opened ? t('todoSessionDraftOpened') : t('todoSessionFailed')}${fallback.message}`)
           }
+          return result
         } finally {
           setAgentBusy(false)
         }
@@ -3314,6 +3746,7 @@ window.__ModuleLoader__.load({
           message: detail,
           accountAddress: (accountId ? accounts.find((account) => account.id === accountId) : accounts[0] || {})
             .address || '',
+          accountId: accountId || (accounts[0] && accounts[0].id) || '',
           actions: detail
             ? [
                 { key: 'reply', label: t('reply'), onClick: () => openCompose('reply') },
@@ -3360,30 +3793,26 @@ window.__ModuleLoader__.load({
     function createHostActions(ctx, badgeStore) {
       const getService = (key) => (ctx && typeof ctx.get === 'function' ? ctx.get(key) : ctx && ctx[key])
 
-      async function openAgentSession({ prompt, email = '', title = '', messageId = '', accountId = '' }) {
+      const isSessionAlive = (sessions, id) => {
+        if (!id || !sessions) return false
+        const snapshot = sessions.list && typeof sessions.list.getSnapshot === 'function' ? sessions.list.getSnapshot() : null
+        return !snapshot || !snapshot.byId || Boolean(snapshot.byId[id])
+      }
+
+      async function lookupContactSession(email, accountId = '') {
+        if (!email) return ''
         const sessions = getService('sessions')
-        const uiWorkspace = getService('uiWorkspace')
-        if (!sessions || !uiWorkspace) return { ok: false, error: 'session services unavailable' }
-        const workspaces = getService('workspaces')
-        const fileUpload = getService('fileUpload')
-
-        const snapshot = sessions.list && sessions.list.getSnapshot ? sessions.list.getSnapshot() : null
-        const alive = (id) => Boolean(id) && (!snapshot || !snapshot.byId || Boolean(snapshot.byId[id]))
-
-        // 1) 同一联系人已绑定的会话 → 直接复用
-        if (email) {
-          try {
-            const bound = (await call('/sessions/lookup', { email, accountId })).sessionId || ''
-            if (alive(bound)) {
-              uiWorkspace.openSession(bound)
-              return { ok: true }
-            }
-          } catch {
-            // 查不到就继续新建
-          }
+        if (!sessions) return ''
+        try {
+          const bound = (await call('/sessions/lookup', { email, accountId })).sessionId || ''
+          return isSessionAlive(sessions, bound) ? bound : ''
+        } catch {
+          return ''
         }
+      }
 
-        // 2) 确保邮件专用工作区存在
+      async function ensureMailWorkspace() {
+        const workspaces = getService('workspaces')
         let workspaceId = ''
         let workspacePath = ''
         try {
@@ -3408,19 +3837,21 @@ window.__ModuleLoader__.load({
             // 工作区建不了就退回默认会话
           }
         }
+        return workspaceId
+      }
 
-        // 3) 建会话、命名、发送（附件作为文件随消息一起发）
-        const sessionId = await sessions.create(workspaceId ? { workspaceId } : {})
-        await sessions.using(sessionId, { source: 'controllerOperation' }, async (reference) => {
-          const binding = reference.binding || (reference.ready ? await reference.ready : null)
+      async function dispatchPromptToSession({ sessions, fileUpload, sessionId, prompt, messageId = '', title = '', rename = false }) {
+        const runWithRef = async (reference) => {
+          const binding = reference && (reference.binding || (reference.ready ? await reference.ready : null))
           if (!binding || !binding.session) return
-          if (title) {
+          if (rename && title && typeof binding.session.rename === 'function') {
             try {
               await binding.session.rename(title)
             } catch {
               // 重命名失败不影响使用
             }
           }
+          if (!prompt) return
           const parts = [{ type: 'text', text: prompt }]
           if (messageId) {
             try {
@@ -3458,17 +3889,177 @@ window.__ModuleLoader__.load({
             }
           }
           await binding.session.prompt(parts, 'queue')
-        })
+        }
 
-        if (email && accountId) {
+        if (typeof sessions.using === 'function') {
+          await sessions.using(sessionId, { source: 'controllerOperation' }, runWithRef)
+          return
+        }
+        if (typeof sessions.retain === 'function') {
+          const ref = sessions.retain(sessionId, { source: 'controllerOperation', connection: true })
           try {
-            await call('/sessions/bind', { accountId, email, sessionId, workspaceId, title })
-          } catch {
-            // 绑定失败下次会再建，不影响本次
+            await runWithRef(ref)
+          } finally {
+            if (ref && typeof ref.release === 'function') ref.release()
           }
         }
-        uiWorkspace.openSession(sessionId)
-        return { ok: true }
+      }
+
+      async function resolveOrCreateSession({ prompt, email = '', title = '', messageId = '', accountId = '' }) {
+        const sessions = getService('sessions')
+        if (!sessions) return { ok: false, error: 'session services unavailable' }
+        const fileUpload = getService('fileUpload')
+        try {
+          // 1) 同一联系人已绑定的会话 → 直接复用，同时把本次 prompt 与附件派发进该会话
+          if (email) {
+            try {
+              const bound = (await call('/sessions/lookup', { email, accountId })).sessionId || ''
+              if (isSessionAlive(sessions, bound)) {
+                if (prompt) {
+                  await dispatchPromptToSession({ sessions, fileUpload, sessionId: bound, prompt, messageId, title, rename: false })
+                }
+                return { ok: true, sessionId: bound, reused: true }
+              }
+            } catch {
+              // 查不到就继续新建
+            }
+          }
+
+          // 2) 确保邮件专用工作区存在
+          const workspaceId = await ensureMailWorkspace()
+
+          // 3) 建会话、命名、发送（附件作为文件随消息一起发）
+          const sessionId = await sessions.create(workspaceId ? { workspaceId } : {})
+          await dispatchPromptToSession({ sessions, fileUpload, sessionId, prompt, messageId, title, rename: true })
+
+          if (email && accountId) {
+            try {
+              await call('/sessions/bind', { accountId, email, sessionId, workspaceId, title })
+            } catch {
+              // 绑定失败下次会再建，不影响本次
+            }
+          }
+          return { ok: true, sessionId, reused: false }
+        } catch (error) {
+          return { ok: false, error }
+        }
+      }
+
+      async function openAgentSession({ prompt, email = '', title = '', messageId = '', accountId = '' }) {
+        const sessions = getService('sessions')
+        const uiWorkspace = getService('uiWorkspace')
+        if (!sessions || !uiWorkspace) return { ok: false, error: 'session services unavailable' }
+        const res = await resolveOrCreateSession({ prompt, email, title, messageId, accountId })
+        if (!res.ok) return res
+        uiWorkspace.openSession(res.sessionId)
+        return { ok: true, sessionId: res.sessionId, reused: res.reused }
+      }
+
+      async function sendInlineAgentMessage({ prompt, email = '', title = '', messageId = '', accountId = '' }) {
+        const sessions = getService('sessions')
+        if (!sessions) return { ok: false, error: 'session services unavailable' }
+        const res = await resolveOrCreateSession({ prompt, email, title, messageId, accountId })
+        if (!res.ok) return res
+        // 若宿主不支持 sessions.retain（旧版 DSH），降级为跳转到完整会话，避免用户看不到回复
+        if (typeof sessions.retain !== 'function') {
+          const uiWorkspace = getService('uiWorkspace')
+          if (uiWorkspace && typeof uiWorkspace.openSession === 'function') {
+            uiWorkspace.openSession(res.sessionId)
+          }
+        }
+        return { ok: true, sessionId: res.sessionId, reused: res.reused }
+      }
+
+      function retainSession(sessionId, onUpdate) {
+        const sessions = getService('sessions')
+        if (!sessionId || !sessions || typeof sessions.retain !== 'function') {
+          return { release() {}, stop() {} }
+        }
+        let disposed = false
+        let activeBinding = null
+        const unsubs = []
+        const ref = sessions.retain(sessionId, { source: 'controllerOperation', connection: true })
+
+        const push = () => {
+          if (disposed || !activeBinding || typeof onUpdate !== 'function') return
+          const eventWindow =
+            activeBinding.eventSource && typeof activeBinding.eventSource.getSnapshot === 'function'
+              ? activeBinding.eventSource.getSnapshot()
+              : null
+          const sessionSnap =
+            activeBinding.session && typeof activeBinding.session.getSnapshot === 'function'
+              ? activeBinding.session.getSnapshot()
+              : null
+          onUpdate(extractInlineSessionState(eventWindow, sessionSnap))
+        }
+
+        const attach = (binding) => {
+          if (disposed || !binding) return
+          activeBinding = binding
+          push()
+          if (binding.eventSource && typeof binding.eventSource.subscribe === 'function') {
+            unsubs.push(binding.eventSource.subscribe(push))
+          }
+          if (binding.session && typeof binding.session.subscribe === 'function') {
+            unsubs.push(binding.session.subscribe(push))
+          }
+        }
+
+        if (ref && ref.binding) {
+          attach(ref.binding)
+        } else if (ref && ref.ready && typeof ref.ready.then === 'function') {
+          ref.ready
+            .then((binding) => attach(binding))
+            .catch((error) => {
+              if (!disposed && typeof onUpdate === 'function') {
+                onUpdate({
+                  items: [],
+                  liveText: '',
+                  activeTools: [],
+                  running: false,
+                  openState: 'error',
+                  promptError: error && error.message ? error.message : String(error || ''),
+                })
+              }
+            })
+        }
+
+        return {
+          release() {
+            if (disposed) return
+            disposed = true
+            while (unsubs.length > 0) {
+              const fn = unsubs.pop()
+              try {
+                if (typeof fn === 'function') fn()
+              } catch {
+                // ignore
+              }
+            }
+            activeBinding = null
+            try {
+              if (ref && typeof ref.release === 'function') ref.release()
+            } catch {
+              // ignore
+            }
+          },
+          stop() {
+            try {
+              if (activeBinding && activeBinding.session && typeof activeBinding.session.stop === 'function') {
+                void activeBinding.session.stop()
+              }
+            } catch {
+              // ignore
+            }
+          },
+        }
+      }
+
+      function openSessionInDsh(sessionId) {
+        const uiWorkspace = getService('uiWorkspace')
+        if (sessionId && uiWorkspace && typeof uiWorkspace.openSession === 'function') {
+          uiWorkspace.openSession(sessionId)
+        }
       }
 
       async function fallbackToDraft(prompt, error) {
@@ -3498,7 +4089,15 @@ window.__ModuleLoader__.load({
 
       return {
         openAgentSession,
+        sendInlineAgentMessage,
+        lookupContactSession,
+        retainSession,
+        openSessionInDsh,
         fallbackToDraft,
+        get canInlineChat() {
+          const sessions = getService('sessions')
+          return Boolean(sessions && typeof sessions.retain === 'function')
+        },
         get canPickDirectory() {
           const uiWorkspace = getService('uiWorkspace')
           return Boolean(uiWorkspace && typeof uiWorkspace.pickDirectory === 'function')
@@ -3690,15 +4289,17 @@ window.__ModuleLoader__.load({
           ? h(AgentMailComposer, {
               t,
               message: {
+                id: item.messageId || '',
                 subject: item.subject || '',
                 fromAddr: item.fromAddr || '',
                 date: item.date || '',
                 text: item.bodyExcerpt || item.snippet || '',
               },
+              accountId: item.accountId || '',
               onSend: onAgentSend,
               sending: agentBusy,
               storageKey: 'todoAgentDock',
-              dockSpec: { initial: 96, min: 64, max: 260 },
+              dockSpec: { initial: 120, min: 80, max: 420 },
             })
           : null,
       )
@@ -3892,9 +4493,9 @@ window.__ModuleLoader__.load({
       const hostActions = React.useContext(HostActionsContext)
       const [agentBusy, setAgentBusy] = React.useState(false)
 
-      /** 待跟进卡片里的 Agent 对话框：自定义提问，留空按「处理这封邮件」。 */
-      const startAgent = async (custom) => {
-        if (!selected || agentBusy) return
+      /** 待跟进卡片里的 Agent 对话框（优先内联对话）：自定义提问，留空按「处理这封邮件」。 */
+      const startAgent = async (custom, options) => {
+        if (!selected || agentBusy) return { ok: false }
         setAgentBusy(true)
         try {
           const base = [
@@ -3902,15 +4503,27 @@ window.__ModuleLoader__.load({
             '',
             '先调用 mail_triage_context 拉取上下文（同线程、相关邮件、历史总结、附件），再按下面的要求处理。',
           ].join('\n')
-          const prompt = custom ? `${base}\n\n我的要求：${custom}` : base
+          const isFollowUp = Boolean(options && options.isFollowUp && custom)
+          const prompt = isFollowUp ? custom : custom ? `${base}\n\n我的要求：${custom}` : base
           const email = extractEmail(selected.fromAddr)
           const targetAccountId = selected.accountId || (accounts[0] && accounts[0].id) || ''
           const title = email || selected.fromAddr || selected.subject || '邮件会话'
-          const result = await hostActions.openAgentSession({ prompt, email, title, messageId: selected.messageId, accountId: targetAccountId })
+          const send =
+            typeof hostActions.sendInlineAgentMessage === 'function'
+              ? hostActions.sendInlineAgentMessage
+              : hostActions.openAgentSession
+          const result = await send({
+            prompt,
+            email,
+            title,
+            messageId: isFollowUp ? '' : selected.messageId,
+            accountId: targetAccountId,
+          })
           if (!result.ok) {
             const fallback = await hostActions.fallbackToDraft(prompt, result.error)
             setNote(`${fallback.opened ? t('todoSessionDraftOpened') : t('todoSessionFailed')}${fallback.message}`)
           }
+          return result
         } finally {
           setAgentBusy(false)
         }
@@ -4415,6 +5028,7 @@ window.__ModuleLoader__.load({
               t,
               message: detail,
               accountAddress,
+              accountId: accountId || (account ? account.id : ''),
               actions: folderActions(detail),
               agentChat: agentChat === true,
             }),
@@ -6987,6 +7601,8 @@ window.__ModuleLoader__.load({
         signaturePreviewDoc,
         createBadgeStore,
         createHostActions,
+        HostActionsContext,
+        extractInlineSessionState,
         API,
         ComposeModal,
         AgentMailComposer,

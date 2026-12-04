@@ -936,6 +936,26 @@ function runRealReactPass() {
     check(settingsAutoTriage.includes('sched-inbox-01'), '[真实渲染] 设置页应回显 Schedule 任务 ID')
     check(settingsAutoTriage.includes('t:mail.autoTriageAttached'), '[真实渲染] 设置页应显示已挂载 Schedule 状态')
     check(settingsAutoTriage.includes('SOURCE_TASK_BUSY'), '[真实渲染] 设置页应展示最近一次 Schedule 拒绝/错误')
+
+    // 内联 Agent 协作栏：快捷芯片、会话状态与「打开完整会话」按钮
+    check(agentMarkup.includes('t:mail.agentChipSummarize'), '[真实渲染] Agent 区应显示快捷指令芯片（总结）')
+    check(agentMarkup.includes('t:mail.agentChipDraftReply'), '[真实渲染] Agent 区应显示快捷指令芯片（起草回复）')
+    check(agentMarkup.includes('t:mail.agentChipActionItems'), '[真实渲染] Agent 区应显示快捷指令芯片（提取待办）')
+    const agentWithSession = renderToStaticMarkup(
+      h(
+        views.HostActionsContext.Provider,
+        {
+          value: {
+            openSessionInDsh: () => {},
+            retainSession: () => ({ release() {}, stop() {} }),
+            lookupContactSession: async () => '',
+          },
+        },
+        h(views.AgentMailComposer, { t, message: baseMessage, sessionId: 'sess_live_1' }),
+      ),
+    )
+    check(agentWithSession.includes('t:mail.agentInlineLive'), '[真实渲染] 绑定会话后应显示内联实时状态标签')
+    check(agentWithSession.includes('t:mail.agentInlineOpenFull'), '[真实渲染] 绑定会话后应显示「打开完整会话」按钮')
   } finally {
     console.error = originalError
   }
@@ -946,8 +966,198 @@ function runRealReactPass() {
   }
 }
 
+async function runInlineAgentPass() {
+  const { module: realModule } = loadClient((name) => {
+    if (name === 'react') return React
+    throw new Error(`未预期的外部模块: ${name}`)
+  })
+  const views = realModule.__test
+
+  // 1) extractInlineSessionState：按真实 DSH 0.2.3 SessionEventWindow / SessionEventLikeEntry 结构解析
+  const parsed = views.extractInlineSessionState(
+    {
+      entries: [
+        { event: { seq: 1, type: 'user/message', time: 100, data: { message: { content: [{ type: 'text', text: '总结这封邮件' }] } } } },
+        { event: { seq: 2, type: 'tool/call', time: 110, data: { callId: 'c1', name: 'mail_triage_context' } } },
+        { event: { seq: 3, type: 'tool/result', time: 120, data: { message: { toolCallId: 'c1', isError: false } } } },
+        { event: { seq: 4, type: 'assistant/message', time: 130, data: { message: { content: [{ type: 'text', text: '要点：1. 合同周五截止。' }] } } } },
+        { event: { seq: 5, type: 'user/message', time: 200, data: { message: { content: '帮我起草回复' } } } },
+        { event: { seq: 6, type: 'tool/call', time: 210, data: { callId: 'c2', name: 'mail_draft_create' } } },
+        { event: { seq: 7, type: 'tool/result', time: 220, data: { message: { toolCallId: 'c2', isError: true } } } },
+        { event: { seq: 8, type: 'assistant/live-chunk', time: 230, data: { attemptId: 'a1', chunk: { type: 'text-delta', delta: '正在起草' } } } },
+        { event: { seq: 9, type: 'assistant/live-chunk', time: 235, data: { attemptId: 'a1', chunk: { type: 'text-delta', delta: '回复草稿…' } } } },
+      ],
+    },
+    {
+      running: true,
+      openState: 'open',
+      pendingSubmissions: [{ requestId: 'req1', text: '请顺带抄送王总', time: 240 }],
+      promptError: { error: { message: 'network blip' } },
+    },
+  )
+  check(parsed.items.length === 4, `[内联会话] 应解析出 4 条消息（含 pendingSubmission），实际 ${parsed.items.length}`)
+  check(parsed.items[0] && parsed.items[0].role === 'user' && parsed.items[0].text === '总结这封邮件', '[内联会话] 第 1 条应为用户消息')
+  check(
+    parsed.items[1] &&
+      parsed.items[1].role === 'assistant' &&
+      parsed.items[1].tools.length === 1 &&
+      parsed.items[1].tools[0].name === 'mail_triage_context' &&
+      parsed.items[1].tools[0].done === true &&
+      parsed.items[1].tools[0].isError === false,
+    '[内联会话] 助手消息应关联已完成的工具调用',
+  )
+  check(parsed.items[3] && parsed.items[3].pending === true && parsed.items[3].text === '请顺带抄送王总', '[内联会话] 应保留乐观回显的 pendingSubmission')
+  check(parsed.activeTools.length === 1 && parsed.activeTools[0].isError === true, '[内联会话] 应记录进行中轮次的工具错误状态')
+  check(parsed.liveText === '正在起草回复草稿…', `[内联会话] 应拼接同 attemptId 的流式文本，实际 ${parsed.liveText}`)
+  check(parsed.running === true && parsed.promptError === 'network blip', '[内联会话] 应透传 running 与 promptError')
+
+  // 2) createHostActions：验证复用旧会话时不再丢弃 prompt、内联发送不跳走、以及 retainSession 实时流式推送与清理
+  const prevFetch = globalThis.fetch
+  const prompted = []
+  const openedSessions = []
+  const retainedArgs = []
+  let stoppedCount = 0
+  let releasedCount = 0
+  const eventListeners = new Set()
+  const sessionListeners = new Set()
+  let currentEvents = { entries: [] }
+  let currentSnap = { running: false, openState: 'open', pendingSubmissions: [] }
+
+  const mockBinding = {
+    session: {
+      prompt: async (parts, mode) => {
+        prompted.push({ parts, mode })
+      },
+      rename: async () => {},
+      stop: async () => {
+        stoppedCount += 1
+      },
+      getSnapshot: () => currentSnap,
+      subscribe: (fn) => {
+        sessionListeners.add(fn)
+        return () => sessionListeners.delete(fn)
+      },
+    },
+    eventSource: {
+      getSnapshot: () => currentEvents,
+      subscribe: (fn) => {
+        eventListeners.add(fn)
+        return () => eventListeners.delete(fn)
+      },
+    },
+  }
+
+  globalThis.fetch = async (url) => {
+    const u = String(url)
+    if (u.includes('/sessions/lookup')) {
+      return { ok: true, json: async () => ({ ok: true, value: { sessionId: 'sess_bound_1' } }) }
+    }
+    if (u.includes('/attachments')) {
+      return { ok: true, json: async () => ({ ok: true, value: { attachments: [] } }) }
+    }
+    if (u.includes('/config/workspace')) {
+      return { ok: true, json: async () => ({ ok: true, value: { workspaceId: 'ws_1', path: '/tmp/ws' } }) }
+    }
+    return { ok: true, json: async () => ({ ok: true, value: {} }) }
+  }
+
+  try {
+    const sessionsService = {
+      list: { getSnapshot: () => ({ byId: { sess_bound_1: { id: 'sess_bound_1' } } }) },
+      create: async () => 'sess_new_1',
+      using: async (id, opts, fn) => fn({ sessionId: id, binding: mockBinding }),
+      retain: (id, opts) => {
+        retainedArgs.push({ id, opts })
+        return {
+          sessionId: id,
+          binding: mockBinding,
+          ready: Promise.resolve(mockBinding),
+          release: () => {
+            releasedCount += 1
+          },
+        }
+      },
+    }
+    const uiWorkspaceService = {
+      openSession: (id) => openedSessions.push(id),
+    }
+    const services = { sessions: sessionsService, uiWorkspace: uiWorkspaceService }
+    const ctx = { get: (k) => services[k] }
+    const actions = views.createHostActions(ctx)
+
+    check(actions.canInlineChat === true, '[HostActions] 支持 sessions.retain 时 canInlineChat 应为 true')
+
+    // 2a) 回归测试：复用已绑定联系人会话调用 openAgentSession 时，必须把新 prompt 派发进去
+    const openRes = await actions.openAgentSession({
+      prompt: '请跟进这份新合同',
+      email: 'alice@example.com',
+      accountId: 'acc_1',
+      messageId: 'msg_9',
+    })
+    check(openRes.ok === true && openRes.sessionId === 'sess_bound_1' && openRes.reused === true, '[HostActions] 应复用已绑定会话')
+    check(
+      prompted.length === 1 && prompted[0].parts[0].text === '请跟进这份新合同' && prompted[0].mode === 'queue',
+      '[HostActions] 复用旧会话时不得丢弃新 prompt（回归校验）',
+    )
+    check(openedSessions.length === 1 && openedSessions[0] === 'sess_bound_1', '[HostActions] openAgentSession 应打开完整会话')
+
+    // 2b) sendInlineAgentMessage：复用会话、派发 prompt，但停留在内联面板不跳走
+    const inlineRes = await actions.sendInlineAgentMessage({
+      prompt: '语气再正式一点',
+      email: 'alice@example.com',
+      accountId: 'acc_1',
+    })
+    check(inlineRes.ok === true && inlineRes.sessionId === 'sess_bound_1', '[HostActions] sendInlineAgentMessage 应返回 sessionId')
+    check(prompted.length === 2 && prompted[1].parts[0].text === '语气再正式一点', '[HostActions] sendInlineAgentMessage 应派发 prompt')
+    check(openedSessions.length === 1, '[HostActions] 支持内联订阅时不应触发 uiWorkspace.openSession 跳转')
+
+    // 2c) lookupContactSession：存活返回 ID，不存在返回空串
+    const foundId = await actions.lookupContactSession('alice@example.com', 'acc_1')
+    check(foundId === 'sess_bound_1', '[HostActions] lookupContactSession 应返回存活的绑定会话 ID')
+
+    // 2d) retainSession：实时订阅、流式推送、stop、release 清理
+    const received = []
+    const handle = actions.retainSession('sess_bound_1', (st) => received.push(st))
+    check(retainedArgs.length === 1 && retainedArgs[0].opts.connection === true, '[HostActions] retainSession 必须带 connection: true')
+    check(received.length === 1, '[HostActions] retainSession 挂载后应立即推送初始状态')
+
+    currentEvents = {
+      entries: [{ event: { seq: 1, type: 'assistant/live-chunk', data: { attemptId: 'x', chunk: { type: 'text-delta', delta: '实时流式回复' } } } }],
+    }
+    currentSnap = { running: true, openState: 'open', pendingSubmissions: [] }
+    for (const fn of eventListeners) fn()
+    check(
+      received.length === 2 && received[1].liveText === '实时流式回复' && received[1].running === true,
+      '[HostActions] eventSource 更新时应实时推送给 UI',
+    )
+
+    handle.stop()
+    check(stoppedCount === 1, '[HostActions] handle.stop() 应转发到 binding.session.stop()')
+
+    handle.release()
+    check(releasedCount === 1 && eventListeners.size === 0 && sessionListeners.size === 0, '[HostActions] release() 应释放全部订阅与引用')
+
+    // 2e) 旧版宿主降级：无 sessions.retain 时 sendInlineAgentMessage 自动回退到 openSession
+    const legacyOpened = []
+    const legacyActions = views.createHostActions({
+      get: (k) =>
+        k === 'sessions'
+          ? { ...sessionsService, retain: undefined }
+          : k === 'uiWorkspace'
+            ? { openSession: (id) => legacyOpened.push(id) }
+            : undefined,
+    })
+    check(legacyActions.canInlineChat === false, '[HostActions] 无 retain 时 canInlineChat 应为 false')
+    await legacyActions.sendInlineAgentMessage({ prompt: '旧宿主提问', email: 'alice@example.com', accountId: 'acc_1' })
+    check(legacyOpened.length === 1 && legacyOpened[0] === 'sess_bound_1', '[HostActions] 无 retain 时应降级跳转到完整会话')
+  } finally {
+    globalThis.fetch = prevFetch
+  }
+}
+
 await runShimPass()
 runRealReactPass()
+await runInlineAgentPass()
 
 if (failures.length > 0) {
   console.error('FAIL')
@@ -958,4 +1168,4 @@ if (failures.length > 0) {
 const reactVersion = React.version
 console.log('OK')
 console.log(`  shim 遍: 加载态 → 收件箱 → 设置页`)
-console.log(`  真实 React 遍: ${reactVersion}，覆盖 面板/收件箱（空/有账户）/设置页/空态/图标`)
+console.log(`  真实 React 遍: ${reactVersion}，覆盖 面板/收件箱（空/有账户）/设置页/空态/图标/内联 Agent 对话`)
