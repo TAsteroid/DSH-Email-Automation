@@ -307,9 +307,11 @@ window.__ModuleLoader__.load({
         dataDirPick: '选择目录',
         dataDirHint: '切换目录时会把数据库、附件和备份复制过去，然后重启 Core。之后新目录独立。',
         dataDirSaved: '已切换',
+        workspaceTitle: '邮件工作区',
         workspacePick: '选择目录',
         workspaceHint: '所有邮件会话都创建在这个工作区；同名发件人复用同一条会话。',
         workspaceSaved: '已保存',
+        todoSummary: '交给 Agent 总结',
         todoDone: '已处理',
         todoBody: '邮件内容',
         todoShowMore: '展开全文',
@@ -321,9 +323,12 @@ window.__ModuleLoader__.load({
         attachmentTitle: '附件待处理',
         attachmentAnalyze: '下载并准备分析',
         attachmentFetched: '已下载',
+        attachmentHint: '附件需先下载到本地，Agent 才能读取；下载前仅保留文件名与大小。',
         attachmentFrom: '来自',
         attachmentSize: '大小',
+        restoreMail: '恢复',
         restoredOk: '已恢复到',
+        polls: '次轮询',
         confirmDeleteTitle: '删除这封邮件？',
         confirmDeleteToTrash: '邮件会移到「已删除」。',
         confirmDeletePermanent: '邮件将被永久删除，无法恢复。',
@@ -4994,17 +4999,36 @@ window.__ModuleLoader__.load({
         selection.selected.filter((id) => id.startsWith('todo_')).map((id) => id.slice('todo_'.length))
 
       const bulkDone = async () => {
+        const picked = [...selection.selected]
         const ids = selectedMessageIds()
-        if (ids.length === 0 || bulkBusy) return
+        if ((picked.length === 0 && ids.length === 0) || bulkBusy) return
         setBulkBusy(true)
         try {
           for (const messageId of ids) {
             try {
               await call('/todo/set', { messageId, state: 'done' })
             } catch {
-              // 单条失败继续
+              // 该邮件可能仅由待处理附件带入待办列表，继续清理其附件
+            }
+            const pendingAttachments = attachmentsByMessage.get(messageId) || []
+            for (const attachment of pendingAttachments) {
+              try {
+                await call('/attachments/dismiss', { id: attachment.id })
+              } catch {
+                // 单个附件失败继续
+              }
             }
           }
+          const nonMailPicked = picked.filter((id) => !id.startsWith('todo_'))
+          if (nonMailPicked.length > 0) {
+            const pickSet = new Set(nonMailPicked)
+            setItems((previous) => {
+              const moved = (previous.pending || []).filter((entry) => pickSet.has(entry.id)).map((entry) => ({ ...entry, status: 'done' }))
+              const remaining = (previous.pending || []).filter((entry) => !pickSet.has(entry.id))
+              return { pending: remaining, done: [...moved, ...(previous.done || [])] }
+            })
+          }
+          if (selectedId && picked.includes(selectedId)) setSelectedId(null)
           selection.clear()
           if (onRefresh) onRefresh()
         } catch (error) {
@@ -5015,6 +5039,7 @@ window.__ModuleLoader__.load({
       }
 
       const bulkDelete = async () => {
+        const picked = [...selection.selected]
         const ids = selectedMessageIds()
         if (ids.length === 0 || bulkBusy) return
         setBulkBusy(true)
@@ -5026,6 +5051,7 @@ window.__ModuleLoader__.load({
               // 单封失败继续
             }
           }
+          if (selectedId && picked.includes(selectedId)) setSelectedId(null)
           selection.clear()
           if (onRefresh) onRefresh()
         } catch (error) {
@@ -8515,7 +8541,7 @@ window.__ModuleLoader__.load({
         items: [
           { id: 'inbox', key: 'inbox', icon: 'inbox' },
           { id: 'sent', key: 'sent', icon: 'send' },
-          { id: 'draftsMail', key: 'draftsMail', icon: 'draft' },
+          { id: 'draftsMail', key: 'drafts', icon: 'draft' },
           { id: 'deleted', key: 'deleted', icon: 'trash' },
           { id: 'junk', key: 'junk', icon: 'shield' },
         ],
@@ -8530,6 +8556,21 @@ window.__ModuleLoader__.load({
       },
     ]
 
+    /** 统计待跟进事项总数（与 TodoView 归并规则一致：todos.pending 与 attachments.pending 按 messageId 去重）。 */
+    function countPendingTodoItems(status) {
+      if (!status) return 0
+      const ids = new Set()
+      for (const item of (status.todos && status.todos.pending) || []) {
+        if (item && item.messageId) ids.add(item.messageId)
+      }
+      for (const item of (status.attachments && status.attachments.pending) || []) {
+        if (item && item.messageId) ids.add(item.messageId)
+      }
+      const aiPending = (status.ai && Array.isArray(status.ai.pending) && status.ai.pending.length) || 0
+      const counterFallback = (status.counters && status.counters.pendingAi) || 0
+      return Math.max(ids.size + aiPending, counterFallback)
+    }
+
     function LeftSidebar({ t, status, tab, onSelectTab, accountId, onSelectAccount, onCompose, mobileOpen, onCloseMobile }) {
       const accounts = (status && status.accounts) || []
       const core = (status && status.core) || null
@@ -8540,10 +8581,7 @@ window.__ModuleLoader__.load({
           : `Mail Core ${core.state}`
         : t('coreState')
       const coreTitle = core && core.error ? `${core.error.code}: ${core.error.message}` : core ? core.dbPath : ''
-      const pendingTodos =
-        (status && status.todos && status.todos.pending && status.todos.pending.length) ||
-        (status && status.counters && status.counters.pendingAi) ||
-        0
+      const pendingTodos = countPendingTodoItems(status)
       const unreadCount = (status && status.counters && status.counters.unread) || 0
 
       const pickTab = (id) => {
@@ -8691,7 +8729,7 @@ window.__ModuleLoader__.load({
       onToggleMobileMenu,
     }) {
       const searchKey = tab === 'knowledge' ? 'searchFilesPlaceholder' : 'searchPlaceholder'
-      const pending = (status && status.counters && status.counters.pendingAi) || 0
+      const pending = countPendingTodoItems(status)
       const historyCount = (status && status.approvals && status.approvals.history && status.approvals.history.length) || 0
       const activeMeta = NAV_GROUPS.flatMap((g) => g.items).find((it) => it.id === tab)
       const viewTitle = tab === 'settings' ? t('settings') : activeMeta ? t(activeMeta.key) : t('title')
@@ -8875,7 +8913,7 @@ window.__ModuleLoader__.load({
       // 同步侧栏未读/待办角标计数
       React.useEffect(() => {
         if (!status) return
-        const pendingTodos = (status.todos && status.todos.pending && status.todos.pending.length) || 0
+        const pendingTodos = countPendingTodoItems(status)
         const unread = (status.counters && status.counters.unread) || 0
         actions.setBadgeCount(pendingTodos > 0 ? pendingTodos : unread)
       }, [status, actions])
@@ -9181,6 +9219,9 @@ window.__ModuleLoader__.load({
         HostActionsContext,
         extractInlineSessionState,
         resolveThemeMode,
+        countPendingTodoItems,
+        NAV_GROUPS,
+        messages,
         AvatarBadge,
         SvgIcon,
         formatRelativeDate,

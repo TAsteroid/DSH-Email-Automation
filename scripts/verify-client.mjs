@@ -260,6 +260,58 @@ async function runShimPass() {
     check(settings.includes('t:mail.settingsCredsValue'), '设置页应显示凭据存储说明')
     check(settings.includes('C:\\data\\mail.db'), '设置页应回显真实 db 路径')
   }
+
+  // 回归测试：待跟进多选点击「已处理」（含仅由待处理附件带入的事项）必须同时调用 /todo/set 与 /attachments/dismiss
+  const TodoView = module.__test && module.__test.TodoView
+  check(Boolean(TodoView), '未导出 TodoView，无法做多选已处理回归测试')
+  if (TodoView) {
+    let refreshed = 0
+    const todoStatus = {
+      ...statusPayload,
+      accounts: [{ id: 'a1', address: 'me@example.com' }],
+      todos: {
+        pending: [
+          { messageId: 'msg_100', accountId: 'a1', subject: '报价邮件', fromAddr: 'sales@b.com', date: '2026-12-03' },
+        ],
+      },
+      attachments: {
+        pending: [
+          { id: 'att_99', messageId: 'msg_99', accountId: 'a1', filename: 'invite.ics', subject: '会议邀请', fromAddr: 'boss@b.com', size: 2300 },
+          { id: 'att_100', messageId: 'msg_100', accountId: 'a1', filename: 'quote.pdf', subject: '报价邮件', fromAddr: 'sales@b.com', size: 4096 },
+        ],
+      },
+    }
+    const renderTodo = () =>
+      render(reactShim.createElement(TodoView, { t, status: todoStatus, onRefresh: () => (refreshed += 1) }))
+
+    let todoTree = renderTodo()
+    const checkboxes = []
+    walk(todoTree, (el) => {
+      if (el.type === 'input' && el.props && el.props.type === 'checkbox' && typeof el.props.onChange === 'function') {
+        checkboxes.push(el)
+      }
+    })
+    check(checkboxes.length >= 2, `[待跟进多选] 应渲染全选与逐条复选框，实际 ${checkboxes.length}`)
+    if (checkboxes.length > 0) {
+      // 点击第 1 个复选框（全选）
+      checkboxes[0].props.onChange()
+      todoTree = renderTodo()
+      const bulkDoneBtn = findButtonByText(todoTree, 't:mail.todoDone')
+      check(Boolean(bulkDoneBtn) && !bulkDoneBtn.props.disabled, '[待跟进多选] 勾选后「已处理」按钮应可用')
+      if (bulkDoneBtn && typeof bulkDoneBtn.props.onClick === 'function') {
+        const beforeCount = fetchCalls.length
+        await bulkDoneBtn.props.onClick()
+        const newCalls = fetchCalls.slice(beforeCount)
+        const calledTodo99 = newCalls.some((c) => c.url.includes('/todo/set') && c.body.includes('"msg_99"'))
+        const calledTodo100 = newCalls.some((c) => c.url.includes('/todo/set') && c.body.includes('"msg_100"'))
+        const dismissed99 = newCalls.some((c) => c.url.includes('/attachments/dismiss') && c.body.includes('"att_99"'))
+        const dismissed100 = newCalls.some((c) => c.url.includes('/attachments/dismiss') && c.body.includes('"att_100"'))
+        check(calledTodo99 && calledTodo100, '[待跟进多选] 批量已处理应调用 /todo/set 处理所选邮件')
+        check(dismissed99 && dismissed100, '[待跟进多选] 批量已处理必须同时调用 /attachments/dismiss 清理挂在邮件下的待处理附件')
+        check(refreshed === 1, `[待跟进多选] 批量已处理完成后应触发 onRefresh，实际 ${refreshed}`)
+      }
+    }
+  }
 }
 
 // ===========================================================================
@@ -659,7 +711,7 @@ function runRealReactPass() {
     const todoTabAt = pageMarkup.indexOf('t:mail.todo')
     check(todoTabAt >= 0 && inboxTabAt > todoTabAt, '[真实渲染] 待跟进应排在收件箱之前')
     check(pageMarkup.includes('t:mail.searchPlaceholder'), '[真实渲染] 顶栏应有搜索框')
-    const orderKeys = ['t:mail.todo', 't:mail.knowledge', 't:mail.inbox', 't:mail.sent', 't:mail.draftsMail', 't:mail.deleted', 't:mail.junk', 't:mail.templates', 't:mail.contacts', 't:mail.settings']
+    const orderKeys = ['t:mail.todo', 't:mail.knowledge', 't:mail.inbox', 't:mail.sent', 't:mail.drafts', 't:mail.deleted', 't:mail.junk', 't:mail.templates', 't:mail.contacts', 't:mail.settings']
     const positions = orderKeys.map((key) => pageMarkup.indexOf(key))
     check(pageMarkup.indexOf('t:mail.historyMail') < 0, '[真实渲染] 历史邮件页签已移除')
     check(pageMarkup.indexOf('t:mail.ai') < 0, '[真实渲染] AI 工作台页签已并入待跟进')
@@ -1022,6 +1074,31 @@ function runRealReactPass() {
     const avatarHtml = renderToStaticMarkup(h(views.AvatarBadge, { label: 'Alice Chen <alice@example.com>' }))
     check(avatarHtml.includes('>AC<') && avatarHtml.includes('dm-avatar'), '[真实渲染] AvatarBadge 应提取双字母首字')
     check(views.formatRelativeDate(new Date().toISOString(), t).includes(':'), '[时间] 当日邮件应格式化为 HH:mm')
+
+    // i18n 完整性与侧栏分组 key 校验（防止出现 draftsMail/Summarize 等漏译或拼写回归）
+    const zhKeys = Object.keys(views.messages.zh || {})
+    const enKeys = Object.keys(views.messages.en || {})
+    const missingInZh = enKeys.filter((k) => !Object.hasOwn(views.messages.zh, k))
+    const missingInEn = zhKeys.filter((k) => !Object.hasOwn(views.messages.en, k))
+    check(missingInZh.length === 0, `[i18n] messages.zh 缺少 key: ${missingInZh.join(', ')}`)
+    check(missingInEn.length === 0, `[i18n] messages.en 缺少 key: ${missingInEn.join(', ')}`)
+    for (const group of views.NAV_GROUPS || []) {
+      check(Object.hasOwn(views.messages.zh, group.titleKey), `[i18n] NAV_GROUPS 分组标题缺少中文 key: ${group.titleKey}`)
+      for (const item of group.items || []) {
+        check(Object.hasOwn(views.messages.zh, item.key), `[i18n] NAV_GROUPS 导航项缺少中文 key: ${item.key}`)
+        check(Object.hasOwn(views.messages.en, item.key), `[i18n] NAV_GROUPS 导航项缺少英文 key: ${item.key}`)
+      }
+    }
+
+    // 待跟进计数：todos.pending 与 attachments.pending 按 messageId 去重
+    check(
+      views.countPendingTodoItems({
+        todos: { pending: [{ messageId: 'm1' }] },
+        attachments: { pending: [{ id: 'a1', messageId: 'm1' }, { id: 'a2', messageId: 'm2' }] },
+        counters: { pendingAi: 0 },
+      }) === 2,
+      '[待跟进计数] 应合并去重邮件待办与附件待办',
+    )
   } finally {
     console.error = originalError
   }
