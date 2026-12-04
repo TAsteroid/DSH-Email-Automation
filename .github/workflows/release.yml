@@ -79,12 +79,17 @@ jobs:
           TITLE="$(cat /tmp/release-title.txt)"
           TAG="${{ steps.meta.outputs.tag }}"
           ASSET="dist/dsh-mail-plugin-${{ steps.meta.outputs.version }}.tgz"
+          PRERELEASE_FLAG=()
+          if [[ "$TAG" == *-* ]]; then
+            PRERELEASE_FLAG=(--prerelease)
+          fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$ASSET" --clobber
-            gh release edit "$TAG" --title "$TITLE" --notes-file /tmp/release-notes.md
+            gh release edit "$TAG" --title "$TITLE" --notes-file /tmp/release-notes.md "${PRERELEASE_FLAG[@]}"
           else
             gh release create "$TAG" "$ASSET" \
               --target "${GITHUB_SHA}" \
               --title "$TITLE" \
-              --notes-file /tmp/release-notes.md
+              --notes-file /tmp/release-notes.md \
+              "${PRERELEASE_FLAG[@]}"
           fi

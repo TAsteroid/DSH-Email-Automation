@@ -4,9 +4,11 @@
 
 ---
 
-## Unreleased
+## v0.5.0-beta.1 — 内联实时 Agent 对话、知识库文件夹视图与 Modern Soft Workspace UI（Pre-release）
 
-### 修复与改进
+> 面向 DSH `>=0.2.3-alpha.2` 的预发布测试版，包含内联实时 Agent 协作对话、知识库自定义文件夹视图（SQLite Schema v16）、Modern Soft Workspace 全量 UI 重设计以及工具 Schema 严格校验修复。
+
+### 新功能与体验升级
 
 - **Modern Soft Workspace × DSH 0.2.3 全量 UI 重设计**：
   - **统一左侧分组导航与精简顶栏**：新增 `LeftSidebar` 将原顶部 10 个平铺页签与各视图重复的 `AccountRail` 合并为账户切换器 +「撰写新邮件」主色按钮 + 3 组导航（AI 协作 / 邮箱文件夹 / 工作区）+ 底部固定「设置」与 Mail Core 状态胶囊，窄屏（`<768px`）自动切换为抽屉；精简 `TopBar` 为视图标题 + 居中搜索框（带 `/` 快捷键提示）+ 旋转同步按钮 + 右侧可折叠审批抽屉开关，收件箱/待跟进/发件箱/知识库/模板/通讯录统一释放为高可读两栏阅读布局。
