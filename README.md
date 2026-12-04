@@ -84,7 +84,7 @@ DSH 宿主插件（Node，原生 ESM 模块化）
 | 自动总结（可选，基于 DSH Schedule） | ✅ 默认关闭，开启并绑定 Schedule 任务 ID 即可 |
 | 知识库跨邮件实体索引 | ⏳ 未开始 |
 
-数据库 schema v15（要求 DSH `>=0.2.3-alpha.2`）；Python 测试 238 项，另有 JS 双套（宿主假子进程 + 真实 React 19 渲染）。
+数据库 schema v16（要求 DSH `>=0.2.3-alpha.2`）；Python 测试 242 项，另有 JS 双套（宿主假子进程 + 真实 React 19 渲染）。
 
 ## 文档
 
@@ -94,7 +94,6 @@ DSH 宿主插件（Node，原生 ESM 模块化）
 | [用户手册](docs/USER_GUIDE.md) | 安装、配账号、界面导览、故障排查、升级卸载 |
 | [计划对照与偏差](docs/PLAN_DELTA.md) | 实际实现与原计划的差异（唯一准绳） |
 | [Core 协议](docs/IPC_PROTOCOL.md) | stdio JSON-RPC 方法、字段、错误码、迁移策略 |
-| [待跟进与总结方案](docs/PLAN_TODO_SUMMARY.md) | 待办登记、总结流程、分类 |
 | [脚本说明](scripts/README.md) | 安装/卸载/升级脚本参数与打包 |
 
 原始需求计划书为本地私有文档（`docs/PLAN.md`，未入库），实际状态以 `docs/PLAN_DELTA.md` 为准。

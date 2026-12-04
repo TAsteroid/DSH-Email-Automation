@@ -349,5 +349,4 @@ pwsh -File scripts/uninstall.ps1 -Profile desktop -PurgeData  # 连数据一起�
 
 - 计划对照与偏差（唯一准绳）：`docs/PLAN_DELTA.md`
 - Core 协议：`docs/IPC_PROTOCOL.md`
-- 实施计划（待跟进+总结）：`docs/PLAN_TODO_SUMMARY.md`
 - 计划书（v1.0，本地私有，未入库）：`docs/PLAN.md`

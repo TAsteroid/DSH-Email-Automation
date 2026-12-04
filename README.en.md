@@ -84,7 +84,7 @@ DSH host plugin (Node, native ESM modules)
 | Automatic summarization (opt-in via DSH Schedule) | ✅ Disabled by default; enable with an active Schedule task ID |
 | Cross-mail knowledge index | ⏳ not started |
 
-Database schema v15 (requires DSH `>=0.2.3-alpha.2`); 238 Python tests plus two JS suites (fake host child process, real React 19 rendering).
+Database schema v16 (requires DSH `>=0.2.3-alpha.2`); 242 Python tests plus two JS suites (fake host child process, real React 19 rendering).
 
 ## Documentation
 
@@ -94,7 +94,6 @@ Database schema v15 (requires DSH `>=0.2.3-alpha.2`); 238 Python tests plus two 
 | [User guide](docs/USER_GUIDE.md) | Install, accounts, UI tour, troubleshooting, upgrade/uninstall |
 | [Plan delta](docs/PLAN_DELTA.md) | How the implementation diverges from the original plan (authoritative) |
 | [Core protocol](docs/IPC_PROTOCOL.md) | stdio JSON-RPC methods, fields, error codes, migrations |
-| [Follow-up & summary design](docs/PLAN_TODO_SUMMARY.md) | To-do registration, summary flow, categories |
 | [Scripts](scripts/README.md) | install/uninstall/upgrade parameters and packaging |
 
 The original requirements plan is a private local document (`docs/PLAN.md`, not committed). `docs/PLAN_DELTA.md` is the source of truth for the actual state.
