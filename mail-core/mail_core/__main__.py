@@ -8,6 +8,8 @@ diagnostics go to stderr.
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
+import json
 import os
 import sqlite3
 import sys
@@ -58,21 +60,50 @@ def _configure_streams() -> None:
             pass
 
 
+def _peek_method(raw_line: str) -> Optional[str]:
+    text = raw_line.strip()
+    if not text:
+        return None
+    try:
+        payload = json.loads(text)
+    except Exception:
+        return None
+    if not isinstance(payload, dict):
+        return None
+    method = payload.get("method")
+    return method.strip() if isinstance(method, str) and method.strip() else None
+
+
 def serve(service: Service, stdin: TextIO, stdout: TextIO) -> None:
     """Run the request/response loop until EOF or ``shutdown``.
 
-    Responses and unsolicited IDLE events share the service write lock, so a
-    ``mail.new`` line can never interleave with a response line.
+    Fast local SQLite RPCs run inline on the reader thread (preserving exact
+    order and sub-millisecond latency).  Slow network-bound RPCs listed in
+    ``service.CONCURRENT_METHODS`` run on a bounded worker pool so syncing
+    never blocks UI reads or other accounts.  Responses and unsolicited IDLE
+    events share the service write lock so lines never interleave.
     """
     service.attach_stdout(stdout)
-    for raw_line in stdin:
-        response = protocol.handle_line(service, raw_line)
-        if response is None:
-            continue
-        if not service.emit_response(response):
-            return
-        if service.shutdown_requested:
-            return
+    concurrent_methods = getattr(service, "CONCURRENT_METHODS", frozenset())
+
+    def _run_and_emit(line: str) -> None:
+        response = protocol.handle_line(service, line)
+        if response is not None:
+            service.emit_response(response)
+
+    with ThreadPoolExecutor(max_workers=8, thread_name_prefix="mail-rpc") as pool:
+        for raw_line in stdin:
+            method = _peek_method(raw_line)
+            if method and method in concurrent_methods:
+                pool.submit(_run_and_emit, raw_line)
+                continue
+            response = protocol.handle_line(service, raw_line)
+            if response is None:
+                continue
+            if not service.emit_response(response):
+                return
+            if service.shutdown_requested:
+                return
 
 
 def _read_user_version(db_path: Path) -> int:

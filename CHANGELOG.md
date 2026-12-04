@@ -8,6 +8,10 @@
 
 ### 功能改进与问题修复
 
+- **修复点击「同步所有账户并刷新」导致邮件暂时消失与刷新过慢，全面优化 Mail Core 并发与性能**：
+  - **消除 Mail Core 队头阻塞**：`mail-core` 的 `__main__.serve` 对网络耗时 RPC（`sync.run` / `sync.runAccount` / `history.backfill` / `message.markRead` / `message.markSeen`）启用 `ThreadPoolExecutor` 并发派发，并在 `Service` 中将全局 `self._lock` 严格收敛为仅保护毫秒级 SQLite 读写（网络 I/O 与 MIME 解析全程不持锁，改用按账号隔离的同步锁），同步期间界面读取邮件、搜索、查看状态均保持毫秒级响应，彻底消除 20s 超时导致的白屏/清空。
+  - **单连接多文件夹复用 + 多账号并发 + 批量拉取**：新增 `sync.runAccount` RPC 在单条暖 IMAP 连接上连续同步账号的 5 个文件夹（减少 4× TCP/TLS/LOGIN 握手），Host `syncAllAccounts` 改为多账号并发执行；IMAP `UID FETCH` 改为 10 封批量拉取（异常自动回退单封），POP3 同步按本地 UID 去重跳过已下载邮件；`Store` 启用 WAL `synchronous=NORMAL`、`busy_timeout=10000`、16MB 缓存与 `batch_set_message_seen_flags` 单事务批量写 FLAGS。
+  - **客户端防清空与平滑刷新**：`InboxView.loadMessages` 在瞬时超时/异常时保留现有列表不再 `setMessages([])`；`MailPanel` 在已有 `status` 时不再因后台刷新失败卸载整个工作区（改为顶部非阻塞错误条），并在 `syncAll` 与 SSE 推送完成后通过 `syncTick` 无闪烁原位刷新列表。
 - **通讯录升级为内联实时 Agent 协作栏**：`ContactsView` 右侧底部接入与收件箱/待跟进一致的 `AgentMailComposer`（基于 `ctx.sessions.retain` 实时流式对话、工具调用状态药丸、按联系人邮箱自动复用历史会话、可拖拽高度、一键打开完整会话、复制提示词与 3 个联系人快捷指令芯片「梳理往来邮件 / 起草跟进邮件 / 整理待办事项」），并移除旧版「DSH 无公开接口」过时提示文案。
 - **修复收件箱标记已读/未读后角标未即时更新**：
   - `InboxView` 打开未读邮件（`selectMessage`）以及多选「标为已读 / 标为未读」（`bulkMark`）现会**立即乐观更新** `status.counters.unread` 并在请求完成后调用 `onRefresh()` 与后端对账，同步更新插件左侧栏「收件箱」角标与 DSH 左侧栏邮箱角标（所有未读变已读后立刻消失，标为未读后立刻出现）；同时补齐 `InboxView` / `FolderView` / `SearchView` 在阅读、删除、移动、同步与历史回溯后的状态刷新。

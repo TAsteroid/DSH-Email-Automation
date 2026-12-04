@@ -379,6 +379,76 @@ class SyncTests(unittest.TestCase):
         after_unread = self.service.dispatch("sync.status", {})
         self.assertEqual(after_unread["counters"]["unread"], 1)
 
+    def test_run_account_sync_syncs_multiple_folders(self):
+        with FakeImapServer(MESSAGES) as server:
+            account_id = self._add_account(server.port)
+            res = self.service.dispatch(
+                "sync.runAccount",
+                {"accountId": account_id, "folders": ["INBOX", "Sent"], "limit": 50},
+            )
+
+        self.assertEqual(res["accountId"], account_id)
+        self.assertEqual(len(res["results"]), 2)
+        inbox_res = next(r for r in res["results"] if r["folder"] == "INBOX")
+        self.assertEqual(inbox_res["stored"], 3)
+
+    def test_serve_answers_reads_while_sync_is_in_flight(self):
+        """A slow sync.run must never head-of-line block message.list or sync.status."""
+        import io
+        import json
+        import threading
+        import time
+        from mail_core.__main__ import serve
+
+        started = threading.Event()
+        release = threading.Event()
+        order: list[str] = []
+
+        original_sync_run = self.service._sync_run
+
+        def slow_sync_run(params):
+            started.set()
+            release.wait(timeout=3.0)
+            order.append("sync.run")
+            return {"ok": True}
+
+        self.service._methods["sync.run"] = slow_sync_run
+        original_status = self.service._sync_status
+
+        def fast_status(params):
+            order.append("sync.status")
+            return original_status(params)
+
+        self.service._methods["sync.status"] = fast_status
+
+        lines = [
+            '{"id":"1","method":"sync.run","params":{"accountId":"a1","folder":"INBOX"}}\n',
+            '{"id":"2","method":"sync.status","params":{}}\n',
+        ]
+
+        class StagedStdin:
+            def __iter__(self):
+                yield lines[0]
+                started.wait(timeout=2.0)
+                yield lines[1]
+                # Wait briefly for sync.status to finish before releasing slow_sync_run
+                deadline = time.monotonic() + 2.0
+                while "sync.status" not in order and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                release.set()
+
+        stdout = io.StringIO()
+        try:
+            serve(self.service, StagedStdin(), stdout)
+        finally:
+            self.service._methods["sync.run"] = original_sync_run
+            self.service._methods["sync.status"] = original_status
+
+        responses = [json.loads(line) for line in stdout.getvalue().splitlines() if line]
+        self.assertEqual(len(responses), 2)
+        self.assertEqual([r["id"] for r in responses], ["2", "1"])
+        self.assertEqual(order, ["sync.status", "sync.run"])
+
     # -- POP3 --------------------------------------------------------------
 
     def test_pop3_sync_is_idempotent(self):

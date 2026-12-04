@@ -101,7 +101,68 @@ export function createSyncHelpers({ getCore, ensureCore, isReady, log }) {
     }
   }
 
-  /** 同步所有启用账号；auto=true 时只同步 POP3（IMAP 由 IDLE 推送）。 */
+  /** 同步单个账号的多个文件夹：优先复用单条 IMAP 连接的 sync.runAccount，旧 Core 自动回退逐文件夹 sync.run。 */
+  async function syncOneAccount(account) {
+    const targets = await autoSyncFolders(account.id)
+    const timeoutMs = Math.min(SYNC_TIMEOUT_MS * Math.max(1, targets.length), 600_000)
+    try {
+      const batch = await getCore().request(
+        'sync.runAccount',
+        { accountId: account.id, folders: targets, limit: 50 },
+        { timeoutMs },
+      )
+      const list = Array.isArray(batch?.results) ? batch.results : []
+      if (list.length > 0) {
+        return list.map((item) => {
+          const folder = item.folder || 'INBOX'
+          if (item.error) {
+            log(`sync failed for ${account.address}/${folder}: ${item.error}`)
+            return { accountId: account.id, address: account.address, folder, error: String(item.error) }
+          }
+          return {
+            accountId: account.id,
+            address: account.address,
+            folder,
+            fetched: item.fetched ?? 0,
+            stored: item.stored ?? 0,
+          }
+        })
+      }
+    } catch (error) {
+      if (error?.code !== 'UNKNOWN_METHOD') {
+        log(`sync.runAccount fallback for ${account.address}: ${error?.message ?? error}`)
+      }
+    }
+
+    const fallbackResults = []
+    for (const folder of targets) {
+      try {
+        const value = await getCore().request(
+          'sync.run',
+          { accountId: account.id, folder, limit: 50 },
+          { timeoutMs: SYNC_TIMEOUT_MS },
+        )
+        fallbackResults.push({
+          accountId: account.id,
+          address: account.address,
+          folder,
+          fetched: value?.fetched ?? 0,
+          stored: value?.stored ?? 0,
+        })
+      } catch (error) {
+        fallbackResults.push({
+          accountId: account.id,
+          address: account.address,
+          folder,
+          error: error?.message ?? String(error),
+        })
+        log(`sync failed for ${account.address}/${folder}: ${error?.message ?? error}`)
+      }
+    }
+    return fallbackResults
+  }
+
+  /** 同步所有启用账号（多账号并发执行）；auto=true 时只同步 POP3（IMAP 由 IDLE 推送）。 */
   async function syncAllAccounts({ auto = false } = {}) {
     if (syncing) return { skipped: true, accounts: [] }
     if (!isReady()) {
@@ -115,36 +176,14 @@ export function createSyncHelpers({ getCore, ensureCore, isReady, log }) {
     const results = []
     try {
       const list = await getCore().request('account.list', {})
-      for (const account of list?.accounts ?? []) {
-        if (account.enabled === false) continue
+      const eligible = (list?.accounts ?? []).filter((account) => {
+        if (account.enabled === false) return false
         // 自动模式只处理 POP3：IMAP 账号已经挂着 IDLE，不需要轮询
-        if (auto && account.protocol !== 'pop3') continue
-        const targets = await autoSyncFolders(account.id)
-        for (const folder of targets) {
-          try {
-            const value = await getCore().request(
-              'sync.run',
-              { accountId: account.id, folder, limit: 50 },
-              { timeoutMs: SYNC_TIMEOUT_MS },
-            )
-            results.push({
-              accountId: account.id,
-              address: account.address,
-              folder,
-              fetched: value?.fetched ?? 0,
-              stored: value?.stored ?? 0,
-            })
-          } catch (error) {
-            results.push({
-              accountId: account.id,
-              address: account.address,
-              folder,
-              error: error?.message ?? String(error),
-            })
-            log(`sync failed for ${account.address}/${folder}: ${error?.message ?? error}`)
-          }
-        }
-      }
+        if (auto && account.protocol !== 'pop3') return false
+        return true
+      })
+      const perAccount = await Promise.all(eligible.map((account) => syncOneAccount(account)))
+      for (const entries of perAccount) results.push(...entries)
     } catch (error) {
       log(`sync all failed: ${error?.message ?? error}`)
       syncing = false

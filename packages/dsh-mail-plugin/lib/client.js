@@ -3928,7 +3928,7 @@ window.__ModuleLoader__.load({
         agentChat ? h(AgentMailComposer, { t, message, accountId, onSend: onAgentSend, sending: agentBusy }) : null,
       )
     }
-    function InboxView({ t, status, onRefresh, onAdjustUnread, accountId, onSelectAccount }) {
+    function InboxView({ t, status, onRefresh, onAdjustUnread, syncTick = 0, accountId, onSelectAccount }) {
       const accounts = (status && status.accounts) || []
       const bodyRef = React.useRef(null)
       const dragRef = React.useRef(null)
@@ -4084,14 +4084,15 @@ window.__ModuleLoader__.load({
           if (accountId) params.accountId = accountId
           const value = await call('/messages', params)
           setMessages(value && value.messages ? value.messages : [])
-        } catch {
-          setMessages([])
+        } catch (error) {
+          // 同步或瞬时超时期间保留当前已加载列表，绝不清空导致邮件暂时消失
+          if (error && error.message) setNote(error.message)
         }
       }, [accountId])
 
       React.useEffect(() => {
         void loadMessages()
-      }, [loadMessages])
+      }, [loadMessages, syncTick])
 
       const [loadingOlder, setLoadingOlder] = React.useState(false)
       const [pendingDelete, setPendingDelete] = React.useState(null)
@@ -5359,7 +5360,7 @@ window.__ModuleLoader__.load({
     }
 
     /** 通用文件夹视图：左侧邮件标题，右侧正文；文件夹名从服务器解码结果里按模式找。 */
-    function MailFolderView({ t, status, storageKey, folderPattern, titleKey, emptyHintKey, composeMode, agentChat, onRefresh, accountId, onSelectAccount }) {
+    function MailFolderView({ t, status, storageKey, folderPattern, titleKey, emptyHintKey, composeMode, agentChat, onRefresh, syncTick = 0, accountId, onSelectAccount }) {
       const accounts = (status && status.accounts) || []
       // 跟着账户栏的选择走：选中某账户时用它发现/同步文件夹，否则退回第一个
       const account = (accountId ? accounts.find((item) => item.id === accountId) : null) || accounts[0] || null
@@ -5534,7 +5535,7 @@ window.__ModuleLoader__.load({
 
       React.useEffect(() => {
         if (folder) void load(folder)
-      }, [folder, load])
+      }, [folder, load, syncTick])
 
       const select = async (id) => {
         setSelectedId(id)
@@ -5721,11 +5722,12 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function SentView({ t, status, onRefresh, accountId, onSelectAccount }) {
+    function SentView({ t, status, onRefresh, syncTick, accountId, onSelectAccount }) {
       return h(MailFolderView, {
         t,
         status,
         onRefresh,
+        syncTick,
         accountId,
         onSelectAccount,
         storageKey: 'sent',
@@ -5736,11 +5738,12 @@ window.__ModuleLoader__.load({
       })
     }
 
-    function DraftsMailView({ t, status, onRefresh, accountId, onSelectAccount }) {
+    function DraftsMailView({ t, status, onRefresh, syncTick, accountId, onSelectAccount }) {
       return h(MailFolderView, {
         t,
         status,
         onRefresh,
+        syncTick,
         accountId,
         onSelectAccount,
         storageKey: 'draftsMail',
@@ -5751,11 +5754,12 @@ window.__ModuleLoader__.load({
       })
     }
 
-    function DeletedView({ t, status, onRefresh, accountId, onSelectAccount }) {
+    function DeletedView({ t, status, onRefresh, syncTick, accountId, onSelectAccount }) {
       return h(MailFolderView, {
         t,
         status,
         onRefresh,
+        syncTick,
         accountId,
         onSelectAccount,
         storageKey: 'deleted',
@@ -5765,11 +5769,12 @@ window.__ModuleLoader__.load({
       })
     }
 
-    function JunkView({ t, status, onRefresh, accountId, onSelectAccount }) {
+    function JunkView({ t, status, onRefresh, syncTick, accountId, onSelectAccount }) {
       return h(MailFolderView, {
         t,
         status,
         onRefresh,
+        syncTick,
         accountId,
         onSelectAccount,
         storageKey: 'junk',
@@ -9051,6 +9056,8 @@ window.__ModuleLoader__.load({
         }
       }, [status, actions])
 
+      const [syncTick, setSyncTick] = React.useState(0)
+
       // 实时事件：Core 的 IDLE 收到新邮件时立即刷新界面
       React.useEffect(() => {
         if (typeof EventSource === 'undefined') return undefined
@@ -9062,6 +9069,7 @@ window.__ModuleLoader__.load({
         }
         const onMail = () => {
           void load(new AbortController().signal)
+          setSyncTick((n) => n + 1)
         }
         source.addEventListener('mail', onMail)
         return () => {
@@ -9084,7 +9092,8 @@ window.__ModuleLoader__.load({
           // 同步失败也要刷新状态，让顶栏反映 Core 状态
         } finally {
           setSyncingAll(false)
-          refresh()
+          void refresh()
+          setSyncTick((n) => n + 1)
         }
       }
 
@@ -9103,19 +9112,20 @@ window.__ModuleLoader__.load({
           status,
           onRefresh: refresh,
           onAdjustUnread: adjustUnread,
+          syncTick,
           accountId,
           onSelectAccount: setAccountId,
         })
       else if (tab === 'todo')
         content = h(TodoView, { t, status, accountId, onSelectAccount: setAccountId, onRefresh: refresh })
       else if (tab === 'sent')
-        content = h(SentView, { t, status, onRefresh: refresh, accountId, onSelectAccount: setAccountId })
+        content = h(SentView, { t, status, onRefresh: refresh, syncTick, accountId, onSelectAccount: setAccountId })
       else if (tab === 'draftsMail')
-        content = h(DraftsMailView, { t, status, onRefresh: refresh, accountId, onSelectAccount: setAccountId })
+        content = h(DraftsMailView, { t, status, onRefresh: refresh, syncTick, accountId, onSelectAccount: setAccountId })
       else if (tab === 'deleted')
-        content = h(DeletedView, { t, status, onRefresh: refresh, accountId, onSelectAccount: setAccountId })
+        content = h(DeletedView, { t, status, onRefresh: refresh, syncTick, accountId, onSelectAccount: setAccountId })
       else if (tab === 'junk')
-        content = h(JunkView, { t, status, onRefresh: refresh, accountId, onSelectAccount: setAccountId })
+        content = h(JunkView, { t, status, onRefresh: refresh, syncTick, accountId, onSelectAccount: setAccountId })
       else if (tab === 'templates')
         content = h(TemplatesView, { t, status, onRefresh: refresh, accountId, onSelectAccount: setAccountId })
       else if (tab === 'contacts') content = h(ContactsView, { t, status, accountId, onSelectAccount: setAccountId })
@@ -9156,7 +9166,7 @@ window.__ModuleLoader__.load({
             onToggleApprovals: toggleApprovals,
             onToggleMobileMenu: () => setMobileMenuOpen((prev) => !prev),
           }),
-          error !== null
+          status === null && error !== null
             ? h(
                 'div',
                 { style: styles.errBox, role: 'alert' },
@@ -9167,15 +9177,38 @@ window.__ModuleLoader__.load({
               ? h('p', { style: { padding: '20px', fontSize: 13, color: 'var(--dsw-alias-label-tertiary)' } }, t('loading'))
               : h(
                   'div',
-                  { style: styles.body },
-                  h('div', { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' } }, content),
-                  h(ApprovalsRail, {
-                    t,
-                    status,
-                    onRefresh: refresh,
-                    open: approvalsOpen,
-                    onClose: () => setApprovalsOpen(false),
-                  }),
+                  { style: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' } },
+                  error !== null
+                    ? h(
+                        'div',
+                        {
+                          role: 'alert',
+                          style: {
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 10,
+                            padding: '6px 16px',
+                            borderBottom: '0.5px solid var(--dsw-alias-border-l2)',
+                            background: 'color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, transparent)',
+                            fontSize: 12,
+                          },
+                        },
+                        h('span', { style: { ...styles.error, margin: 0, flex: 1 } }, `${t('failed')}: ${error}`),
+                        h('button', { type: 'button', className: 'dm-btn', style: styles.btnSmall, onClick: refresh }, t('retry')),
+                      )
+                    : null,
+                  h(
+                    'div',
+                    { style: styles.body },
+                    h('div', { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' } }, content),
+                    h(ApprovalsRail, {
+                      t,
+                      status,
+                      onRefresh: refresh,
+                      open: approvalsOpen,
+                      onClose: () => setApprovalsOpen(false),
+                    }),
+                  ),
                 ),
         ),
         newCompose
