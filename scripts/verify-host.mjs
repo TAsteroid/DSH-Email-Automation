@@ -231,6 +231,21 @@ function handleMethod(method, params) {
       attachments: [{ id: 'att_1', filename: '报价表.xlsx', size: 2048, fetchedAt: '' }],
     }
   }
+  if (method === 'kbFolder.list') {
+    return {
+      folders: [{ id: 'kbf_1', name: '项目合同', parentId: '', createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z', itemCount: 1 }],
+      items: [{ folderId: 'kbf_1', itemKind: 'attachment', itemId: 'att_1', addedAt: '2026-12-01T00:00:00Z' }],
+    }
+  }
+  if (method === 'kbFolder.create') {
+    return { folder: { id: 'kbf_new', name: params.name, parentId: params.parentId || '', createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z', itemCount: 0 } }
+  }
+  if (method === 'kbFolder.rename') {
+    return { folder: { id: params.id, name: params.name, parentId: '', createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z', itemCount: 1 } }
+  }
+  if (method === 'kbFolder.delete') return { deleted: true, id: params.id }
+  if (method === 'kbFolder.assign') return { folderId: params.folderId, assigned: Array.isArray(params.items) ? params.items.length : 1 }
+  if (method === 'kbFolder.unassign') return { removed: true, folderId: params.folderId, itemKind: params.itemKind, itemId: params.itemId }
   if (method === 'admin.cleanup') return { candidates: 3, cleaned: params.dryRun ? 0 : 2, skippedNoSummary: 1, skippedTodo: 0, dryRun: Boolean(params.dryRun) }
   if (method === 'admin.rebasePaths') return { updated: 0 }
   if (method === 'account.setSignature') return { accountId: params.accountId, signatureHtml: params.html }
@@ -1026,6 +1041,40 @@ check(summaryDeleteRoute && summaryDeleteRoute.status === 200, `总结删除应 
 
 const summaryRoute = await invoke('/api/dsh-mail/summary', { method: 'POST', body: JSON.stringify({ messageId: 'msg_1' }) })
 check(summaryRoute && summaryRoute.status === 200, `summary 应 200，实际 ${summaryRoute && summaryRoute.status}`)
+
+// 知识库自定义文件夹 6 条路由：POST-only + 参数校验 + 正常转发
+const parseJson = (r) => (r && typeof r.body === 'string' ? JSON.parse(r.body) : null)
+const kbFolderGetDenied = await invoke('/api/dsh-mail/kb/folders', { method: 'GET' })
+check(kbFolderGetDenied && kbFolderGetDenied.status === 405, `kb/folders GET 应返回 405，实际 ${kbFolderGetDenied && kbFolderGetDenied.status}`)
+const kbFoldersList = await invoke('/api/dsh-mail/kb/folders', { method: 'POST', body: '{}' })
+check(kbFoldersList && kbFoldersList.status === 200 && parseJson(kbFoldersList).value.folders.length === 1, 'kb/folders 应返回文件夹列表')
+const kbFolderCreateNoName = await invoke('/api/dsh-mail/kb/folders/create', { method: 'POST', body: '{}' })
+check(kbFolderCreateNoName && kbFolderCreateNoName.status === 400, 'kb/folders/create 缺 name 应 400')
+const kbFolderCreateOk = await invoke('/api/dsh-mail/kb/folders/create', { method: 'POST', body: JSON.stringify({ name: '合同' }) })
+check(kbFolderCreateOk && kbFolderCreateOk.status === 200 && parseJson(kbFolderCreateOk).value.folder.id === 'kbf_new', 'kb/folders/create 应 200')
+const kbFolderRenameOk = await invoke('/api/dsh-mail/kb/folders/rename', { method: 'POST', body: JSON.stringify({ id: 'kbf_1', name: '新名字' }) })
+check(kbFolderRenameOk && kbFolderRenameOk.status === 200 && parseJson(kbFolderRenameOk).value.folder.name === '新名字', 'kb/folders/rename 应 200')
+const kbFolderAssignEmpty = await invoke('/api/dsh-mail/kb/folders/assign', { method: 'POST', body: JSON.stringify({ folderId: 'kbf_1', items: [] }) })
+check(kbFolderAssignEmpty && kbFolderAssignEmpty.status === 400, 'kb/folders/assign 空数组应 400')
+const kbFolderAssignBatch = await invoke('/api/dsh-mail/kb/folders/assign', {
+  method: 'POST',
+  body: JSON.stringify({
+    folderId: 'kbf_1',
+    items: [
+      { itemKind: 'summary', itemId: 'sum_1' },
+      { itemKind: 'attachment', itemId: 'att_1' },
+    ],
+    replace: true,
+  }),
+})
+check(kbFolderAssignBatch && kbFolderAssignBatch.status === 200 && parseJson(kbFolderAssignBatch).value.assigned === 2, 'kb/folders/assign 批量应 200')
+const kbFolderUnassignOk = await invoke('/api/dsh-mail/kb/folders/unassign', {
+  method: 'POST',
+  body: JSON.stringify({ folderId: 'kbf_1', itemKind: 'attachment', itemId: 'att_1' }),
+})
+check(kbFolderUnassignOk && kbFolderUnassignOk.status === 200 && parseJson(kbFolderUnassignOk).value.removed === true, 'kb/folders/unassign 应 200')
+const kbFolderDeleteOk = await invoke('/api/dsh-mail/kb/folders/delete', { method: 'POST', body: JSON.stringify({ id: 'kbf_1' }) })
+check(kbFolderDeleteOk && kbFolderDeleteOk.status === 200 && parseJson(kbFolderDeleteOk).value.deleted === true, 'kb/folders/delete 应 200')
 
 const triageTool = tools.get('mail_triage_context')
 if (triageTool) {

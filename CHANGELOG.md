@@ -8,6 +8,10 @@
 
 ### 修复与改进
 
+- **知识库新增自定义文件夹视图（与按类型分类并行）**：
+  - **SQLite Schema v15 → v16**：`mail-core/mail_core/store.py` 幂等迁移新增 `kb_folders` 与 `kb_folder_items` 表；支持新建、重命名、删除自定义文件夹，以及将任意总结或已下载附件归入单个或多个文件夹（支持追加归类与独占移动）。删除文件夹仅级联清理归类关系并上移子文件夹，绝不删除底层总结或本地文件。
+  - **Core RPC 与 Host 路由**：新增 `kbFolder.list` / `create` / `rename` / `delete` / `assign` / `unassign` 6 个 JSON-RPC 方法及对应的 6 条 `POST`-only `auth: 'required'` HTTP 路由（`/api/dsh-mail/kb/folders*`）。
+  - **并行双视图 UI**：`KnowledgeView` 顶部新增「按类型分类 | 文件夹视图」并行切换器；文件夹视图支持新建/内联重命名/二次确认删除文件夹、全部资料/未归类筛选、HTML5 拖拽归类、多选批量加入/移动与非破坏性移出；右侧详情页在两种视图下均提供「所属文件夹」标签与快捷归类控件。
 - **AI 协作栏升级为内联实时对话**：
   - `createHostActions` 新增 `sendInlineAgentMessage`、`lookupContactSession`、`retainSession` 与 `openSessionInDsh`，基于 DSH 0.2.3 `ctx.sessions.retain(..., { connection: true })` 实时订阅 `binding.eventSource` 与 `binding.session` 快照流，支持在收件箱与待跟进详情页底部的 `AgentMailComposer` 内直接开展多轮实时对话、展示流式输出与工具调用状态药丸、随时中止生成，并保留「打开完整会话」一键跳转按钮；若宿主不支持 `sessions.retain` 则自动降级为打开完整会话。
   - 同一封邮件的后续追问自动省略重复上下文前缀，保持对话气泡简洁；新增 3 个快捷指令芯片（总结核心要点 / 起草委婉回复 / 提取行动项）与 `Enter` 直接发送、`Shift+Enter` 换行。

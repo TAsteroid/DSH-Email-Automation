@@ -401,6 +401,29 @@ window.__ModuleLoader__.load({
         kbFiles: '文件类型',
         kbDetailTitle: '知识库条目',
         kbDetailHint: '选择左侧分类后，这里显示该分类下的条目。',
+        kbViewByType: '按类型分类',
+        kbViewByFolder: '文件夹视图',
+        kbFolderAll: '全部资料',
+        kbFolderUnfiled: '未归类',
+        kbFolderCreate: '新建文件夹',
+        kbFolderNamePlaceholder: '输入新文件夹名称…',
+        kbFolderRename: '重命名',
+        kbFolderDelete: '删除文件夹',
+        kbFolderDeleteConfirmTitle: '删除此文件夹？',
+        kbFolderDeleteConfirmBody: '仅删除文件夹分类，其中的总结与本地文件均会保留，可在「未归类」或「按类型分类」中继续查看。',
+        kbFolderDeleted: '文件夹已删除',
+        kbFolderCreated: '文件夹已创建',
+        kbFolderRenamed: '文件夹已重命名',
+        kbFolderEmpty: '此文件夹暂无资料',
+        kbFolderEmptyHint: '可将任意文件或总结拖拽到文件夹，或在详情页 / 批量栏归类。',
+        kbFolderAssignTitle: '所属文件夹',
+        kbFolderAssignPick: '选择文件夹…',
+        kbFolderAssignAdd: '加入文件夹',
+        kbFolderAssignMove: '移动到',
+        kbFolderRemoveItem: '移出',
+        kbFolderNone: '尚未归类到任何文件夹',
+        kbFolderBatchLabel: '批量归类',
+        kbFolderDropHint: '拖放条目至此归类',
         aiQueue: '待处理',
         aiDone: '已处理',
         aiEmptyTitle: '暂无待处理事项',
@@ -743,6 +766,29 @@ window.__ModuleLoader__.load({
         kbFiles: 'File types',
         kbDetailTitle: 'Knowledge entries',
         kbDetailHint: 'Pick a category on the left to list its entries here.',
+        kbViewByType: 'By type',
+        kbViewByFolder: 'Folders',
+        kbFolderAll: 'All items',
+        kbFolderUnfiled: 'Unfiled',
+        kbFolderCreate: 'New folder',
+        kbFolderNamePlaceholder: 'New folder name…',
+        kbFolderRename: 'Rename',
+        kbFolderDelete: 'Delete folder',
+        kbFolderDeleteConfirmTitle: 'Delete this folder?',
+        kbFolderDeleteConfirmBody: 'Only the folder grouping is removed. Summaries and local files are kept and remain visible under Unfiled or By type.',
+        kbFolderDeleted: 'Folder deleted',
+        kbFolderCreated: 'Folder created',
+        kbFolderRenamed: 'Folder renamed',
+        kbFolderEmpty: 'No items in this folder',
+        kbFolderEmptyHint: 'Drag items onto a folder, or assign them from the detail panel or bulk toolbar.',
+        kbFolderAssignTitle: 'Folders',
+        kbFolderAssignPick: 'Pick a folder…',
+        kbFolderAssignAdd: 'Add to folder',
+        kbFolderAssignMove: 'Move to',
+        kbFolderRemoveItem: 'Remove',
+        kbFolderNone: 'Not in any folder yet',
+        kbFolderBatchLabel: 'Assign selected',
+        kbFolderDropHint: 'Drop item here to file',
         aiQueue: 'Pending',
         aiDone: 'Done',
         aiEmptyTitle: 'Nothing pending',
@@ -5959,17 +6005,58 @@ window.__ModuleLoader__.load({
     }
 
 
-    /** 知识库：总结归档 + 已下载的文档/表格/图片；分类可折叠，右侧显示详情。 */
-    function KnowledgeView({ t, status, accountId, onSelectAccount, query }) {
+    /** 知识库：支持「按类型分类」与「文件夹视图」并行切换，右侧展示详情与所属文件夹归类。 */
+    function KnowledgeView({
+      t,
+      status,
+      accountId,
+      onSelectAccount,
+      query,
+      initialViewMode,
+      initialFolders,
+      initialFolderLinks,
+      initialSummaries,
+      initialAttachments,
+    }) {
       const accounts = (status && status.accounts) || []
-      const [summaries, setSummaries] = React.useState([])
-      const [attachments, setAttachments] = React.useState([])
+      const [summaries, setSummaries] = React.useState(() => (Array.isArray(initialSummaries) ? initialSummaries : []))
+      const [attachments, setAttachments] = React.useState(() => (Array.isArray(initialAttachments) ? initialAttachments : []))
+      const [folders, setFolders] = React.useState(() => (Array.isArray(initialFolders) ? initialFolders : []))
+      const [folderLinks, setFolderLinks] = React.useState(() => (Array.isArray(initialFolderLinks) ? initialFolderLinks : []))
+      const [viewMode, setViewMode] = React.useState(() => {
+        if (initialViewMode === 'folder' || initialViewMode === 'type') return initialViewMode
+        try {
+          return localStorage.getItem('dsh-mail:kbViewMode') === 'folder' ? 'folder' : 'type'
+        } catch {
+          return 'type'
+        }
+      })
+      const [activeFolderId, setActiveFolderId] = React.useState('all')
+      const [newFolderName, setNewFolderName] = React.useState('')
+      const [renamingId, setRenamingId] = React.useState('')
+      const [renameValue, setRenameValue] = React.useState('')
+      const [pendingFolderDelete, setPendingFolderDelete] = React.useState(null)
+      const [dragOverFolderId, setDragOverFolderId] = React.useState('')
+      const [assignTargetId, setAssignTargetId] = React.useState('')
+      const [batchFolderId, setBatchFolderId] = React.useState('')
       const [selected, setSelected] = React.useState('')
       const [preview, setPreview] = React.useState(null)
       const [busy, setBusy] = React.useState(false)
       const [collapsed, setCollapsed] = React.useState({})
       const [pendingDelete, setPendingDelete] = React.useState(null)
       const [note, setNote] = React.useState(null)
+      const dragItemRef = React.useRef(null)
+      const selection = useSelection()
+
+      const switchViewMode = (next) => {
+        setViewMode(next)
+        selection.clear()
+        try {
+          localStorage.setItem('dsh-mail:kbViewMode', next)
+        } catch {
+          // 存不下不影响当前切换
+        }
+      }
 
       const load = React.useCallback(async () => {
         const params = accountId ? { accountId } : {}
@@ -5984,6 +6071,14 @@ window.__ModuleLoader__.load({
           setAttachments(((value && value.attachments) || []).filter((item) => item.fetchedAt))
         } catch {
           setAttachments([])
+        }
+        try {
+          const value = await call('/kb/folders', {})
+          setFolders((value && value.folders) || [])
+          setFolderLinks((value && value.items) || [])
+        } catch {
+          setFolders([])
+          setFolderLinks([])
         }
       }, [accountId])
 
@@ -6002,26 +6097,49 @@ window.__ModuleLoader__.load({
         : attachments
       const byKind = (kind) => filteredFiles.filter((item) => fileKind(item.filename) === kind)
 
-      const fileItems = (items) =>
-        items.map((item) => ({
-          id: `att:${item.id}`,
-          title: item.filename,
-          meta: `${formatBytes(item.size)} · ${item.fetchedAt}`,
-          deletable: true,
-          kind: 'attachment',
-        }))
+      const folderById = new Map()
+      for (const f of folders) folderById.set(f.id, f)
+
+      // 建立条目 -> 文件夹 ID 列表的映射（支持单条归入多个自定义文件夹）
+      const foldersByItemKey = new Map()
+      for (const link of folderLinks) {
+        if (!link || !link.folderId || !link.itemKind || !link.itemId) continue
+        if (!folderById.has(link.folderId)) continue
+        const key = `${link.itemKind}:${link.itemId}`
+        const list = foldersByItemKey.get(key) || []
+        if (!list.includes(link.folderId)) list.push(link.folderId)
+        foldersByItemKey.set(key, list)
+      }
+
+      const toSummaryItem = (item) => ({
+        id: `sum:${item.id}`,
+        rawId: item.id,
+        itemKind: 'summary',
+        title: item.subject || t('noSubject'),
+        meta: [item.category, item.createdAt].filter(Boolean).join(' · '),
+        deletable: true,
+        kind: 'summary',
+        folderIds: foldersByItemKey.get(`summary:${item.id}`) || [],
+      })
+
+      const toFileItem = (item) => ({
+        id: `att:${item.id}`,
+        rawId: item.id,
+        itemKind: 'attachment',
+        title: item.filename,
+        meta: `${formatBytes(item.size)} · ${item.fetchedAt}`,
+        deletable: true,
+        kind: 'attachment',
+        folderIds: foldersByItemKey.get(`attachment:${item.id}`) || [],
+      })
+
+      const fileItems = (items) => items.map(toFileItem)
 
       const groups = [
         {
           id: 'summaries',
           title: `${t('kbSummaries')} · ${filteredSummaries.length}`,
-          items: filteredSummaries.map((item) => ({
-            id: `sum:${item.id}`,
-            title: item.subject || t('noSubject'),
-            meta: [item.category, item.createdAt].filter(Boolean).join(' · '),
-            deletable: true,
-            kind: 'summary',
-          })),
+          items: filteredSummaries.map(toSummaryItem),
         },
         { id: 'docs', title: `${t('kbDocs')} · ${byKind('docs').length}`, items: fileItems(byKind('docs')) },
         { id: 'sheets', title: `${t('kbSheets')} · ${byKind('sheets').length}`, items: fileItems(byKind('sheets')) },
@@ -6032,10 +6150,24 @@ window.__ModuleLoader__.load({
         { id: 'other', title: `${t('kbOther')} · ${byKind('other').length}`, items: fileItems(byKind('other')) },
       ]
 
+      const allUnifiedItems = [...filteredSummaries.map(toSummaryItem), ...filteredFiles.map(toFileItem)]
+      const unfiledItems = allUnifiedItems.filter((item) => item.folderIds.length === 0)
+      const folderItemsFor = (folderId) => {
+        if (folderId === 'all') return allUnifiedItems
+        if (folderId === 'unfiled') return unfiledItems
+        return allUnifiedItems.filter((item) => item.folderIds.includes(folderId))
+      }
+      const activeFolderItems = folderItemsFor(activeFolderId)
+
       const selectedSummary = selected.startsWith('sum:') ? summaries.find((item) => `sum:${item.id}` === selected) : null
       const selectedAttachment = selected.startsWith('att:')
         ? attachments.find((item) => `att:${item.id}` === selected)
         : null
+      const selectedEntryMeta = selectedSummary
+        ? { itemKind: 'summary', itemId: selectedSummary.id }
+        : selectedAttachment
+          ? { itemKind: 'attachment', itemId: selectedAttachment.id }
+          : null
 
       const selectItem = async (id) => {
         setSelected(id)
@@ -6055,6 +6187,196 @@ window.__ModuleLoader__.load({
         }
       }
 
+      const createFolder = async () => {
+        const name = newFolderName.trim()
+        if (!name || busy) return
+        setBusy(true)
+        try {
+          const res = await call('/kb/folders/create', { name })
+          setNewFolderName('')
+          setNote(t('kbFolderCreated'))
+          await load()
+          if (res && res.folder && res.folder.id) setActiveFolderId(res.folder.id)
+        } catch (error) {
+          setNote(error.message)
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      const submitRename = async (folderId) => {
+        const name = renameValue.trim()
+        if (!folderId || !name || busy) return
+        setBusy(true)
+        try {
+          await call('/kb/folders/rename', { id: folderId, name })
+          setRenamingId('')
+          setRenameValue('')
+          setNote(t('kbFolderRenamed'))
+          await load()
+        } catch (error) {
+          setNote(error.message)
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      const confirmDeleteFolder = async () => {
+        if (!pendingFolderDelete || busy) return
+        setBusy(true)
+        try {
+          const targetId = pendingFolderDelete.id
+          await call('/kb/folders/delete', { id: targetId })
+          setPendingFolderDelete(null)
+          if (activeFolderId === targetId) setActiveFolderId('all')
+          setNote(t('kbFolderDeleted'))
+          await load()
+        } catch (error) {
+          setNote(error.message)
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      const assignItemsToFolder = async (folderId, items, replace = false) => {
+        if (!folderId || !items || items.length === 0 || busy) return
+        setBusy(true)
+        try {
+          await call('/kb/folders/assign', { folderId, items, replace })
+          await load()
+        } catch (error) {
+          setNote(error.message)
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      const unassignItemFromFolder = async (folderId, itemKind, itemId) => {
+        if (!folderId || !itemKind || !itemId || busy) return
+        setBusy(true)
+        try {
+          await call('/kb/folders/unassign', { folderId, itemKind, itemId })
+          await load()
+        } catch (error) {
+          setNote(error.message)
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      const batchAssign = async (replace) => {
+        if (!batchFolderId || selection.count === 0) return
+        const items = selection.selected
+          .map((id) => {
+            if (id.startsWith('sum:')) return { itemKind: 'summary', itemId: id.slice(4) }
+            if (id.startsWith('att:')) return { itemKind: 'attachment', itemId: id.slice(4) }
+            return null
+          })
+          .filter(Boolean)
+        if (items.length === 0) return
+        await assignItemsToFolder(batchFolderId, items, replace)
+        selection.clear()
+      }
+
+      const renderFolderAssignBar = (entry) => {
+        if (!entry) return null
+        const assignedIds = foldersByItemKey.get(`${entry.itemKind}:${entry.itemId}`) || []
+        const available = folders.filter((f) => !assignedIds.includes(f.id))
+        const picked = available.some((f) => f.id === assignTargetId) ? assignTargetId : available[0] ? available[0].id : ''
+        return h(
+          'div',
+          {
+            'data-kb-folder-assign': 'true',
+            style: {
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 6,
+              padding: '8px 10px',
+              marginBottom: 12,
+              borderRadius: 'var(--dsw-radius-sm)',
+              border: '1px solid var(--dsw-alias-border-l1)',
+              background: 'var(--dsw-alias-bg-layer-2)',
+            },
+          },
+          h(
+            'div',
+            { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
+            h('span', { style: { ...styles.sectionTitle, margin: 0, fontSize: 12 } }, t('kbFolderAssignTitle')),
+            assignedIds.length === 0
+              ? h('span', { style: { ...styles.muted, margin: 0 } }, t('kbFolderNone'))
+              : assignedIds.map((fid) => {
+                  const f = folderById.get(fid)
+                  if (!f) return null
+                  return h(
+                    'span',
+                    {
+                      key: fid,
+                      style: {
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 4,
+                        padding: '1px 8px',
+                        borderRadius: 999,
+                        fontSize: 12,
+                        background: 'var(--dsw-alias-bg-base)',
+                        border: '1px solid var(--dsw-alias-border-l1)',
+                        color: 'var(--dsw-alias-label-primary)',
+                      },
+                    },
+                    f.name,
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        title: t('kbFolderRemoveItem'),
+                        'aria-label': `${t('kbFolderRemoveItem')} ${f.name}`,
+                        disabled: busy,
+                        onClick: () => void unassignItemFromFolder(fid, entry.itemKind, entry.itemId),
+                        style: {
+                          border: 'none',
+                          background: 'transparent',
+                          color: 'var(--dsw-alias-label-secondary)',
+                          cursor: 'pointer',
+                          padding: 0,
+                          fontSize: 12,
+                          lineHeight: 1,
+                        },
+                      },
+                      '×',
+                    ),
+                  )
+                }),
+          ),
+          available.length > 0
+            ? h(
+                'div',
+                { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
+                h(
+                  'select',
+                  {
+                    className: 'dsh-mail-select',
+                    'aria-label': t('kbFolderAssignPick'),
+                    style: { ...styles.textInput, padding: '2px 8px', maxWidth: 200 },
+                    value: picked,
+                    onChange: (event) => setAssignTargetId(event.target.value),
+                  },
+                  available.map((f) => h('option', { key: f.id, value: f.id }, f.name)),
+                ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    style: styles.btnSmall,
+                    disabled: busy || !picked,
+                    onClick: () => void assignItemsToFolder(picked, [entry], false),
+                  },
+                  t('kbFolderAssignAdd'),
+                ),
+              )
+            : null,
+        )
+      }
+
       const detail = (() => {
         if (selectedSummary) {
           return h(
@@ -6062,6 +6384,7 @@ window.__ModuleLoader__.load({
             { style: styles.detail },
             h('h2', { style: styles.msgSubject }, selectedSummary.subject || t('noSubject')),
             h('p', { style: styles.muted }, `${selectedSummary.category || ''} · ${selectedSummary.createdAt || ''}`),
+            renderFolderAssignBar(selectedEntryMeta),
             h('p', { style: { whiteSpace: 'pre-wrap', lineHeight: 1.7 } }, selectedSummary.summary || ''),
           )
         }
@@ -6076,6 +6399,7 @@ window.__ModuleLoader__.load({
               { style: styles.muted },
               `${t('attachmentFrom')}: ${selectedAttachment.subject || ''} · ${selectedAttachment.fromAddr || ''}`,
             ),
+            renderFolderAssignBar(selectedEntryMeta),
             busy ? h('p', { style: styles.muted }, t('loading')) : null,
             preview ? h('pre', { style: styles.textBlock }, preview) : h('p', { style: styles.muted }, t('kbNoText')),
           )
@@ -6102,84 +6426,486 @@ window.__ModuleLoader__.load({
         }
       }
 
-      // 左列：分类可折叠；条目右侧带删除按钮
-      const listColumn = h(
-        'div',
-        { style: styles.listColumn },
-        groups.map((group) => {
-          const isCollapsed = collapsed[group.id] === true
-          return h(
-            'div',
-            { key: group.id },
-            h(
-              'button',
+      const renderFolderTagsInline = (folderIds) => {
+        if (!folderIds || folderIds.length === 0) return null
+        return h(
+          'span',
+          { style: { display: 'inline-flex', gap: 4, flexWrap: 'wrap', marginTop: 2 } },
+          folderIds.slice(0, 3).map((fid) => {
+            const f = folderById.get(fid)
+            if (!f) return null
+            return h(
+              'span',
               {
-                type: 'button',
-                onClick: () => setCollapsed((prev) => ({ ...prev, [group.id]: !isCollapsed })),
-                'aria-expanded': isCollapsed ? 'false' : 'true',
+                key: fid,
                 style: {
-                  ...styles.listHead,
-                  width: '100%',
-                  border: 'none',
-                  cursor: 'pointer',
-                  background: 'transparent',
+                  fontSize: 10,
+                  padding: '0 6px',
+                  borderRadius: 999,
+                  background: 'var(--dsw-alias-bg-layer-2)',
+                  border: '1px solid var(--dsw-alias-border-l1)',
+                  color: 'var(--dsw-alias-label-secondary)',
                 },
               },
-              h('span', { style: { fontSize: 11, marginRight: 6 } }, isCollapsed ? '▸' : '▾'),
-              group.title,
-            ),
-            isCollapsed
-              ? null
-              : group.items.length === 0
-                ? h('p', { style: { ...styles.muted, padding: '8px 16px', margin: 0 } }, t('emptyList'))
-                : group.items.map((item) =>
-                    h(
-                      'div',
-                      { key: item.id, style: { display: 'flex', alignItems: 'center' } },
-                      h(
-                        'button',
-                        {
-                          type: 'button',
-                          'aria-pressed': selected === item.id,
-                          onClick: () => selectItem(item.id),
-                          style:
-                            selected === item.id
-                              ? { ...styles.listItem, flex: 1, background: 'var(--dsw-alias-interactive-bg-hover)' }
-                              : { ...styles.listItem, flex: 1 },
-                        },
-                        h('span', null, item.title),
-                        item.meta ? h('span', { style: styles.listItemMeta }, item.meta) : null,
-                      ),
-                      item.deletable
-                        ? h(
-                            'button',
-                            {
-                              type: 'button',
-                              title: item.kind === 'summary' ? t('kbDeleteSummary') : t('kbDeleteFile'),
-                              style: {
-                                ...styles.btnSmall,
-                                alignSelf: 'center',
-                                flex: 'none',
-                                padding: '2px 8px',
-                                margin: '0 8px 0 4px',
-                                fontSize: 11,
-                                lineHeight: '18px',
-                              },
-                              onClick: () =>
-                                setPendingDelete({
-                                  id: item.id.slice(item.id.indexOf(':') + 1),
-                                  kind: item.kind,
-                                  title: item.title,
-                                }),
-                            },
-                            '删除',
-                          )
-                        : null,
-                    ),
-                  ),
+              f.name,
+            )
+          }),
+        )
+      }
+
+      const renderItemRow = (item, { showCheckbox = false, removableFromFolderId = '' } = {}) =>
+        h(
+          'div',
+          {
+            key: item.id,
+            draggable: true,
+            onDragStart: (event) => {
+              const payload = { itemKind: item.itemKind, itemId: item.rawId }
+              dragItemRef.current = payload
+              try {
+                if (event.dataTransfer) {
+                  event.dataTransfer.setData('application/x-dsh-kb-item', JSON.stringify(payload))
+                  event.dataTransfer.effectAllowed = 'copyMove'
+                }
+              } catch {
+                // ignore
+              }
+            },
+            onDragEnd: () => {
+              dragItemRef.current = null
+              setDragOverFolderId('')
+            },
+            style: { display: 'flex', alignItems: 'center' },
+          },
+          showCheckbox
+            ? h(
+                'span',
+                { style: styles.selectCell },
+                h('input', {
+                  type: 'checkbox',
+                  checked: selection.has(item.id),
+                  onChange: () => selection.toggle(item.id),
+                  'aria-label': item.title,
+                }),
+              )
+            : null,
+          h(
+            'button',
+            {
+              type: 'button',
+              'aria-pressed': selected === item.id,
+              onClick: () => selectItem(item.id),
+              style:
+                selected === item.id
+                  ? { ...styles.listItem, flex: 1, background: 'var(--dsw-alias-interactive-bg-hover)' }
+                  : { ...styles.listItem, flex: 1 },
+            },
+            h('span', null, item.title),
+            item.meta ? h('span', { style: styles.listItemMeta }, item.meta) : null,
+            renderFolderTagsInline(item.folderIds),
+          ),
+          removableFromFolderId
+            ? h(
+                'button',
+                {
+                  type: 'button',
+                  title: t('kbFolderRemoveItem'),
+                  style: {
+                    ...styles.btnSmall,
+                    alignSelf: 'center',
+                    flex: 'none',
+                    padding: '2px 7px',
+                    margin: '0 2px',
+                    fontSize: 11,
+                    lineHeight: '18px',
+                  },
+                  disabled: busy,
+                  onClick: () => void unassignItemFromFolder(removableFromFolderId, item.itemKind, item.rawId),
+                },
+                t('kbFolderRemoveItem'),
+              )
+            : null,
+          item.deletable
+            ? h(
+                'button',
+                {
+                  type: 'button',
+                  title: item.kind === 'summary' ? t('kbDeleteSummary') : t('kbDeleteFile'),
+                  style: {
+                    ...styles.btnSmall,
+                    alignSelf: 'center',
+                    flex: 'none',
+                    padding: '2px 8px',
+                    margin: '0 8px 0 4px',
+                    fontSize: 11,
+                    lineHeight: '18px',
+                  },
+                  onClick: () =>
+                    setPendingDelete({
+                      id: item.id.slice(item.id.indexOf(':') + 1),
+                      kind: item.kind,
+                      title: item.title,
+                    }),
+                },
+                '删除',
+              )
+            : null,
+        )
+
+      const viewSwitcher = h(
+        'div',
+        {
+          role: 'tablist',
+          'aria-label': t('knowledge'),
+          style: {
+            display: 'flex',
+            gap: 4,
+            padding: '8px 10px',
+            borderBottom: '1px solid var(--dsw-alias-border-l1)',
+            background: 'var(--dsw-alias-bg-layer-1)',
+            flex: 'none',
+          },
+        },
+        [
+          { id: 'type', label: t('kbViewByType') },
+          { id: 'folder', label: t('kbViewByFolder') },
+        ].map((tab) => {
+          const active = viewMode === tab.id
+          return h(
+            'button',
+            {
+              key: tab.id,
+              type: 'button',
+              role: 'tab',
+              'aria-selected': active ? 'true' : 'false',
+              onClick: () => switchViewMode(tab.id),
+              style: {
+                flex: 1,
+                padding: '5px 10px',
+                borderRadius: 'var(--dsw-radius-sm)',
+                border: active ? '1px solid var(--dsw-alias-border-l1)' : '1px solid transparent',
+                background: active ? 'var(--dsw-alias-bg-base)' : 'transparent',
+                color: active ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-secondary)',
+                fontWeight: active ? 600 : 400,
+                fontSize: 12,
+                cursor: 'pointer',
+              },
+            },
+            tab.label,
           )
         }),
-        note ? h('p', { style: { ...styles.muted, padding: '6px 16px', margin: 0 } }, note) : null,
+      )
+
+      const handleFolderDrop = (folderId) => (event) => {
+        event.preventDefault()
+        setDragOverFolderId('')
+        let payload = dragItemRef.current
+        try {
+          const raw = event.dataTransfer && event.dataTransfer.getData('application/x-dsh-kb-item')
+          if (raw) payload = JSON.parse(raw)
+        } catch {
+          // fallback to ref
+        }
+        if (payload && payload.itemKind && payload.itemId) {
+          void assignItemsToFolder(folderId, [payload], false)
+        }
+      }
+
+      const folderViewBody = h(
+        'div',
+        { 'data-kb-folder-view': 'true', style: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 } },
+        // 新建文件夹输入条
+        h(
+          'div',
+          {
+            style: {
+              display: 'flex',
+              gap: 6,
+              padding: '8px 10px',
+              borderBottom: '1px solid var(--dsw-alias-border-l1)',
+              flex: 'none',
+            },
+          },
+          h('input', {
+            type: 'text',
+            value: newFolderName,
+            placeholder: t('kbFolderNamePlaceholder'),
+            'aria-label': t('kbFolderNamePlaceholder'),
+            style: { ...styles.textInput, flex: 1, minWidth: 0, padding: '4px 8px' },
+            onChange: (event) => setNewFolderName(event.target.value),
+            onKeyDown: (event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault()
+                void createFolder()
+              }
+            },
+          }),
+          h(
+            'button',
+            {
+              type: 'button',
+              style: styles.btnSmall,
+              disabled: busy || !newFolderName.trim(),
+              onClick: () => void createFolder(),
+            },
+            t('kbFolderCreate'),
+          ),
+        ),
+        // 文件夹导航列表（支持拖拽归类）
+        h(
+          'div',
+          {
+            style: {
+              borderBottom: '1px solid var(--dsw-alias-border-l1)',
+              padding: '6px 8px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 2,
+              maxHeight: 220,
+              overflowY: 'auto',
+              flex: 'none',
+            },
+          },
+          [
+            { id: 'all', name: t('kbFolderAll'), count: allUnifiedItems.length, system: true },
+            { id: 'unfiled', name: t('kbFolderUnfiled'), count: unfiledItems.length, system: true },
+            ...folders.map((f) => ({ id: f.id, name: f.name, count: folderItemsFor(f.id).length, system: false })),
+          ].map((entry) => {
+            const isActive = activeFolderId === entry.id
+            const isDragOver = !entry.system && dragOverFolderId === entry.id
+            const isRenaming = !entry.system && renamingId === entry.id
+            return h(
+              'div',
+              {
+                key: entry.id,
+                onDragOver: entry.system
+                  ? undefined
+                  : (event) => {
+                      event.preventDefault()
+                      if (dragOverFolderId !== entry.id) setDragOverFolderId(entry.id)
+                    },
+                onDragLeave: entry.system
+                  ? undefined
+                  : () => {
+                      if (dragOverFolderId === entry.id) setDragOverFolderId('')
+                    },
+                onDrop: entry.system ? undefined : handleFolderDrop(entry.id),
+                style: {
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  borderRadius: 'var(--dsw-radius-sm)',
+                  padding: '2px 4px',
+                  background: isDragOver
+                    ? 'var(--dsw-alias-interactive-bg-active)'
+                    : isActive
+                      ? 'var(--dsw-alias-interactive-bg-hover)'
+                      : 'transparent',
+                  border: isDragOver ? '1px dashed var(--dsw-alias-state-business-primary)' : '1px solid transparent',
+                },
+              },
+              isRenaming
+                ? h(
+                    'div',
+                    { style: { display: 'flex', alignItems: 'center', gap: 4, flex: 1 } },
+                    h('input', {
+                      type: 'text',
+                      value: renameValue,
+                      style: { ...styles.textInput, flex: 1, minWidth: 0, padding: '2px 6px', fontSize: 12 },
+                      onChange: (event) => setRenameValue(event.target.value),
+                      onKeyDown: (event) => {
+                        if (event.key === 'Enter') {
+                          event.preventDefault()
+                          void submitRename(entry.id)
+                        } else if (event.key === 'Escape') {
+                          setRenamingId('')
+                        }
+                      },
+                    }),
+                    h(
+                      'button',
+                      { type: 'button', style: styles.btnSmall, disabled: busy, onClick: () => void submitRename(entry.id) },
+                      t('save'),
+                    ),
+                    h(
+                      'button',
+                      { type: 'button', style: styles.btnSmall, onClick: () => setRenamingId('') },
+                      t('cancel'),
+                    ),
+                  )
+                : [
+                    h(
+                      'button',
+                      {
+                        key: 'select',
+                        type: 'button',
+                        'aria-pressed': isActive ? 'true' : 'false',
+                        onClick: () => {
+                          setActiveFolderId(entry.id)
+                          selection.clear()
+                        },
+                        style: {
+                          flex: 1,
+                          minWidth: 0,
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          border: 'none',
+                          background: 'transparent',
+                          color: 'var(--dsw-alias-label-primary)',
+                          fontWeight: isActive ? 600 : 400,
+                          fontSize: 12,
+                          textAlign: 'left',
+                          cursor: 'pointer',
+                          padding: '3px 4px',
+                        },
+                      },
+                      h(
+                        'span',
+                        { style: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
+                        entry.name,
+                      ),
+                      h('span', { style: styles.listCount }, String(entry.count)),
+                    ),
+                    !entry.system
+                      ? h(
+                          'button',
+                          {
+                            key: 'rename',
+                            type: 'button',
+                            title: t('kbFolderRename'),
+                            style: { ...styles.btnSmall, padding: '1px 6px', fontSize: 11 },
+                            onClick: () => {
+                              setRenamingId(entry.id)
+                              setRenameValue(entry.name)
+                            },
+                          },
+                          t('kbFolderRename'),
+                        )
+                      : null,
+                    !entry.system
+                      ? h(
+                          'button',
+                          {
+                            key: 'del',
+                            type: 'button',
+                            title: t('kbFolderDelete'),
+                            style: { ...styles.btnSmall, padding: '1px 6px', fontSize: 11 },
+                            onClick: () => setPendingFolderDelete({ id: entry.id, name: entry.name }),
+                          },
+                          '×',
+                        )
+                      : null,
+                  ],
+            )
+          }),
+        ),
+        // 批量归类工具条（选中条目 + 至少有一个自定义文件夹时可用）
+        folders.length > 0
+          ? h(
+              'div',
+              {
+                style: {
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  padding: '6px 10px',
+                  borderBottom: '1px solid var(--dsw-alias-border-l1)',
+                  flexWrap: 'wrap',
+                  flex: 'none',
+                },
+              },
+              selectionTop({ t, selection, allIds: activeFolderItems.map((it) => it.id) }),
+              h(
+                'select',
+                {
+                  className: 'dsh-mail-select',
+                  'aria-label': t('kbFolderBatchLabel'),
+                  style: { ...styles.textInput, padding: '2px 6px', flex: 1, minWidth: 90, fontSize: 12 },
+                  value: batchFolderId,
+                  onChange: (event) => setBatchFolderId(event.target.value),
+                },
+                h('option', { value: '' }, t('kbFolderAssignPick')),
+                folders.map((f) => h('option', { key: f.id, value: f.id }, f.name)),
+              ),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  style: styles.btnSmall,
+                  disabled: busy || selection.count === 0 || !batchFolderId,
+                  onClick: () => void batchAssign(false),
+                },
+                t('kbFolderAssignAdd'),
+              ),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  style: styles.btnSmall,
+                  disabled: busy || selection.count === 0 || !batchFolderId,
+                  onClick: () => void batchAssign(true),
+                },
+                t('kbFolderAssignMove'),
+              ),
+            )
+          : null,
+        // 当前文件夹下的条目列表
+        h(
+          'div',
+          { style: { flex: 1, minHeight: 0, overflowY: 'auto' } },
+          activeFolderItems.length === 0
+            ? h(Empty, { title: t('kbFolderEmpty'), hint: t('kbFolderEmptyHint') })
+            : activeFolderItems.map((item) =>
+                renderItemRow(item, {
+                  showCheckbox: folders.length > 0,
+                  removableFromFolderId: activeFolderId !== 'all' && activeFolderId !== 'unfiled' ? activeFolderId : '',
+                }),
+              ),
+        ),
+      )
+
+      // 左列：顶部模式切换 + 按类型分类（可折叠）或 文件夹视图
+      const listColumn = h(
+        'div',
+        { style: { ...styles.listColumn, display: 'flex', flexDirection: 'column', overflow: 'hidden' } },
+        viewSwitcher,
+        viewMode === 'folder'
+          ? folderViewBody
+          : h(
+              'div',
+              { style: { flex: 1, minHeight: 0, overflowY: 'auto' } },
+              groups.map((group) => {
+                const isCollapsed = collapsed[group.id] === true
+                return h(
+                  'div',
+                  { key: group.id },
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      onClick: () => setCollapsed((prev) => ({ ...prev, [group.id]: !isCollapsed })),
+                      'aria-expanded': isCollapsed ? 'false' : 'true',
+                      style: {
+                        ...styles.listHead,
+                        width: '100%',
+                        border: 'none',
+                        cursor: 'pointer',
+                        background: 'transparent',
+                      },
+                    },
+                    h('span', { style: { fontSize: 11, marginRight: 6 } }, isCollapsed ? '▸' : '▾'),
+                    group.title,
+                  ),
+                  isCollapsed
+                    ? null
+                    : group.items.length === 0
+                      ? h('p', { style: { ...styles.muted, padding: '8px 16px', margin: 0 } }, t('emptyList'))
+                      : group.items.map((item) => renderItemRow(item)),
+                )
+              }),
+            ),
+        note ? h('p', { style: { ...styles.muted, padding: '6px 16px', margin: 0, flex: 'none' } }, note) : null,
       )
 
       const content = h(SplitPane, {
@@ -6209,6 +6935,17 @@ window.__ModuleLoader__.load({
               busy,
               onCancel: () => setPendingDelete(null),
               onConfirm: deleteEntry,
+            })
+          : null,
+        pendingFolderDelete
+          ? h(ConfirmDialog, {
+              t,
+              title: t('kbFolderDeleteConfirmTitle'),
+              body: `${pendingFolderDelete.name || ''} · ${t('kbFolderDeleteConfirmBody')}`,
+              confirmLabel: t('kbFolderDelete'),
+              busy,
+              onCancel: () => setPendingFolderDelete(null),
+              onConfirm: confirmDeleteFolder,
             })
           : null,
       )

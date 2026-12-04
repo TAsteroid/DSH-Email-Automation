@@ -858,10 +858,33 @@ function runRealReactPass() {
 
     check(kbMarkup.includes('▾'), '[真实渲染] 知识库分类应可折叠（有折叠箭头）')
     check(kbMarkup.includes('aria-expanded="true"'), '[真实渲染] 知识库分类默认展开')
+    check(kbMarkup.includes('t:mail.kbViewByType') && kbMarkup.includes('t:mail.kbViewByFolder'), '[真实渲染] 知识库应显示按类型分类与文件夹视图并行切换器')
 
     for (const key of ['kbSummaries', 'kbDocs', 'kbSheets', 'kbImages', 'kbCalendar', 'kbArchives', 'kbVideos', 'kbOther']) {
       check(kbMarkup.includes(`t:mail.${key}`), `[真实渲染] 知识库缺少分类 ${key}`)
     }
+
+    const kbFolderMarkup = renderToStaticMarkup(
+      h(views.KnowledgeView, {
+        t,
+        status: statusPayload,
+        initialViewMode: 'folder',
+        initialFolders: [
+          { id: 'kbf_1', name: '重点项目合同', parentId: '', itemCount: 1 },
+          { id: 'kbf_2', name: '财务发票', parentId: '', itemCount: 0 },
+        ],
+        initialFolderLinks: [{ folderId: 'kbf_1', itemKind: 'attachment', itemId: 'att_1' }],
+        initialSummaries: [{ id: 'sum_1', subject: '周会纪要', category: '会议安排', summary: '要点', createdAt: '2026-12-01' }],
+        initialAttachments: [{ id: 'att_1', filename: '合作协议.pdf', size: 4096, fetchedAt: '2026-12-01', subject: '合同', fromAddr: 'a@b.com' }],
+      }),
+    )
+    check(kbFolderMarkup.includes('data-kb-folder-view="true"'), '[真实渲染] 知识库文件夹视图应正常渲染')
+    check(kbFolderMarkup.includes('t:mail.kbFolderAll') && kbFolderMarkup.includes('t:mail.kbFolderUnfiled'), '[真实渲染] 文件夹视图应包含全部资料与未归类')
+    check(kbFolderMarkup.includes('重点项目合同') && kbFolderMarkup.includes('财务发票'), '[真实渲染] 文件夹视图应列出自定义文件夹')
+    check(kbFolderMarkup.includes('t:mail.kbFolderCreate') && kbFolderMarkup.includes('t:mail.kbFolderRename'), '[真实渲染] 文件夹视图应有新建与重命名控件')
+    check(kbFolderMarkup.includes('t:mail.kbFolderAssignAdd') && kbFolderMarkup.includes('t:mail.kbFolderAssignMove'), '[真实渲染] 文件夹视图应有批量加入与移动按钮')
+    check(kbFolderMarkup.includes('合作协议.pdf') && kbFolderMarkup.includes('周会纪要'), '[真实渲染] 文件夹视图应同时展示附件与总结')
+    check(kbFolderMarkup.includes('draggable="true"'), '[真实渲染] 知识库条目应支持拖拽归类')
 
     // AI 卡片：上半内容 + 下半对话 + 三个动作
     const cardMarkup = renderToStaticMarkup(
