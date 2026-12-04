@@ -726,6 +726,10 @@ class Store:
         self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA journal_mode=WAL")
+        self._conn.execute("PRAGMA synchronous=NORMAL")
+        self._conn.execute("PRAGMA busy_timeout=10000")
+        self._conn.execute("PRAGMA cache_size=-16000")
+        self._conn.execute("PRAGMA temp_store=MEMORY")
         self._conn.execute("PRAGMA foreign_keys=ON")
         self.migrate()
 
@@ -1895,6 +1899,25 @@ class Store:
                 (value, account_id, folder, int(uid), value),
             )
         return cursor.rowcount > 0
+
+    def batch_set_message_seen_flags(
+        self, account_id: str, folder: str, flag_map: dict[int, bool]
+    ) -> int:
+        """Sync many folder rows' ``seen`` flags in one SQLite transaction."""
+        if not flag_map:
+            return 0
+        updated = 0
+        with self._conn:
+            for uid, seen in flag_map.items():
+                value = 1 if seen else 0
+                cursor = self._conn.execute(
+                    "UPDATE messages SET seen = ? "
+                    "WHERE account_id = ? AND folder = ? AND uid = ? AND seen <> ?",
+                    (value, account_id, folder, int(uid), value),
+                )
+                if cursor.rowcount > 0:
+                    updated += 1
+        return updated
 
     def set_message_seen_by_id(self, message_id: str, seen: bool) -> bool:
         """Set one row's ``seen`` by id; unchanged/absent rows are not written."""

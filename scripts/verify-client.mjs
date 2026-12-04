@@ -463,6 +463,44 @@ async function runShimPass() {
           check(badgeStore.getSnapshot() === 0, `[收件箱角标] 批量标为已读后 DSH 侧栏角标应归零，实际 ${badgeStore.getSnapshot()}`)
         }
       }
+
+      // 4) 模拟同步期间 /messages 瞬时失败：界面已加载的邮件绝不能被清空消失
+      const okFetch = globalThis.fetch
+      globalThis.fetch = async (url, init) => {
+        if (String(url).endsWith('/messages')) {
+          return { ok: false, status: 504, json: async () => ({ ok: false, error: { message: 'timeout' } }) }
+        }
+        return okFetch(url, init)
+      }
+      inboxTree = render(
+        reactShim.createElement(InboxView, {
+          t,
+          status: currentStatus(),
+          onRefresh,
+          onAdjustUnread: applyDelta,
+          syncTick: 1,
+          accountId: null,
+        }),
+      )
+      for (let pass = 0; pass < 4 && (pendingEffects.length > 0 || dirty); pass += 1) {
+        pendingEffects.splice(0).forEach((effect) => effect())
+        await flush()
+        await flush()
+        inboxTree = render(
+          reactShim.createElement(InboxView, {
+            t,
+            status: currentStatus(),
+            onRefresh,
+            onAdjustUnread: applyDelta,
+            syncTick: 1,
+            accountId: null,
+          }),
+        )
+      }
+      check(
+        Boolean(findButtonByText(inboxTree, '待读报价')),
+        '[收件箱同步稳定性] /messages 瞬时失败或超时时，已加载邮件不得被清空消失',
+      )
     } finally {
       globalThis.fetch = prevFetch
     }

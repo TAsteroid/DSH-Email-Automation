@@ -210,9 +210,11 @@ class Service:
         self.data_dir = Path(data_dir).expanduser().resolve()
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.db_path = self.data_dir / "mail.db"
-        # One RLock serialises every RPC handler and the IDLE-triggered sync:
-        # the whole service shares one SQLite connection.
+        # One RLock serialises SQLite access (never held across network I/O for
+        # methods in CONCURRENT_METHODS so UI reads stay sub-millisecond).
         self._lock = threading.RLock()
+        self._sync_locks_guard = threading.Lock()
+        self._account_sync_locks: dict[str, threading.Lock] = {}
         # stdout is shared by responses and IDLE events; every line goes
         # through this lock so concurrent writes never interleave.
         self._write_lock = threading.Lock()
@@ -235,6 +237,7 @@ class Service:
             "folder.list": self._folder_list,
             "sync.status": self._sync_status,
             "sync.run": self._sync_run,
+            "sync.runAccount": self._sync_run_account,
             "sync.reset": self._sync_reset,
             "message.list": self._message_list,
             "message.get": self._message_get,
@@ -296,6 +299,27 @@ class Service:
             "shutdown": self._shutdown,
         }
 
+    # Network-bound methods that manage ``self._lock`` internally around short
+    # SQLite steps only, so ``__main__.serve`` can run them concurrently without
+    # stalling local SQLite reads (message.list, message.get, sync.status, ...).
+    CONCURRENT_METHODS = frozenset(
+        {
+            "sync.run",
+            "sync.runAccount",
+            "history.backfill",
+            "message.markRead",
+            "message.markSeen",
+        }
+    )
+
+    def _account_sync_lock(self, account_id: str) -> threading.Lock:
+        with self._sync_locks_guard:
+            lock = self._account_sync_locks.get(account_id)
+            if lock is None:
+                lock = threading.Lock()
+                self._account_sync_locks[account_id] = lock
+            return lock
+
     def close(self) -> None:
         self._stop_idle_workers(join=True)
         self.store.close()
@@ -330,8 +354,9 @@ class Service:
     def dispatch(self, method: str, params: dict) -> Any:
         """Run one method; returns its ``result`` payload or raises.
 
-        Handlers run under the service lock: an IDLE-triggered sync and an
-        RPC must never use the SQLite connection at the same time.
+        Local DB methods run under ``self._lock``; methods in
+        ``CONCURRENT_METHODS`` acquire ``self._lock`` only around short SQLite
+        steps so network I/O never blocks UI reads.
         """
         handler = self._methods.get(method)
         if handler is None:
@@ -339,6 +364,8 @@ class Service:
         if not isinstance(params, dict):
             raise bad_request("field params must be an object")
         try:
+            if method in self.CONCURRENT_METHODS:
+                return handler(params)
             with self._lock:
                 return handler(params)
         except MailCoreError:
@@ -712,15 +739,62 @@ class Service:
             if mode != "backfill":
                 raise bad_request("field mode must be 'backfill' when given")
             before = sync.normalize_before(_require_str(params, "before"))
-            account, password = self._account_credentials(account_id)
-            return sync.backfill_history(
-                self.store, account, password, folder.strip(), before, limit
+            with self._account_sync_lock(account_id):
+                with self._lock:
+                    account, password = self._account_credentials(account_id)
+                return sync.backfill_history(
+                    self.store,
+                    account,
+                    password,
+                    folder.strip(),
+                    before,
+                    limit,
+                    db_lock=self._lock,
+                )
+
+        with self._account_sync_lock(account_id):
+            with self._lock:
+                account, password = self._account_credentials(account_id)
+            return sync.run_sync(
+                self.store,
+                account,
+                password,
+                folder.strip(),
+                limit,
+                db_lock=self._lock,
             )
 
-        account, password = self._account_credentials(account_id)
-        return sync.run_sync(
-            self.store, account, password, folder.strip(), limit
+    def _sync_run_account(self, params: dict) -> dict:
+        """Sync multiple folders of one account on a single warm IMAP session."""
+        account_id = _require_str(params, "accountId")
+        raw_folders = params.get("folders")
+        if raw_folders is None:
+            folders = [sync.DEFAULT_FOLDER]
+        elif isinstance(raw_folders, list):
+            folders = [
+                item.strip()
+                for item in raw_folders
+                if isinstance(item, str) and item.strip()
+            ]
+            if not folders:
+                raise bad_request("field folders must contain at least one folder")
+        else:
+            raise bad_request("field folders must be an array of strings")
+        limit = _optional_int(
+            params, "limit", sync.DEFAULT_LIMIT, minimum=1, maximum=sync.MAX_LIMIT
         )
+
+        with self._account_sync_lock(account_id):
+            with self._lock:
+                account, password = self._account_credentials(account_id)
+            return sync.run_account_sync(
+                self.store,
+                account,
+                password,
+                folders,
+                limit,
+                db_lock=self._lock,
+            )
 
     def _sync_reset(self, params: dict) -> dict:
         """Drop the local copy of one folder and restart its cursor.
@@ -758,10 +832,18 @@ class Service:
             params, "limit", sync.DEFAULT_LIMIT, minimum=1, maximum=sync.MAX_LIMIT
         )
 
-        account, password = self._account_credentials(account_id)
-        return sync.backfill_history(
-            self.store, account, password, folder.strip(), before, limit
-        )
+        with self._account_sync_lock(account_id):
+            with self._lock:
+                account, password = self._account_credentials(account_id)
+            return sync.backfill_history(
+                self.store,
+                account,
+                password,
+                folder.strip(),
+                before,
+                limit,
+                db_lock=self._lock,
+            )
 
     # -- messages ----------------------------------------------------------
 
@@ -823,17 +905,27 @@ class Service:
         as a failed call.  POP3 has no flag to update.
         """
         message_id = _require_str(params, "id")
-        message = self.store.get_message(message_id)
-        if message is None:
-            raise MailCoreError(NOT_FOUND, "message not found")
+        creds = None
+        with self._lock:
+            message = self.store.get_message(message_id)
+            if message is None:
+                raise MailCoreError(NOT_FOUND, "message not found")
 
-        self.store.mark_message_seen(message_id)
+            self.store.mark_message_seen(message_id)
+            account = self.store.get_account(message["accountId"])
+            if account is not None and (account.get("protocol") or "imap") == "imap":
+                try:
+                    creds = self._account_credentials(message["accountId"])
+                except Exception as exc:
+                    _log(
+                        "message.markRead remote failed for "
+                        f"{message['accountId']}: {type(exc).__name__}"
+                    )
 
         remote = False
-        account = self.store.get_account(message["accountId"])
-        if account is not None and (account.get("protocol") or "imap") == "imap":
+        if creds is not None:
+            account, password = creds
             try:
-                account, password = self._account_credentials(message["accountId"])
                 sync.mark_read_remote(
                     account,
                     password,
@@ -863,25 +955,38 @@ class Service:
         updated = 0
         skipped = 0
         groups: dict[tuple[str, str], list[int]] = {}
-        for message_id in dict.fromkeys(ids):
-            message = self.store.get_message(message_id)
-            if message is None:
-                skipped += 1
-                continue
-            updated += 1
-            self.store.set_message_seen_by_id(message_id, seen)
+        account_creds: dict[str, tuple[dict, str]] = {}
+        with self._lock:
+            for message_id in dict.fromkeys(ids):
+                message = self.store.get_message(message_id)
+                if message is None:
+                    skipped += 1
+                    continue
+                updated += 1
+                self.store.set_message_seen_by_id(message_id, seen)
 
-            account_id = message["accountId"]
-            account = self.store.get_account(account_id)
-            if account is None or (account.get("protocol") or "imap") != "imap":
-                continue
-            key = (account_id, str(message.get("folder") or sync.DEFAULT_FOLDER))
-            groups.setdefault(key, []).append(int(message["uid"]))
+                account_id = message["accountId"]
+                account = self.store.get_account(account_id)
+                if account is None or (account.get("protocol") or "imap") != "imap":
+                    continue
+                key = (account_id, str(message.get("folder") or sync.DEFAULT_FOLDER))
+                groups.setdefault(key, []).append(int(message["uid"]))
+            for account_id in {aid for aid, _ in groups}:
+                try:
+                    account_creds[account_id] = self._account_credentials(account_id)
+                except Exception as exc:
+                    _log(
+                        "message.markSeen remote failed for "
+                        f"{account_id}: {type(exc).__name__}"
+                    )
 
         remote = False
         for (account_id, folder), uids in groups.items():
+            creds = account_creds.get(account_id)
+            if creds is None:
+                continue
+            account, password = creds
             try:
-                account, password = self._account_credentials(account_id)
                 sync.mark_seen_remote(account, password, folder, uids, seen)
                 remote = True
             except Exception as exc:
@@ -1855,15 +1960,17 @@ class Service:
         }
 
     def _idle_sync_inbox(self, account_id: str) -> None:
-        """IDLE callback: run the normal INBOX sync under the service lock."""
-        with self._lock:
-            account, password = self._account_credentials(account_id)
+        """IDLE callback: run INBOX sync without blocking SQLite reads during IMAP I/O."""
+        with self._account_sync_lock(account_id):
+            with self._lock:
+                account, password = self._account_credentials(account_id)
             result = sync.run_sync(
                 self.store,
                 account,
                 password,
                 sync.DEFAULT_FOLDER,
                 sync.DEFAULT_LIMIT,
+                db_lock=self._lock,
             )
             self.emit_event(
                 {

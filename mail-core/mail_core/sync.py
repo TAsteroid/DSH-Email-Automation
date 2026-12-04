@@ -15,6 +15,7 @@ This module owns the cursor rules from ``docs/IPC_PROTOCOL.md``:
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 import hashlib
 import imaplib
 import poplib
@@ -22,7 +23,7 @@ import re
 import ssl
 import sys
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Any, Iterable, Optional
 
 from . import imap_client, mime_parse, pop3_client
 from .protocol import MailCoreError, bad_request
@@ -35,6 +36,10 @@ MAX_LIMIT = 200
 # How many UIDs one FLAGS refresh command may carry (keeps the command line
 # short on servers with thousands of messages).
 SEEN_REFRESH_CHUNK = 200
+
+# How many full messages one pipelined IMAP UID FETCH command requests at once.
+# Keeps round-trips low while capping single-response memory.
+FETCH_BATCH_SIZE = 10
 
 _RFC822_SIZE = re.compile(rb"RFC822\.SIZE\s+(\d+)", re.IGNORECASE)
 _UIDVALIDITY_IN_STATUS = re.compile(r"UIDVALIDITY\s+(\d+)", re.IGNORECASE)
@@ -72,6 +77,10 @@ def _text(data: Any) -> str:
     return "" if data is None else str(data)
 
 
+def _lock_ctx(db_lock: Any):
+    return db_lock if db_lock is not None else nullcontext()
+
+
 def _record_error(
     store: Store,
     account_id: str,
@@ -80,18 +89,20 @@ def _record_error(
     uidvalidity: int,
     last_uid: int,
     error: str,
+    db_lock: Any = None,
 ) -> None:
     """Persist the failure without masking the original exception."""
     try:
-        store.set_sync_state(
-            account_id,
-            folder,
-            uidvalidity=int(uidvalidity),
-            last_uid=int(last_uid),
-            last_sync_at=_now(),
-            status="error",
-            error=str(error)[:500],
-        )
+        with _lock_ctx(db_lock):
+            store.set_sync_state(
+                account_id,
+                folder,
+                uidvalidity=int(uidvalidity),
+                last_uid=int(last_uid),
+                last_sync_at=_now(),
+                status="error",
+                error=str(error)[:500],
+            )
     except Exception:  # pragma: no cover - only a broken database gets here
         pass
 
@@ -188,12 +199,51 @@ def run_sync(
     password: str,
     folder: str = DEFAULT_FOLDER,
     limit: int = DEFAULT_LIMIT,
+    *,
+    db_lock: Any = None,
 ) -> dict:
     """Sync one folder (or one POP3 mailbox) and return the protocol result."""
     receive_protocol = account.get("protocol") or "imap"
     if receive_protocol == "pop3":
-        return _sync_pop3(store, account, password, folder, limit)
-    return _sync_imap(store, account, password, folder, limit)
+        return _sync_pop3(store, account, password, folder, limit, db_lock=db_lock)
+    return _sync_imap(store, account, password, folder, limit, db_lock=db_lock)
+
+
+def run_account_sync(
+    store: Store,
+    account: dict,
+    password: str,
+    folders: Iterable[str],
+    limit: int = DEFAULT_LIMIT,
+    *,
+    db_lock: Any = None,
+) -> dict:
+    """Sync multiple folders of one account on a single warm IMAP connection.
+
+    POP3 has no server-side folders, so it runs a single POP3 sync.  Per-folder
+    errors are isolated so one unavailable folder never blocks the remaining
+    folders of the same account.
+    """
+    account_id = str(account["id"])
+    target_folders = list(dict.fromkeys(str(f).strip() for f in folders if str(f).strip()))
+    if not target_folders:
+        target_folders = [DEFAULT_FOLDER]
+
+    receive_protocol = account.get("protocol") or "imap"
+    if receive_protocol == "pop3":
+        folder = target_folders[0]
+        try:
+            res = _sync_pop3(store, account, password, folder, limit, db_lock=db_lock)
+            return {"accountId": account_id, "results": [res]}
+        except MailCoreError as exc:
+            return {
+                "accountId": account_id,
+                "results": [{"accountId": account_id, "folder": folder, "error": exc.message}],
+            }
+
+    return _sync_imap_account(
+        store, account, password, target_folders, limit, db_lock=db_lock
+    )
 
 
 # -- IMAP ------------------------------------------------------------------
@@ -285,20 +335,20 @@ def _refresh_seen_flags(
     account_id: str,
     folder: str,
     uidvalidity: int,
+    *,
+    db_lock: Any = None,
 ) -> int:
     """Refresh ``seen`` for the UIDs already stored in one folder.
 
     New mail already carries FLAGS in its body FETCH, but mail indexed by an
     earlier run (or read in another client) would otherwise stay unread
     forever.  Only locally-known UIDs of *this* account/folder are refreshed,
-    in chunks of :data:`SEEN_REFRESH_CHUNK`, and the request asks for ``UID``
-    explicitly so the response can be keyed by real UID (the line prefix is a
-    sequence number and useless for an UPDATE).  A server that rejects the
-    FLAGS fetch only causes this step to be skipped with a log line — never a
-    failed sync.
+    in chunks of :data:`SEEN_REFRESH_CHUNK`, and each chunk is written in a
+    single SQLite transaction under ``db_lock`` (network I/O runs unlocked).
     """
     try:
-        uids = sorted(store.list_message_uids(account_id, folder, uidvalidity))
+        with _lock_ctx(db_lock):
+            uids = sorted(store.list_message_uids(account_id, folder, uidvalidity))
     except Exception as exc:
         _log(f"FLAGS refresh skipped: {type(exc).__name__}")
         return 0
@@ -317,24 +367,27 @@ def _refresh_seen_flags(
             _log(f"FLAGS refresh skipped: FETCH returned {status}")
             return updated
         chunk_set = set(chunk)
-        matched = 0
-        for uid, seen in _parse_flags_entries(data).items():
-            if uid not in chunk_set:
-                continue
-            matched += 1
-            try:
-                if store.set_message_seen_flag(account_id, folder, uid, seen):
-                    updated += 1
-            except Exception as exc:
-                _log(f"FLAGS refresh write skipped: {type(exc).__name__}")
-                return updated
-        if chunk and matched == 0:
+        flag_map = {
+            uid: seen
+            for uid, seen in _parse_flags_entries(data).items()
+            if uid in chunk_set
+        }
+        if chunk and not flag_map:
             # Never stay silent again: zero matches for a non-empty request
             # means the response format changed (or the UIDs are gone).
             _log(
                 f"FLAGS refresh matched 0/{len(chunk)} UIDs in {folder}; "
                 "check the FETCH UID response format"
             )
+            continue
+        try:
+            with _lock_ctx(db_lock):
+                updated += store.batch_set_message_seen_flags(
+                    account_id, folder, flag_map
+                )
+        except Exception as exc:
+            _log(f"FLAGS refresh write skipped: {type(exc).__name__}")
+            return updated
     return updated
 
 
@@ -374,6 +427,64 @@ def _fetch_one(connection, uid: int) -> tuple[bytes, int, bool]:
     return raw, size if size is not None else len(raw), seen
 
 
+def _fetch_batch(
+    connection, uids: list[int]
+) -> dict[int, tuple[bytes, int, bool]]:
+    """Fetch a small batch of messages in one IMAP UID FETCH round-trip.
+
+    Parses every ``(head, literal_bytes)`` response keyed by its explicit
+    ``UID`` token.  Any UID missing from the batch response (or if a server
+    rejects multi-UID body FETCH) transparently falls back to ``_fetch_one``.
+    """
+    if not uids:
+        return {}
+    if len(uids) == 1:
+        uid = uids[0]
+        return {uid: _fetch_one(connection, uid)}
+
+    results: dict[int, tuple[bytes, int, bool]] = {}
+    uid_set = set(uids)
+    try:
+        status, data = connection.uid(
+            "FETCH",
+            ",".join(str(uid) for uid in uids),
+            "(UID FLAGS RFC822.SIZE BODY.PEEK[])",
+        )
+    except _IMAP_FAILURES:
+        status, data = "ERR", None
+
+    if status == "OK":
+        for item in data or []:
+            if not isinstance(item, tuple) or not item:
+                continue
+            head = item[0]
+            if not isinstance(head, (bytes, bytearray)):
+                continue
+            head_bytes = bytes(head)
+            uid_match = _UID_IN_RESPONSE.search(head_bytes)
+            if uid_match is None:
+                continue
+            uid = int(uid_match.group(1))
+            if uid not in uid_set:
+                continue
+            raw: Optional[bytes] = None
+            for part in item[1:]:
+                if isinstance(part, (bytes, bytearray)):
+                    raw = bytes(part)
+                    break
+            if raw is None:
+                continue
+            size_match = _RFC822_SIZE.search(head_bytes)
+            size = int(size_match.group(1)) if size_match else len(raw)
+            seen = _parse_seen_flags(head_bytes)
+            results[uid] = (raw, size, seen)
+
+    for uid in uids:
+        if uid not in results:
+            results[uid] = _fetch_one(connection, uid)
+    return results
+
+
 def _todo_registration(store: Store, account_id: str, folder: str) -> tuple[bool, str]:
     """Decide whether this normal sync registers follow-ups, and with what state.
 
@@ -389,39 +500,49 @@ def _todo_registration(store: Store, account_id: str, folder: str) -> tuple[bool
     return True, "pending"
 
 
-def _sync_imap(
+def _open_imap_session(account: dict, password: str):
+    connection = imap_client.connect(
+        account["imapHost"],
+        int(account["imapPort"]),
+        account["imapSecurity"],
+    )
+    try:
+        connection.login(account["username"], password)
+    except _IMAP_FAILURES as exc:
+        try:
+            connection.logout()
+        except Exception:
+            pass
+        raise imap_client.ImapError(
+            f"login failed: {_redact(exc, password)}"
+        ) from None
+    return connection
+
+
+def _sync_imap_folder(
     store: Store,
+    connection,
     account: dict,
     password: str,
     folder: str,
     limit: int,
+    *,
+    db_lock: Any = None,
 ) -> dict:
     account_id = str(account["id"])
     started_at = _now()
-    register_todos, todo_state = _todo_registration(store, account_id, folder)
-    state = store.get_sync_state(account_id, folder) or {}
+    with _lock_ctx(db_lock):
+        register_todos, todo_state = _todo_registration(store, account_id, folder)
+        state = store.get_sync_state(account_id, folder) or {}
     previous_uidvalidity = state.get("uidvalidity")
     last_uid = int(state.get("lastUid") or 0)
     uidvalidity = int(previous_uidvalidity or 0)
     fetched = stored = skipped = 0
-    connection = None
     # ``folder`` is the decoded name used by the database and the UI; the
     # server only accepts its modified UTF-7 (optionally quoted) form.
     wire_folder = imap_client.encode_mailbox(folder)
 
     try:
-        connection = imap_client.connect(
-            account["imapHost"],
-            int(account["imapPort"]),
-            account["imapSecurity"],
-        )
-        try:
-            connection.login(account["username"], password)
-        except _IMAP_FAILURES as exc:
-            raise imap_client.ImapError(
-                f"login failed: {_redact(exc, password)}"
-            ) from None
-
         try:
             status, data = connection.select(wire_folder)
         except _IMAP_FAILURES as exc:
@@ -450,7 +571,8 @@ def _sync_imap(
 
         if uidvalidity_reset:
             # Old UIDs no longer mean the same messages: rebuild this folder.
-            store.delete_messages(account_id, folder)
+            with _lock_ctx(db_lock):
+                store.delete_messages(account_id, folder)
             last_uid = 0
         if server_uidvalidity is not None:
             uidvalidity = int(server_uidvalidity)
@@ -462,30 +584,40 @@ def _sync_imap(
         # 否则首次同步会从最旧的邮件开始往里灌，界面上永远先看到很久以前的信。
         uids = pending[-limit:] if len(pending) > limit else pending
 
-        for uid in uids:
-            raw, size, seen = _fetch_one(connection, uid)
-            parsed = _parse(account_id, folder, uidvalidity, uid, raw, size)
-            inserted = _insert(
-                store,
-                account_id,
-                folder,
-                uidvalidity,
-                uid,
-                parsed,
-                todo_state=todo_state,
-                seen=seen,
-            )
-            fetched += 1
-            if inserted:
-                stored += 1
-            else:
-                skipped += 1
-            last_uid = uid
+        for start in range(0, len(uids), FETCH_BATCH_SIZE):
+            batch = uids[start : start + FETCH_BATCH_SIZE]
+            fetched_map = _fetch_batch(connection, batch)
+            parsed_batch = []
+            for uid in batch:
+                raw, size, seen = fetched_map[uid]
+                parsed_batch.append(
+                    (uid, seen, _parse(account_id, folder, uidvalidity, uid, raw, size))
+                )
+            with _lock_ctx(db_lock):
+                for uid, seen, parsed in parsed_batch:
+                    inserted = _insert(
+                        store,
+                        account_id,
+                        folder,
+                        uidvalidity,
+                        uid,
+                        parsed,
+                        todo_state=todo_state,
+                        seen=seen,
+                    )
+                    fetched += 1
+                    if inserted:
+                        stored += 1
+                    else:
+                        skipped += 1
+                    last_uid = uid
 
         # Refresh the read state of mail that was already indexed: a message
         # read in another client must show up as read here too.  This never
         # fails the sync (errors are logged inside).
-        _refresh_seen_flags(store, connection, account_id, folder, uidvalidity)
+        _refresh_seen_flags(
+            store, connection, account_id, folder, uidvalidity, db_lock=db_lock
+        )
     except MailCoreError as exc:
         _record_error(
             store,
@@ -494,6 +626,7 @@ def _sync_imap(
             uidvalidity=uidvalidity,
             last_uid=last_uid,
             error=exc.message,
+            db_lock=db_lock,
         )
         raise
     except _IMAP_FAILURES as exc:
@@ -505,28 +638,24 @@ def _sync_imap(
             uidvalidity=uidvalidity,
             last_uid=last_uid,
             error=message,
+            db_lock=db_lock,
         )
         raise imap_client.ImapError(f"sync {folder} failed: {message}") from None
-    finally:
-        if connection is not None:
-            try:
-                connection.logout()
-            except Exception:
-                pass
 
-    store.set_sync_state(
-        account_id,
-        folder,
-        uidvalidity=uidvalidity,
-        last_uid=last_uid,
-        last_sync_at=_now(),
-        status="idle",
-        error="",
-    )
-    if register_todos:
-        # First successful normal INBOX sync becomes the baseline; later ones
-        # register new arrivals as pending (see ``_todo_registration``).
-        store.set_todo_baseline_done(account_id)
+    with _lock_ctx(db_lock):
+        store.set_sync_state(
+            account_id,
+            folder,
+            uidvalidity=uidvalidity,
+            last_uid=last_uid,
+            last_sync_at=_now(),
+            status="idle",
+            error="",
+        )
+        if register_todos:
+            # First successful normal INBOX sync becomes the baseline; later ones
+            # register new arrivals as pending (see ``_todo_registration``).
+            store.set_todo_baseline_done(account_id)
     return _result(
         account_id,
         folder,
@@ -537,6 +666,124 @@ def _sync_imap(
         last_uid,
         started_at,
     )
+
+
+def _sync_imap(
+    store: Store,
+    account: dict,
+    password: str,
+    folder: str,
+    limit: int,
+    *,
+    db_lock: Any = None,
+) -> dict:
+    account_id = str(account["id"])
+    with _lock_ctx(db_lock):
+        state = store.get_sync_state(account_id, folder) or {}
+    uidvalidity = int(state.get("uidvalidity") or 0)
+    last_uid = int(state.get("lastUid") or 0)
+    connection = None
+    try:
+        connection = _open_imap_session(account, password)
+        return _sync_imap_folder(
+            store, connection, account, password, folder, limit, db_lock=db_lock
+        )
+    except MailCoreError as exc:
+        if connection is None:
+            _record_error(
+                store,
+                account_id,
+                folder,
+                uidvalidity=uidvalidity,
+                last_uid=last_uid,
+                error=exc.message,
+                db_lock=db_lock,
+            )
+        raise
+    except _IMAP_FAILURES as exc:
+        message = _redact(exc, password)
+        if connection is None:
+            _record_error(
+                store,
+                account_id,
+                folder,
+                uidvalidity=uidvalidity,
+                last_uid=last_uid,
+                error=message,
+                db_lock=db_lock,
+            )
+        raise imap_client.ImapError(f"sync {folder} failed: {message}") from None
+    finally:
+        if connection is not None:
+            try:
+                connection.logout()
+            except Exception:
+                pass
+
+
+def _sync_imap_account(
+    store: Store,
+    account: dict,
+    password: str,
+    folders: list[str],
+    limit: int,
+    *,
+    db_lock: Any = None,
+) -> dict:
+    """Sync all requested folders of one IMAP account over one shared connection."""
+    account_id = str(account["id"])
+    results: list[dict] = []
+    connection = None
+    try:
+        try:
+            connection = _open_imap_session(account, password)
+        except (MailCoreError, _IMAP_FAILURES) as exc:
+            message = exc.message if isinstance(exc, MailCoreError) else _redact(exc, password)
+            for folder in folders:
+                with _lock_ctx(db_lock):
+                    state = store.get_sync_state(account_id, folder) or {}
+                _record_error(
+                    store,
+                    account_id,
+                    folder,
+                    uidvalidity=int(state.get("uidvalidity") or 0),
+                    last_uid=int(state.get("lastUid") or 0),
+                    error=message,
+                    db_lock=db_lock,
+                )
+                results.append({"accountId": account_id, "folder": folder, "error": message})
+            return {"accountId": account_id, "results": results}
+
+        for folder in folders:
+            if connection is None:
+                try:
+                    connection = _open_imap_session(account, password)
+                except (MailCoreError, _IMAP_FAILURES) as exc:
+                    message = exc.message if isinstance(exc, MailCoreError) else _redact(exc, password)
+                    results.append({"accountId": account_id, "folder": folder, "error": message})
+                    continue
+            try:
+                res = _sync_imap_folder(
+                    store, connection, account, password, folder, limit, db_lock=db_lock
+                )
+                results.append(res)
+            except MailCoreError as exc:
+                results.append({"accountId": account_id, "folder": folder, "error": exc.message})
+                # A socket drop leaves the connection unusable for subsequent folders;
+                # close it so the next folder reconnects cleanly.
+                if "SELECT " not in exc.message:
+                    try:
+                        connection.logout()
+                    except Exception:
+                        pass
+                    connection = None
+    finally:
+        if connection is not None:
+            try:
+                connection.logout()
+            except Exception:
+                pass
+    return {"accountId": account_id, "results": results}
 
 
 # -- POP3 ------------------------------------------------------------------
@@ -577,11 +824,15 @@ def _sync_pop3(
     password: str,
     folder: str,
     limit: int,
+    *,
+    db_lock: Any = None,
 ) -> dict:
     account_id = str(account["id"])
     started_at = _now()
-    register_todos, todo_state = _todo_registration(store, account_id, folder)
-    state = store.get_sync_state(account_id, folder) or {}
+    with _lock_ctx(db_lock):
+        register_todos, todo_state = _todo_registration(store, account_id, folder)
+        state = store.get_sync_state(account_id, folder) or {}
+        local_uids = store.list_message_uids(account_id, folder, 0)
     last_uid = int(state.get("lastUid") or 0)
     fetched = stored = skipped = 0
     batch_last_uid = last_uid
@@ -613,6 +864,10 @@ def _sync_pop3(
 
         for message_number, uidl in selected:
             uid = _pop3_uid(uidl, message_number)
+            if uid in local_uids:
+                skipped += 1
+                batch_last_uid = max(batch_last_uid, uid)
+                continue
             try:
                 _status, body_lines, _octets = connection.retr(message_number)
             except _POP3_FAILURES as exc:
@@ -623,14 +878,16 @@ def _sync_pop3(
             if body_lines:
                 raw += b"\r\n"
             parsed = _parse(account_id, folder, 0, uid, raw, len(raw))
-            inserted = _insert(
-                store, account_id, folder, 0, uid, parsed, todo_state=todo_state
-            )
+            with _lock_ctx(db_lock):
+                inserted = _insert(
+                    store, account_id, folder, 0, uid, parsed, todo_state=todo_state
+                )
             fetched += 1
             if inserted:
                 stored += 1
             else:
                 skipped += 1
+            local_uids.add(uid)
             batch_last_uid = max(batch_last_uid, uid)
     except MailCoreError as exc:
         _record_error(
@@ -640,6 +897,7 @@ def _sync_pop3(
             uidvalidity=0,
             last_uid=batch_last_uid,
             error=exc.message,
+            db_lock=db_lock,
         )
         raise
     except _POP3_FAILURES as exc:
@@ -651,6 +909,7 @@ def _sync_pop3(
             uidvalidity=0,
             last_uid=batch_last_uid,
             error=message,
+            db_lock=db_lock,
         )
         raise pop3_client.Pop3Error(f"sync failed: {message}") from None
     finally:
@@ -663,17 +922,18 @@ def _sync_pop3(
                 except Exception:
                     pass
 
-    store.set_sync_state(
-        account_id,
-        folder,
-        uidvalidity=0,
-        last_uid=batch_last_uid,
-        last_sync_at=_now(),
-        status="idle",
-        error="",
-    )
-    if register_todos:
-        store.set_todo_baseline_done(account_id)
+    with _lock_ctx(db_lock):
+        store.set_sync_state(
+            account_id,
+            folder,
+            uidvalidity=0,
+            last_uid=batch_last_uid,
+            last_sync_at=_now(),
+            status="idle",
+            error="",
+        )
+        if register_todos:
+            store.set_todo_baseline_done(account_id)
     return _result(
         account_id,
         folder,
@@ -740,6 +1000,8 @@ def backfill_history(
     folder: str,
     before: str,
     limit: int = DEFAULT_LIMIT,
+    *,
+    db_lock: Any = None,
 ) -> dict:
     """Fetch messages older than ``before`` that are not in the local index.
 
@@ -749,8 +1011,12 @@ def backfill_history(
     """
     receive_protocol = account.get("protocol") or "imap"
     if receive_protocol == "pop3":
-        return _backfill_pop3(store, account, password, folder, before, limit)
-    return _backfill_imap(store, account, password, folder, before, limit)
+        return _backfill_pop3(
+            store, account, password, folder, before, limit, db_lock=db_lock
+        )
+    return _backfill_imap(
+        store, account, password, folder, before, limit, db_lock=db_lock
+    )
 
 
 def _backfill_imap(
@@ -760,6 +1026,8 @@ def _backfill_imap(
     folder: str,
     before: str,
     limit: int,
+    *,
+    db_lock: Any = None,
 ) -> dict:
     account_id = str(account["id"])
     wire_folder = imap_client.encode_mailbox(folder)
@@ -767,17 +1035,7 @@ def _backfill_imap(
     connection = None
 
     try:
-        connection = imap_client.connect(
-            account["imapHost"],
-            int(account["imapPort"]),
-            account["imapSecurity"],
-        )
-        try:
-            connection.login(account["username"], password)
-        except _IMAP_FAILURES as exc:
-            raise imap_client.ImapError(
-                f"login failed: {_redact(exc, password)}"
-            ) from None
+        connection = _open_imap_session(account, password)
 
         try:
             status, data = connection.select(wire_folder)
@@ -789,7 +1047,8 @@ def _backfill_imap(
             raise imap_client.ImapError(f"SELECT {folder} failed: {_text(data)}")
 
         uidvalidity = _read_uidvalidity(connection, wire_folder) or 0
-        local_uids = store.list_message_uids(account_id, folder, uidvalidity)
+        with _lock_ctx(db_lock):
+            local_uids = store.list_message_uids(account_id, folder, uidvalidity)
 
         try:
             status, data = connection.uid(
@@ -811,16 +1070,23 @@ def _backfill_imap(
             uid for uid in _parse_search(data) if uid not in local_uids
         ][:limit]
 
-        for uid in candidates:
-            raw, size, seen = _fetch_one(connection, uid)
-            parsed = _parse(account_id, folder, uidvalidity, uid, raw, size)
-            if not parsed["date"] or parsed["date"] >= before:
-                continue
-            if _insert(
-                store, account_id, folder, uidvalidity, uid, parsed, seen=seen
-            ):
-                stored += 1
-            fetched += 1
+        for start in range(0, len(candidates), FETCH_BATCH_SIZE):
+            batch = candidates[start : start + FETCH_BATCH_SIZE]
+            fetched_map = _fetch_batch(connection, batch)
+            parsed_batch = []
+            for uid in batch:
+                raw, size, seen = fetched_map[uid]
+                parsed = _parse(account_id, folder, uidvalidity, uid, raw, size)
+                if not parsed["date"] or parsed["date"] >= before:
+                    continue
+                parsed_batch.append((uid, seen, parsed))
+            with _lock_ctx(db_lock):
+                for uid, seen, parsed in parsed_batch:
+                    if _insert(
+                        store, account_id, folder, uidvalidity, uid, parsed, seen=seen
+                    ):
+                        stored += 1
+                    fetched += 1
     except MailCoreError:
         raise
     except _IMAP_FAILURES as exc:
@@ -834,9 +1100,10 @@ def _backfill_imap(
             except Exception:
                 pass
 
-    return _backfill_result(
-        store, account_id, folder, before, fetched, stored
-    )
+    with _lock_ctx(db_lock):
+        return _backfill_result(
+            store, account_id, folder, before, fetched, stored
+        )
 
 
 def _backfill_pop3(
@@ -846,6 +1113,8 @@ def _backfill_pop3(
     folder: str,
     before: str,
     limit: int,
+    *,
+    db_lock: Any = None,
 ) -> dict:
     account_id = str(account["id"])
     fetched = stored = 0
@@ -872,7 +1141,8 @@ def _backfill_pop3(
                 f"UIDL failed: {_redact(exc, password)}"
             ) from None
 
-        local_uids = store.list_message_uids(account_id, folder, 0)
+        with _lock_ctx(db_lock):
+            local_uids = store.list_message_uids(account_id, folder, 0)
         candidates: list[tuple[int, int]] = []
         for message_number, uidl in sorted(_parse_uidl(lines)):
             uid = _pop3_uid(uidl, message_number)
@@ -895,8 +1165,9 @@ def _backfill_pop3(
             parsed = _parse(account_id, folder, 0, uid, raw, len(raw))
             if not parsed["date"] or parsed["date"] >= before:
                 continue
-            if _insert(store, account_id, folder, 0, uid, parsed):
-                stored += 1
+            with _lock_ctx(db_lock):
+                if _insert(store, account_id, folder, 0, uid, parsed):
+                    stored += 1
             fetched += 1
     except MailCoreError:
         raise
@@ -914,9 +1185,10 @@ def _backfill_pop3(
                 except Exception:
                     pass
 
-    return _backfill_result(
-        store, account_id, folder, before, fetched, stored
-    )
+    with _lock_ctx(db_lock):
+        return _backfill_result(
+            store, account_id, folder, before, fetched, stored
+        )
 
 
 def _backfill_result(
