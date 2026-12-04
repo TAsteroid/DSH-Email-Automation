@@ -4,6 +4,17 @@
 
 ---
 
+## Unreleased
+
+### 问题修复
+
+- **修复待跟进多选「已处理」对附件待办项无效**：`TodoView` 的 `bulkDone` 此前仅调用 `/todo/set`，未同步清理挂在邮件下的待处理附件（`attachments.pending`），导致仅由附件带入待办列表的事项刷新后立即复现；现已与单条 `markDone` 保持一致，批量标记完成时会同步调用 `/attachments/dismiss` 清理所有关联待处理附件，并在选中项被处理后清除右侧选中态。
+- **修复左侧栏「草稿箱」标签误显示为 `draftsMail`**：修正 `NAV_GROUPS` 中草稿箱的 i18n key（`draftsMail` → `drafts`）。
+- **补齐 5 条缺失的中文文案**：补充 `messages.zh` 中缺失的 `todoSummary`（「交给 Agent 总结」，修复中文界面下按钮显示英文 `Summarize`）、`workspaceTitle`、`attachmentHint`、`restoreMail`、`polls`，并在 `scripts/verify-client.mjs` 新增中英文 i18n key 严格一致与 `NAV_GROUPS` 校验。
+- **修复待跟进红标/角标漏计附件待办**：新增 `countPendingTodoItems` 按 `messageId` 合并去重 `todos.pending` 与 `attachments.pending`，同步到 `LeftSidebar`、`TopBar` 与宿主侧栏角标。
+
+---
+
 ## v0.5.0-beta.1 — 内联实时 Agent 对话、知识库文件夹视图与 Modern Soft Workspace UI（Pre-release）
 
 > 面向 DSH `>=0.2.3-alpha.2` 的预发布测试版，包含内联实时 Agent 协作对话、知识库自定义文件夹视图（SQLite Schema v16）、Modern Soft Workspace 全量 UI 重设计以及工具 Schema 严格校验修复。
