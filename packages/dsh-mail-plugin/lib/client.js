@@ -75,6 +75,12 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /** 遵循 DSH 0.2.3 主题快照规范：优先读取 active.colorScheme，兼容回退 resolved。 */
+    function resolveThemeMode(snapshot) {
+      const scheme = (snapshot && snapshot.active && snapshot.active.colorScheme) || (snapshot && snapshot.resolved)
+      return scheme === 'light' ? 'light' : 'dark'
+    }
+
     /** 侧栏尾部非交互数字角标（sidebar.panellist.trailing，inline: true）。 */
     function MailBadge({ wide = true, useBadgeCount }) {
       const count = typeof useBadgeCount === 'function' ? useBadgeCount((value) => value) : 0
@@ -92,18 +98,21 @@ window.__ModuleLoader__.load({
                 height: 18,
                 padding: '0 5px',
                 borderRadius: 999,
+                cornerShape: 'round',
                 fontSize: 11,
                 fontWeight: 600,
+                fontVariantNumeric: 'tabular-nums',
                 lineHeight: 1,
-                background: 'var(--dsw-alias-brand-primary, #3b82f6)',
-                color: '#fff',
+                background: 'var(--dsw-alias-state-business-primary)',
+                color: 'var(--dsw-alias-label-primary-inverted)',
               }
             : {
                 display: 'inline-block',
                 width: 7,
                 height: 7,
                 borderRadius: 999,
-                background: 'var(--dsw-alias-brand-primary, #3b82f6)',
+                cornerShape: 'round',
+                background: 'var(--dsw-alias-state-business-primary)',
               },
           'aria-label': `${label}`,
         },
@@ -424,6 +433,20 @@ window.__ModuleLoader__.load({
         kbFolderNone: '尚未归类到任何文件夹',
         kbFolderBatchLabel: '批量归类',
         kbFolderDropHint: '拖放条目至此归类',
+        navGroupAi: 'AI 协作',
+        navGroupMail: '邮箱文件夹',
+        navGroupTools: '工作区',
+        filterAll: '全部',
+        filterUnread: '仅未读',
+        approvalsToggle: '审批历史',
+        sidebarToggle: '切换导航栏',
+        accountSwitcher: '切换账户',
+        dateYesterday: '昨天',
+        dateDaysAgo: '天前',
+        bentoSchema: 'SQLite Schema',
+        bentoIdle: 'IMAP IDLE',
+        bentoAutoTriage: '自动总结',
+        searchShortcutHint: '/',
         aiQueue: '待处理',
         aiDone: '已处理',
         aiEmptyTitle: '暂无待处理事项',
@@ -789,6 +812,20 @@ window.__ModuleLoader__.load({
         kbFolderNone: 'Not in any folder yet',
         kbFolderBatchLabel: 'Assign selected',
         kbFolderDropHint: 'Drop item here to file',
+        navGroupAi: 'AI Workspace',
+        navGroupMail: 'Mailboxes',
+        navGroupTools: 'Tools',
+        filterAll: 'All',
+        filterUnread: 'Unread',
+        approvalsToggle: 'Approvals',
+        sidebarToggle: 'Toggle navigation',
+        accountSwitcher: 'Switch account',
+        dateYesterday: 'Yesterday',
+        dateDaysAgo: 'd ago',
+        bentoSchema: 'SQLite Schema',
+        bentoIdle: 'IMAP IDLE',
+        bentoAutoTriage: 'Auto-Triage',
+        searchShortcutHint: '/',
         aiQueue: 'Pending',
         aiDone: 'Done',
         aiEmptyTitle: 'Nothing pending',
@@ -923,20 +960,29 @@ window.__ModuleLoader__.load({
 
     const CARD_WIDTH = 520
 
-    // ---- 样式（只用主题 token） --------------------------------------------
+    // ---- 样式（100% 语义 Token，遵循 DSH 0.2.3 web-styling 规范）------------
     const styles = {
       panel: {
         boxSizing: 'border-box',
         height: '100%',
         minHeight: 0,
         display: 'flex',
-        flexDirection: 'column',
+        flexDirection: 'row',
+        position: 'relative',
         color: 'var(--dsw-alias-label-primary)',
         background: 'var(--dsw-alias-bg-base)',
         fontFamily: 'var(--dsw-font-family)',
       },
-      topbar: { flex: 'none', display: 'flex', alignItems: 'center', gap: 10, padding: '14px 20px 10px' },
-      title: { fontSize: 16, fontWeight: 600, margin: 0 },
+      topbar: {
+        flex: 'none',
+        display: 'flex',
+        alignItems: 'center',
+        gap: 10,
+        padding: '10px 18px',
+        borderBottom: '0.5px solid var(--dsw-alias-border-l1)',
+        background: 'var(--dsw-alias-bg-base)',
+      },
+      title: { fontSize: 15, fontWeight: 600, margin: 0, display: 'inline-flex', alignItems: 'center', gap: 8 },
       spacer: { flex: 1 },
       pill: (ok) => ({
         display: 'inline-flex',
@@ -944,42 +990,48 @@ window.__ModuleLoader__.load({
         gap: 6,
         padding: '3px 10px',
         borderRadius: 999,
-        fontSize: 12,
+        cornerShape: 'round',
+        fontSize: 11,
+        fontVariantNumeric: 'tabular-nums',
         color: 'var(--dsw-alias-label-secondary)',
         background: 'var(--dsw-alias-bg-layer-2)',
-        border: '1px solid var(--dsw-alias-border-l2)',
+        border: '0.5px solid var(--dsw-alias-border-l2)',
       }),
       dot: (ok) => ({
         width: 7,
         height: 7,
-        borderRadius: 4,
+        borderRadius: 999,
+        cornerShape: 'round',
+        flex: 'none',
         background: ok ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-state-error-primary)',
       }),
       badge: (active) => ({
         display: 'inline-flex',
         alignItems: 'center',
-        gap: 6,
+        gap: 5,
         padding: '3px 10px',
         borderRadius: 999,
-        fontSize: 12,
-        fontWeight: 500,
-        color: active ? '#fff' : 'var(--dsw-alias-label-secondary)',
+        cornerShape: 'round',
+        fontSize: 11,
+        fontWeight: 600,
+        fontVariantNumeric: 'tabular-nums',
+        color: active ? 'var(--dsw-alias-label-primary-inverted)' : 'var(--dsw-alias-label-secondary)',
         background: active ? 'var(--dsw-alias-state-error-primary)' : 'var(--dsw-alias-bg-layer-2)',
-        border: `1px solid ${active ? 'var(--dsw-alias-state-error-primary)' : 'var(--dsw-alias-border-l2)'}`,
+        border: active ? '0.5px solid transparent' : '0.5px solid var(--dsw-alias-border-l2)',
       }),
       iconBtn: {
         display: 'inline-flex',
         alignItems: 'center',
         justifyContent: 'center',
-        width: 28,
-        height: 28,
-        borderRadius: 'var(--dsw-radius-sm)',
-        border: '1px solid var(--dsw-alias-border-l2)',
-        background: 'transparent',
+        width: 30,
+        height: 30,
+        borderRadius: 9,
+        border: '0.5px solid var(--dsw-alias-border-l2)',
+        background: 'var(--dsw-alias-bg-layer-1)',
         color: 'var(--dsw-alias-label-secondary)',
         cursor: 'pointer',
       },
-      nav: { flex: 'none', display: 'flex', gap: 2, padding: '0 20px', borderBottom: '1px solid var(--dsw-alias-border-l2)' },
+      nav: { flex: 'none', display: 'flex', gap: 2, padding: '0 20px', borderBottom: '0.5px solid var(--dsw-alias-border-l2)' },
       tab: (active) => ({
         background: 'transparent',
         border: 'none',
@@ -1002,9 +1054,9 @@ window.__ModuleLoader__.load({
         background: 'transparent',
       },
       handleLine: (active) => ({
-        width: 1,
-        background: active ? 'var(--dsw-alias-state-business-primary)' : 'var(--dsw-alias-border-l2)',
-        transition: 'background 120ms',
+        width: active ? 1.5 : 0.5,
+        background: active ? 'var(--dsw-alias-state-business-primary)' : 'var(--dsw-alias-border-l1)',
+        transition: 'background 140ms ease',
       }),
       column: { flex: 'none', minWidth: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' },
       rail: { flex: 'none', overflowY: 'auto', padding: '12px 8px' },
@@ -1021,30 +1073,31 @@ window.__ModuleLoader__.load({
         gap: 8,
         padding: '6px 8px',
         fontSize: 13,
-        borderRadius: 'var(--dsw-radius-sm)',
+        borderRadius: 9,
         color: 'var(--dsw-alias-label-secondary)',
       },
       list: { flex: 'none', overflowY: 'auto', display: 'flex', flexDirection: 'column' },
       listColumn: { flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column' },
       listHead: {
         flex: 'none',
-        padding: '12px 16px 8px',
+        padding: '10px 14px',
         fontSize: 11,
+        fontWeight: 600,
         letterSpacing: '0.04em',
         textTransform: 'uppercase',
         color: 'var(--dsw-alias-label-tertiary)',
-        borderBottom: '1px solid var(--dsw-alias-border-l1)',
+        borderBottom: '0.5px solid var(--dsw-alias-border-l1)',
         display: 'flex',
         alignItems: 'center',
         gap: 8,
       },
-      listCount: { color: 'var(--dsw-alias-label-tertiary)', fontVariantNumeric: 'tabular-nums' },
+      listCount: { color: 'var(--dsw-alias-label-tertiary)', fontVariantNumeric: 'tabular-nums', fontSize: 11 },
       listItem: {
         display: 'flex',
         flexDirection: 'column',
         gap: 2,
-        padding: '9px 16px',
-        borderBottom: '1px solid var(--dsw-alias-border-l1)',
+        padding: '10px 14px',
+        borderBottom: '0.5px solid var(--dsw-alias-border-l1)',
         cursor: 'pointer',
         background: 'transparent',
         color: 'var(--dsw-alias-label-primary)',
@@ -1057,12 +1110,12 @@ window.__ModuleLoader__.load({
       msgItem: {
         display: 'flex',
         flexDirection: 'column',
-        gap: 2,
+        gap: 3,
         width: '100%',
         textAlign: 'left',
-        padding: '9px 16px',
+        padding: '10px 14px',
         border: 'none',
-        borderBottom: '1px solid var(--dsw-alias-border-l1)',
+        borderBottom: '0.5px solid var(--dsw-alias-border-l1)',
         background: 'transparent',
         color: 'var(--dsw-alias-label-primary)',
         cursor: 'pointer',
@@ -1075,12 +1128,14 @@ window.__ModuleLoader__.load({
         display: 'flex',
         flexDirection: 'column',
         gap: 8,
+        padding: '16px 18px',
       },
       todoBody: {
-        marginTop: 10,
-        padding: '10px 12px',
-        borderRadius: 8,
-        background: 'var(--dsw-alias-bg-l2)',
+        marginTop: 8,
+        padding: '12px 14px',
+        borderRadius: 12,
+        background: 'var(--dsw-alias-bg-layer-2)',
+        border: '0.5px solid var(--dsw-alias-border-l1)',
         display: 'flex',
         flexDirection: 'column',
         gap: 8,
@@ -1098,28 +1153,32 @@ window.__ModuleLoader__.load({
         display: 'flex',
         alignItems: 'center',
         gap: 8,
-        padding: '6px 10px',
-        borderBottom: '1px solid var(--dsw-alias-border-l1)',
-        background: 'var(--dsw-alias-bg-l2)',
+        padding: '6px 12px',
+        borderBottom: '0.5px solid var(--dsw-alias-border-l1)',
+        background: 'var(--dsw-alias-bg-layer-1)',
         flex: 'none',
       },
       selectionAll: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: 'pointer' },
       selectionRow: {
         display: 'flex',
         alignItems: 'center',
-        gap: 8,
-        padding: '0 10px 8px',
-        flexWrap: 'nowrap',
+        gap: 6,
+        padding: '6px 12px',
+        borderBottom: '0.5px solid var(--dsw-alias-border-l1)',
+        flexWrap: 'wrap',
         justifyContent: 'space-between',
       },
       selectionTopRow: { display: 'flex', alignItems: 'center', gap: 8, flex: 'none' },
-      selectionCount: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)', minWidth: 14, textAlign: 'center' },
-      selectCell: { display: 'flex', alignItems: 'center', paddingLeft: 8, flex: 'none' },
+      selectionCount: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)', minWidth: 14, textAlign: 'center', fontVariantNumeric: 'tabular-nums' },
+      selectCell: { display: 'flex', alignItems: 'center', paddingLeft: 10, flex: 'none' },
       unreadDot: {
-        color: 'var(--dsw-alias-state-info-primary, #4c8dff)',
-        marginRight: 6,
-        fontSize: 16,
-        lineHeight: 1,
+        display: 'inline-block',
+        width: 7,
+        height: 7,
+        borderRadius: 999,
+        cornerShape: 'round',
+        background: 'var(--dsw-alias-state-business-primary)',
+        flex: 'none',
       },
       msgTitle: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
       msgMeta: {
@@ -1129,16 +1188,16 @@ window.__ModuleLoader__.load({
         textOverflow: 'ellipsis',
         whiteSpace: 'nowrap',
       },
-      msgSubject: { fontSize: 16, fontWeight: 600, margin: '0 0 6px' },
+      msgSubject: { fontSize: 16, fontWeight: 600, margin: '0 0 6px', lineHeight: 1.35 },
       thread: { display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 4 },
       bubble: {
         maxWidth: '78%',
         display: 'flex',
         flexDirection: 'column',
         gap: 2,
-        padding: '8px 12px',
-        borderRadius: 'var(--dsw-radius-md)',
-        border: '1px solid var(--dsw-alias-border-l1)',
+        padding: '10px 14px',
+        borderRadius: 14,
+        border: '0.5px solid var(--dsw-alias-border-l1)',
       },
       bubbleMine: {
         alignSelf: 'flex-end',
@@ -1178,37 +1237,38 @@ window.__ModuleLoader__.load({
         color: 'var(--dsw-alias-label-primary)',
         margin: 0,
       },
-      detail: { flex: 1, minWidth: 0, overflowY: 'auto', padding: '16px 20px' },
+      detail: { flex: 1, minWidth: 0, overflowY: 'auto', padding: '18px 22px' },
       paneHeader: {
         flex: 'none',
         display: 'flex',
         alignItems: 'center',
         gap: 8,
         padding: '10px 16px',
-        borderBottom: '1px solid var(--dsw-alias-border-l1)',
+        borderBottom: '0.5px solid var(--dsw-alias-border-l1)',
       },
       paneHeaderText: { fontSize: 12, color: 'var(--dsw-alias-label-tertiary)' },
-      reading: { flex: 1, minWidth: 0, overflowY: 'auto', padding: '16px 20px' },
-      empty: { margin: 'auto', textAlign: 'center', padding: '40px 24px', color: 'var(--dsw-alias-label-tertiary)' },
+      reading: { flex: 1, minWidth: 0, overflowY: 'auto', padding: '18px 22px' },
+      empty: { margin: 'auto', textAlign: 'center', padding: '44px 24px', color: 'var(--dsw-alias-label-tertiary)' },
       emptyIcon: {
-        width: 40,
-        height: 40,
+        width: 44,
+        height: 44,
         margin: '0 auto 12px',
-        borderRadius: 10,
-        border: '1px dashed var(--dsw-alias-border-l3)',
+        borderRadius: 14,
+        border: '0.5px solid var(--dsw-alias-border-l2)',
+        background: 'var(--dsw-alias-bg-layer-1)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        color: 'var(--dsw-alias-label-tertiary)',
+        color: 'var(--dsw-alias-label-secondary)',
       },
-      emptyTitle: { fontSize: 13, color: 'var(--dsw-alias-label-secondary)', margin: '0 0 4px' },
+      emptyTitle: { fontSize: 13, fontWeight: 500, color: 'var(--dsw-alias-label-secondary)', margin: '0 0 4px' },
       emptyHint: { fontSize: 12, margin: 0, lineHeight: 1.6 },
       card: {
-        border: '1px solid var(--dsw-alias-border-l2)',
-        borderRadius: 'var(--dsw-radius-md)',
+        border: '0.5px solid var(--dsw-alias-border-l2)',
+        borderRadius: 14,
         background: 'var(--dsw-alias-bg-layer-1)',
-        padding: 16,
-        marginBottom: 12,
+        padding: 18,
+        marginBottom: 14,
       },
       row: {
         display: 'flex',
@@ -1220,33 +1280,61 @@ window.__ModuleLoader__.load({
       },
       rowKey: { color: 'var(--dsw-alias-label-secondary)' },
       rowVal: { color: 'var(--dsw-alias-label-primary)', textAlign: 'right' },
-      sectionTitle: { fontSize: 13, fontWeight: 500, margin: '0 0 10px' },
+      sectionTitle: { fontSize: 13, fontWeight: 600, margin: '0 0 10px', color: 'var(--dsw-alias-label-primary)' },
       muted: { color: 'var(--dsw-alias-label-tertiary)', fontSize: 12, margin: '4px 0 0' },
       error: { color: 'var(--dsw-alias-state-error-primary)', fontSize: 13, margin: '0 0 8px' },
-      errBox: { padding: '16px 20px' },
+      errBox: { padding: '18px 22px' },
       btn: {
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 6,
         marginTop: 8,
-        padding: '5px 12px',
-        borderRadius: 'var(--dsw-radius-sm)',
-        border: '1px solid var(--dsw-alias-border-l2)',
-        background: 'transparent',
+        padding: '6px 14px',
+        borderRadius: 10,
+        border: '0.5px solid var(--dsw-alias-border-l2)',
+        background: 'var(--dsw-alias-bg-layer-1)',
         color: 'var(--dsw-alias-label-primary)',
         fontSize: 12,
+        fontWeight: 500,
+        cursor: 'pointer',
+      },
+      btnPrimary: {
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 6,
+        padding: '7px 14px',
+        borderRadius: 10,
+        border: 'none',
+        background: 'var(--dsw-alias-state-business-primary)',
+        color: 'var(--dsw-alias-label-primary-inverted)',
+        fontSize: 12,
+        fontWeight: 600,
         cursor: 'pointer',
       },
       btnSmall: {
-        padding: '3px 10px',
-        borderRadius: 'var(--dsw-radius-sm)',
-        border: '1px solid var(--dsw-alias-border-l2)',
-        background: 'transparent',
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 5,
+        padding: '4px 10px',
+        borderRadius: 9,
+        border: '0.5px solid var(--dsw-alias-border-l2)',
+        background: 'var(--dsw-alias-bg-layer-1)',
         color: 'var(--dsw-alias-label-secondary)',
         fontSize: 11,
+        fontWeight: 500,
         cursor: 'pointer',
       },
       btnDisabled: {
-        padding: '3px 10px',
-        borderRadius: 'var(--dsw-radius-sm)',
-        border: '1px solid var(--dsw-alias-border-l1)',
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 5,
+        padding: '4px 10px',
+        borderRadius: 9,
+        border: '0.5px solid var(--dsw-alias-border-l1)',
         background: 'transparent',
         color: 'var(--dsw-alias-label-tertiary)',
         fontSize: 11,
@@ -1268,17 +1356,18 @@ window.__ModuleLoader__.load({
         minHeight: 0,
         minWidth: 0,
         display: 'flex',
-        padding: '16px 20px',
+        padding: '16px 18px',
         overflow: 'hidden',
       },
       textBlock: {
         margin: 0,
-        padding: '8px 10px',
-        borderRadius: 8,
-        background: 'var(--dsw-alias-bg-l2)',
+        padding: '10px 12px',
+        borderRadius: 12,
+        background: 'var(--dsw-alias-bg-layer-2)',
+        border: '0.5px solid var(--dsw-alias-border-l1)',
         color: 'var(--dsw-alias-label-secondary)',
         fontSize: 12,
-        lineHeight: 1.6,
+        lineHeight: 1.65,
         whiteSpace: 'pre-wrap',
         overflow: 'auto',
         maxHeight: 360,
@@ -1289,8 +1378,8 @@ window.__ModuleLoader__.load({
         display: 'flex',
         flexDirection: 'column',
         minHeight: 0,
-        border: '1px solid var(--dsw-alias-border-l2)',
-        borderRadius: 'var(--dsw-radius-md)',
+        border: '0.5px solid var(--dsw-alias-border-l2)',
+        borderRadius: 16,
         background: 'var(--dsw-alias-bg-layer-1)',
         overflow: 'hidden',
         scrollSnapAlign: 'start',
@@ -1300,37 +1389,37 @@ window.__ModuleLoader__.load({
         display: 'flex',
         alignItems: 'center',
         gap: 8,
-        padding: '10px 14px',
-        borderBottom: '1px solid var(--dsw-alias-border-l1)',
+        padding: '12px 16px',
+        borderBottom: '0.5px solid var(--dsw-alias-border-l1)',
       },
-      aiCardTitle: { fontSize: 13, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
-      aiCardTop: { flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: '12px 14px' },
+      aiCardTitle: { fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+      aiCardTop: { flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: '14px 16px' },
       aiCardBottom: {
         flex: '0 0 46%',
         display: 'flex',
         flexDirection: 'column',
         minHeight: 0,
-        borderTop: '1px solid var(--dsw-alias-border-l2)',
+        borderTop: '0.5px solid var(--dsw-alias-border-l2)',
         background: 'var(--dsw-alias-bg-base)',
       },
       chatList: { flex: 1, minHeight: 0, overflowY: 'auto', padding: '10px 14px' },
-      chatInputRow: { flex: 'none', display: 'flex', gap: 8, padding: '10px 14px', borderTop: '1px solid var(--dsw-alias-border-l1)' },
+      chatInputRow: { flex: 'none', display: 'flex', gap: 8, padding: '10px 14px', borderTop: '0.5px solid var(--dsw-alias-border-l1)' },
       input: {
         flex: 1,
-        background: 'transparent',
-        border: '1px solid var(--dsw-alias-border-l2)',
-        borderRadius: 'var(--dsw-radius-sm)',
-        padding: '6px 10px',
+        background: 'var(--dsw-alias-bg-base)',
+        border: '0.5px solid var(--dsw-alias-border-l2)',
+        borderRadius: 10,
+        padding: '7px 11px',
         color: 'var(--dsw-alias-label-primary)',
         fontSize: 12,
       },
-      settingsBox: { maxWidth: 720, margin: '0 auto' },
+      settingsBox: { maxWidth: 780, margin: '0 auto 14px' },
       navScroll: {
         flex: 'none',
         display: 'flex',
         gap: 2,
         padding: '0 20px',
-        borderBottom: '1px solid var(--dsw-alias-border-l2)',
+        borderBottom: '0.5px solid var(--dsw-alias-border-l2)',
         overflowX: 'auto',
         overflowY: 'hidden',
       },
@@ -1338,12 +1427,13 @@ window.__ModuleLoader__.load({
         flex: '0 1 420px',
         display: 'flex',
         alignItems: 'center',
-        gap: 6,
+        gap: 8,
         minWidth: 160,
-        padding: '3px 10px',
+        padding: '5px 12px',
         borderRadius: 999,
-        border: '1px solid var(--dsw-alias-border-l2)',
-        background: 'var(--dsw-alias-bg-layer-2)',
+        cornerShape: 'round',
+        border: '0.5px solid var(--dsw-alias-border-l2)',
+        background: 'var(--dsw-alias-bg-layer-1)',
       },
       searchInput: {
         flex: 1,
@@ -1355,28 +1445,28 @@ window.__ModuleLoader__.load({
         fontSize: 12,
         fontFamily: 'inherit',
       },
-      formRow: { display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 10 },
+      formRow: { display: 'flex', flexDirection: 'column', gap: 5, marginBottom: 12 },
       textArea: {
-        background: 'transparent',
-        border: '1px solid var(--dsw-alias-border-l2)',
-        borderRadius: 'var(--dsw-radius-sm)',
-        padding: '8px 10px',
+        background: 'var(--dsw-alias-bg-base)',
+        border: '0.5px solid var(--dsw-alias-border-l2)',
+        borderRadius: 10,
+        padding: '8px 11px',
         color: 'var(--dsw-alias-label-primary)',
         fontSize: 13,
         fontFamily: 'inherit',
         minHeight: 72,
         resize: 'vertical',
       },
-      formActions: { display: 'flex', gap: 8, alignItems: 'center', marginTop: 4 },
+      formActions: { display: 'flex', gap: 8, alignItems: 'center', marginTop: 6, flexWrap: 'wrap' },
       chatBox: {
         marginTop: 18,
-        borderTop: '1px solid var(--dsw-alias-border-l2)',
-        paddingTop: 12,
+        borderTop: '0.5px solid var(--dsw-alias-border-l2)',
+        paddingTop: 14,
         display: 'flex',
         flexDirection: 'column',
         gap: 8,
       },
-      detailActions: { display: 'flex', gap: 8, marginBottom: 10, flexWrap: 'wrap' },
+      detailActions: { display: 'flex', gap: 6, marginBottom: 12, flexWrap: 'wrap' },
       modalBackdrop: {
         position: 'fixed',
         inset: 0,
@@ -1387,24 +1477,25 @@ window.__ModuleLoader__.load({
         zIndex: 60,
         padding: 24,
       },
+      // 遵循 DSH web-styling 规范：浮层使用 elevation 阴影且不叠加中性边框
       modal: {
         width: 'min(860px, 92vw)',
         maxHeight: '86vh',
         overflowY: 'auto',
-        background: 'var(--dsw-alias-bg-base)',
-        border: '1px solid var(--dsw-alias-border-l2)',
-        borderRadius: 'var(--dsw-radius-md)',
-        padding: 18,
+        background: 'var(--dsw-alias-bg-layer-1)',
+        border: 0,
+        borderRadius: 16,
+        padding: 20,
         display: 'flex',
         flexDirection: 'column',
         gap: 12,
-        boxShadow: 'var(--dsw-elevation-lg, 0 12px 40px rgba(0,0,0,0.35))',
+        boxShadow: 'var(--dsw-elevation-prominent, 0 14px 40px rgba(0, 0, 0, 0.3))',
       },
       modalHead: { display: 'flex', alignItems: 'center', gap: 8 },
-      readingScroll: { flex: 1, minHeight: 0, overflowY: 'auto', padding: '16px 20px' },
-      agentWrap: { flex: 'none', display: 'flex', flexDirection: 'column' },
+      readingScroll: { flex: 1, minHeight: 0, overflowY: 'auto', padding: '18px 22px' },
+      agentWrap: { flex: 'none', display: 'flex', flexDirection: 'column', padding: '0 14px 12px' },
       rowHandle: {
-        height: 9,
+        height: 10,
         flex: 'none',
         cursor: 'row-resize',
         touchAction: 'none',
@@ -1415,19 +1506,23 @@ window.__ModuleLoader__.load({
         background: 'transparent',
       },
       rowHandleLine: (active) => ({
-        height: 1,
-        width: '100%',
+        height: active ? 2 : 1,
+        width: active ? 64 : 40,
+        borderRadius: 999,
+        cornerShape: 'round',
         background: active ? 'var(--dsw-alias-state-business-primary)' : 'var(--dsw-alias-border-l2)',
-        transition: 'background 120ms',
+        transition: 'background 140ms ease, width 140ms ease',
       }),
       agentDock: {
         flex: 'none',
         display: 'flex',
         flexDirection: 'column',
-        gap: 6,
-        padding: '4px 20px 12px',
-        borderTop: '1px solid var(--dsw-alias-border-l2)',
+        gap: 8,
+        padding: '10px 14px 12px',
+        borderRadius: 14,
+        border: '0.5px solid color-mix(in srgb, var(--dsw-alias-state-business-primary) 32%, var(--dsw-alias-border-l2))',
         background: 'var(--dsw-alias-bg-layer-1)',
+        boxShadow: 'var(--dsw-elevation-soft, 0 6px 20px -6px rgba(0, 0, 0, 0.14))',
         minHeight: 0,
       },
       detailShell: { display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, minHeight: 0 },
@@ -1437,7 +1532,7 @@ window.__ModuleLoader__.load({
         display: 'flex',
         flexDirection: 'column',
         minHeight: 0,
-        borderLeft: '1px solid var(--dsw-alias-border-l2)',
+        borderLeft: '0.5px solid var(--dsw-alias-border-l2)',
         background: 'var(--dsw-alias-bg-layer-1)',
       },
       railHeader: {
@@ -1446,17 +1541,19 @@ window.__ModuleLoader__.load({
         alignItems: 'center',
         gap: 6,
         padding: '10px 12px',
-        borderBottom: '1px solid var(--dsw-alias-border-l1)',
+        borderBottom: '0.5px solid var(--dsw-alias-border-l1)',
       },
-      railHeaderTitle: { fontSize: 12, fontWeight: 500, color: 'var(--dsw-alias-label-primary)' },
+      railHeaderTitle: { fontSize: 12, fontWeight: 600, color: 'var(--dsw-alias-label-primary)' },
       railCount: {
         minWidth: 18,
         padding: '0 6px',
         borderRadius: 999,
+        cornerShape: 'round',
         fontSize: 11,
         lineHeight: '16px',
         textAlign: 'center',
-        color: '#fff',
+        fontVariantNumeric: 'tabular-nums',
+        color: 'var(--dsw-alias-label-primary-inverted)',
         background: 'var(--dsw-alias-state-error-primary)',
       },
       railBody: { flex: 1, minHeight: 0, overflowY: 'auto', padding: '8px 0' },
@@ -1466,7 +1563,7 @@ window.__ModuleLoader__.load({
         alignItems: 'center',
         gap: 10,
         padding: '8px 0',
-        borderTop: '1px solid var(--dsw-alias-border-l1)',
+        borderTop: '0.5px solid var(--dsw-alias-border-l1)',
       },
       backupManualRow: { display: 'flex', gap: 8, alignItems: 'center', marginTop: 10 },
       accountCard: {
@@ -1474,31 +1571,31 @@ window.__ModuleLoader__.load({
         flexDirection: 'column',
         gap: 8,
         padding: '12px 0',
-        borderTop: '1px solid var(--dsw-alias-border-l1)',
+        borderTop: '0.5px solid var(--dsw-alias-border-l1)',
       },
       accountHead: { display: 'flex', alignItems: 'flex-start', gap: 12 },
       accountIdentity: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 },
-      accountName: { fontSize: 13, color: 'var(--dsw-alias-label-primary)' },
+      accountName: { fontSize: 13, fontWeight: 500, color: 'var(--dsw-alias-label-primary)' },
       accountEndpoint: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)' },
-      accountActions: { display: 'flex', gap: 6, flex: 'none' },
+      accountActions: { display: 'flex', gap: 6, flex: 'none', flexWrap: 'wrap' },
       accountPasswordRow: {
         display: 'flex',
         gap: 8,
         alignItems: 'center',
         paddingTop: 8,
-        borderTop: '1px dashed var(--dsw-alias-border-l2)',
+        borderTop: '0.5px dashed var(--dsw-alias-border-l2)',
       },
       accountNote: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)' },
       signaturePreview: {
         width: '100%',
         height: 170,
-        border: '1px solid var(--dsw-alias-border-l2)',
-        borderRadius: 8,
-        background: '#fff',
+        border: '0.5px solid var(--dsw-alias-border-l2)',
+        borderRadius: 10,
+        background: 'var(--dsw-alias-bg-base)',
       },
       composeToolbar: {
         display: 'flex',
-        gap: 6,
+        gap: 5,
         flexWrap: 'wrap',
         marginBottom: 6,
       },
@@ -1509,72 +1606,96 @@ window.__ModuleLoader__.load({
         flexWrap: 'wrap',
         marginBottom: 6,
         padding: '8px 10px',
-        borderRadius: 8,
-        background: 'var(--dsw-alias-bg-l2)',
+        borderRadius: 10,
+        background: 'var(--dsw-alias-bg-layer-2)',
       },
       composeEditor: {
         minHeight: 220,
         maxHeight: 420,
         overflowY: 'auto',
-        padding: '10px 12px',
-        border: '1px solid var(--dsw-alias-border-l2)',
-        borderRadius: 'var(--dsw-radius-sm)',
-        background: 'transparent',
+        padding: '12px 14px',
+        border: '0.5px solid var(--dsw-alias-border-l2)',
+        borderRadius: 10,
+        background: 'var(--dsw-alias-bg-base)',
         color: 'var(--dsw-alias-label-primary)',
         fontSize: 13,
         lineHeight: 1.7,
       },
-      bodyViewBar: { display: 'flex', gap: 6, marginBottom: 10 },
+      bodyViewBar: { display: 'flex', gap: 4, marginBottom: 10 },
       bodyViewActive: { background: 'var(--dsw-alias-interactive-bg-hover)' },
       statusBadge: {
         display: 'inline-block',
         flex: 'none',
-        padding: '0 6px',
-        borderRadius: 9,
+        padding: '1px 7px',
+        borderRadius: 999,
+        cornerShape: 'round',
         fontSize: 11,
-        lineHeight: '17px',
-        border: '1px solid transparent',
+        fontWeight: 500,
+        lineHeight: '16px',
+        border: '0.5px solid transparent',
       },
-      badgeApproved: { color: '#3fb950', background: 'rgba(63, 185, 80, 0.14)', borderColor: 'rgba(63, 185, 80, 0.4)' },
-      badgeRejected: { color: '#f85149', background: 'rgba(248, 81, 73, 0.14)', borderColor: 'rgba(248, 81, 73, 0.4)' },
-      badgeExpired: { color: '#8b949e', background: 'rgba(139, 148, 158, 0.14)', borderColor: 'rgba(139, 148, 158, 0.4)' },
-      badgePending: { color: '#d29922', background: 'rgba(210, 153, 34, 0.14)', borderColor: 'rgba(210, 153, 34, 0.4)' },
+      badgeApproved: {
+        color: 'var(--dsw-alias-state-success-primary)',
+        background: 'color-mix(in srgb, var(--dsw-alias-state-success-primary) 14%, transparent)',
+        borderColor: 'color-mix(in srgb, var(--dsw-alias-state-success-primary) 34%, transparent)',
+      },
+      badgeRejected: {
+        color: 'var(--dsw-alias-state-error-primary)',
+        background: 'color-mix(in srgb, var(--dsw-alias-state-error-primary) 14%, transparent)',
+        borderColor: 'color-mix(in srgb, var(--dsw-alias-state-error-primary) 34%, transparent)',
+      },
+      badgeExpired: {
+        color: 'var(--dsw-alias-label-tertiary)',
+        background: 'color-mix(in srgb, var(--dsw-alias-label-tertiary) 14%, transparent)',
+        borderColor: 'color-mix(in srgb, var(--dsw-alias-label-tertiary) 32%, transparent)',
+      },
+      badgePending: {
+        color: 'var(--dsw-alias-state-warning-primary, var(--dsw-alias-state-business-primary))',
+        background: 'color-mix(in srgb, var(--dsw-alias-state-warning-primary, var(--dsw-alias-state-business-primary)) 14%, transparent)',
+        borderColor: 'color-mix(in srgb, var(--dsw-alias-state-warning-primary, var(--dsw-alias-state-business-primary)) 34%, transparent)',
+      },
       accountSignatureBox: {
         display: 'flex',
         flexDirection: 'column',
         gap: 8,
         paddingTop: 8,
-        borderTop: '1px dashed var(--dsw-alias-border-l2)',
+        borderTop: '0.5px dashed var(--dsw-alias-border-l2)',
       },
       sectionHead: {
         margin: '18px 0 8px',
         paddingTop: 14,
-        borderTop: '1px solid var(--dsw-alias-border-l1)',
+        borderTop: '0.5px solid var(--dsw-alias-border-l1)',
         fontSize: 13,
         fontWeight: 600,
         color: 'var(--dsw-alias-label-primary)',
       },
-      formHint: { margin: 0, fontSize: 12, color: 'var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary))' },      accountRow: {
+      formHint: { margin: 0, fontSize: 12, color: 'var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary))' },
+      accountRow: {
         display: 'flex',
         alignItems: 'center',
         gap: 8,
         padding: '10px 0',
-        borderTop: '1px solid var(--dsw-alias-border-l1)',
+        borderTop: '0.5px solid var(--dsw-alias-border-l1)',
       },
       dangerBtn: {
-        padding: '3px 10px',
-        borderRadius: 'var(--dsw-radius-sm)',
-        border: '1px solid var(--dsw-alias-state-error-primary)',
-        background: 'transparent',
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 5,
+        padding: '4px 10px',
+        borderRadius: 9,
+        border: '0.5px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 45%, transparent)',
+        background: 'color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent)',
         color: 'var(--dsw-alias-state-error-primary)',
         fontSize: 11,
+        fontWeight: 500,
         cursor: 'pointer',
       },
       formGrid: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 },
       formSubhead: {
         margin: '6px 0 0',
         paddingTop: 10,
-        borderTop: '1px solid var(--dsw-alias-border-l1)',
+        borderTop: '0.5px solid var(--dsw-alias-border-l1)',
         fontSize: 12,
         fontWeight: 500,
         color: 'var(--dsw-alias-label-secondary)',
@@ -1582,21 +1703,57 @@ window.__ModuleLoader__.load({
       field: { display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 },
       label: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)' },
       textInput: {
-        background: 'transparent',
-        border: '1px solid var(--dsw-alias-border-l2)',
-        borderRadius: 'var(--dsw-radius-sm)',
-        padding: '7px 10px',
+        background: 'var(--dsw-alias-bg-base)',
+        border: '0.5px solid var(--dsw-alias-border-l2)',
+        borderRadius: 10,
+        padding: '7px 11px',
         color: 'var(--dsw-alias-label-primary)',
         fontSize: 13,
         fontFamily: 'inherit',
       },
     }
 
-    // 原生 <select> 的弹出列表由浏览器绘制，内联样式管不到，只能靠 color-scheme 跟随主题
-    const SELECT_CSS = [
-      '.dsh-mail-select{color-scheme:light;}',
-      'body[data-ds-dark-theme] .dsh-mail-select{color-scheme:dark;}',
+    // 作用域样式表（.dm-* 前缀）：遵循 DSH 0.2.3 web-styling.zh.md（零硬编码色值、0.5px 发丝边、无 body[data-ds-dark-theme]）
+    const DSH_MAIL_CSS = [
+      '.dsh-mail-select{color-scheme:inherit;}',
       '.dsh-mail-select option{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);}',
+      '.dm-root{color-scheme:inherit;}',
+      '.dm-root *{box-sizing:border-box;}',
+      '.dm-root :focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px;}',
+      '.dm-sidebar{width:232px;flex:none;display:flex;flex-direction:column;min-height:0;background:var(--dsw-alias-bg-layer-1);border-right:0.5px solid var(--dsw-alias-border-l1);padding:12px 10px;gap:10px;z-index:20;}',
+      '.dm-sidebar-scroll{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:12px;}',
+      '.dm-sidebar-footer{flex:none;display:flex;flex-direction:column;gap:6px;padding-top:10px;border-top:0.5px solid var(--dsw-alias-border-l1);}',
+      '.dm-nav-group-title{font-size:11px;font-weight:600;letter-spacing:0.04em;text-transform:uppercase;color:var(--dsw-alias-label-tertiary);padding:2px 10px 4px;}',
+      '.dm-nav-item{display:flex;align-items:center;gap:9px;width:100%;padding:7px 10px;border-radius:10px;border:none;background:transparent;color:var(--dsw-alias-label-secondary);font-size:13px;font-weight:500;text-align:left;cursor:pointer;transition:background 160ms ease,color 160ms ease;}',
+      '.dm-nav-item[aria-selected="true"],.dm-nav-item[aria-pressed="true"]{background:color-mix(in srgb, var(--dsw-alias-state-business-primary) 13%, transparent);color:var(--dsw-alias-state-business-primary);font-weight:600;}',
+      '.dm-nav-badge{margin-left:auto;min-width:20px;padding:1px 7px;border-radius:999px;corner-shape:round;font-size:11px;font-weight:600;font-variant-numeric:tabular-nums;text-align:center;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);}',
+      '.dm-nav-badge-alert{background:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-label-primary-inverted);}',
+      '.dm-btn-primary{display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:8px 14px;border-radius:11px;border:none;background:var(--dsw-alias-state-business-primary);color:var(--dsw-alias-label-primary-inverted);font-size:13px;font-weight:600;cursor:pointer;transition:opacity 160ms ease,transform 160ms ease;}',
+      '.dm-btn{transition:background 160ms ease,border-color 160ms ease,color 160ms ease;}',
+      '.dm-segmented{display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:10px;background:var(--dsw-alias-bg-layer-2);border:0.5px solid var(--dsw-alias-border-l1);}',
+      '.dm-seg-btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;padding:4px 10px;border-radius:8px;border:none;background:transparent;color:var(--dsw-alias-label-secondary);font-size:12px;font-weight:500;cursor:pointer;transition:background 160ms ease,color 160ms ease;}',
+      '.dm-seg-btn[aria-selected="true"],.dm-seg-btn[aria-pressed="true"]{background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-weight:600;box-shadow:var(--dsw-elevation-soft,0 1px 3px rgba(0,0,0,0.08));}',
+      '.dm-card{border:0.5px solid var(--dsw-alias-border-l2);border-radius:14px;background:var(--dsw-alias-bg-layer-1);}',
+      '.dm-elevated{border:0;box-shadow:var(--dsw-elevation-prominent,0 14px 40px rgba(0,0,0,0.3));}',
+      '.dm-ai-dock{border:0.5px solid color-mix(in srgb, var(--dsw-alias-state-business-primary) 34%, var(--dsw-alias-border-l2));box-shadow:var(--dsw-elevation-soft,0 6px 20px -6px rgba(0,0,0,0.14));}',
+      '.dm-msg-row{position:relative;transition:background 150ms ease;}',
+      '.dm-msg-row-active{background:color-mix(in srgb, var(--dsw-alias-state-business-primary) 9%, transparent) !important;}',
+      '.dm-msg-row-active::before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:3px;border-radius:0 3px 3px 0;background:var(--dsw-alias-state-business-primary);}',
+      '.dm-avatar{display:inline-flex;align-items:center;justify-content:center;flex:none;border-radius:50%;corner-shape:round;font-weight:600;user-select:none;}',
+      '.dm-bento-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px;}',
+      '.dm-bento-tile{padding:12px 14px;border-radius:12px;background:var(--dsw-alias-bg-base);border:0.5px solid var(--dsw-alias-border-l1);display:flex;flex-direction:column;gap:4px;}',
+      '.dm-switch{position:relative;display:inline-flex;align-items:center;width:38px;height:22px;padding:2px;border-radius:999px;corner-shape:round;border:0.5px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);cursor:pointer;transition:background 180ms ease,border-color 180ms ease;flex:none;}',
+      '.dm-switch[aria-checked="true"]{background:var(--dsw-alias-state-business-primary);border-color:transparent;}',
+      '.dm-switch-thumb{width:16px;height:16px;border-radius:50%;corner-shape:round;background:var(--dsw-alias-label-primary-inverted);transform:translateX(0);transition:transform 180ms ease;box-shadow:0 1px 2px rgba(0,0,0,0.2);}',
+      '.dm-switch[aria-checked="true"] .dm-switch-thumb{transform:translateX(16px);}',
+      '.dm-kbd{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:5px;border:0.5px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-tertiary);font-size:10px;font-family:inherit;}',
+      '.dm-mobile-menu{display:none;}',
+      '.dm-sidebar-backdrop{display:none;}',
+      '@keyframes dm-spin{from{transform:rotate(0deg);}to{transform:rotate(360deg);}}',
+      '.dm-spin{animation:dm-spin 900ms linear infinite;}',
+      '@media (hover: hover){.dm-nav-item:hover{background:var(--dsw-alias-interactive-bg-hover);}.dm-nav-item[aria-selected="true"]:hover{background:color-mix(in srgb, var(--dsw-alias-state-business-primary) 18%, transparent);}.dm-btn-primary:hover{opacity:0.92;}.dm-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);}.dm-msg-row:hover{background:var(--dsw-alias-interactive-bg-hover);}}',
+      '@media (max-width: 768px){.dm-mobile-menu{display:inline-flex;}.dm-sidebar{position:fixed;top:0;left:0;bottom:0;transform:translateX(-100%);transition:transform 200ms ease;box-shadow:var(--dsw-elevation-prominent,0 14px 40px rgba(0,0,0,0.3));border-right:0;}.dm-sidebar.dm-sidebar-open{transform:translateX(0);}.dm-sidebar-backdrop{position:fixed;inset:0;background:rgba(0,0,0,0.38);z-index:15;display:block;}}',
+      '@media (prefers-reduced-motion: reduce){.dm-root *,.dm-spin{animation:none !important;transition:none !important;}}',
     ].join('')
 
     // ---- 数据通道 ----------------------------------------------------------
@@ -1639,10 +1796,11 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function RefreshIcon({ size = 14 }) {
+    function RefreshIcon({ size = 14, className }) {
       return h(
         'svg',
         {
+          className,
           width: size,
           height: size,
           viewBox: '0 0 16 16',
@@ -1695,6 +1853,149 @@ window.__ModuleLoader__.load({
         },
         h('path', { d: 'M9.8 3.4L5.2 8l4.6 4.6' }),
       )
+    }
+
+    /** 统一 16px / 1.5px 描边内联 SVG 图标集（零外部图标依赖，默认 aria-hidden）。 */
+    function SvgIcon({ name, size = 15, className }) {
+      const props = {
+        className,
+        width: size,
+        height: size,
+        viewBox: '0 0 16 16',
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: 1.45,
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round',
+        'aria-hidden': true,
+        style: { flex: 'none' },
+      }
+      switch (name) {
+        case 'inbox':
+          return h('svg', props, h('path', { d: 'M2 9.5V4a1.5 1.5 0 0 1 1.5-1.5h9A1.5 1.5 0 0 1 14 4v5.5' }), h('path', { d: 'M2 9.5h3.5l1 1.8h3l1-1.8H14V12a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 12V9.5Z' }))
+        case 'sparkles':
+          return h('svg', props, h('path', { d: 'M8 2l1.3 3.7L13 7l-3.7 1.3L8 12l-1.3-3.7L3 7l3.7-1.3L8 2Z' }), h('path', { d: 'M12.5 10.5l.6 1.6 1.6.6-1.6.6-.6 1.6-.6-1.6-1.6-.6 1.6-.6.6-1.6Z' }))
+        case 'send':
+          return h('svg', props, h('path', { d: 'M14 2L7.3 8.7' }), h('path', { d: 'M14 2L9.8 14l-2.5-5.3L2 6.2 14 2Z' }))
+        case 'draft':
+          return h('svg', props, h('path', { d: 'M3.5 2.5h6l3 3v8a1 1 0 0 1-1 1h-8a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1Z' }), h('path', { d: 'M9.5 2.5v3h3' }), h('path', { d: 'M5.5 8.5h5M5.5 11h3.5' }))
+        case 'trash':
+          return h('svg', props, h('path', { d: 'M2.5 4.2h11' }), h('path', { d: 'M6 4.2V2.8a.8.8 0 0 1 .8-.8h2.4a.8.8 0 0 1 .8.8v1.4' }), h('path', { d: 'M4 4.2l.7 8.8a1.2 1.2 0 0 0 1.2 1h4.2a1.2 1.2 0 0 0 1.2-1l.7-8.8' }))
+        case 'shield':
+          return h('svg', props, h('path', { d: 'M8 2L3 4.2v3.6c0 3.2 2.1 5.4 5 6.4 2.9-1 5-3.2 5-6.4V4.2L8 2Z' }), h('path', { d: 'M8 5.6v2.8M8 10.7h.01' }))
+        case 'book':
+          return h('svg', props, h('path', { d: 'M2.5 3.2A1.7 1.7 0 0 1 4.2 1.5H13v11H4.2a1.7 1.7 0 0 0-1.7 1.7V3.2Z' }), h('path', { d: 'M2.5 13.8a1.5 1.5 0 0 1 1.5-1.3H13' }), h('path', { d: 'M5.5 5h4.8' }))
+        case 'folder':
+          return h('svg', props, h('path', { d: 'M2 4.3A1.3 1.3 0 0 1 3.3 3h3l1.3 1.5h5.1A1.3 1.3 0 0 1 14 5.8v6.4a1.3 1.3 0 0 1-1.3 1.3H3.3A1.3 1.3 0 0 1 2 12.2V4.3Z' }))
+        case 'users':
+          return h('svg', props, h('circle', { cx: 6.2, cy: 5.5, r: 2.3 }), h('path', { d: 'M2 13.2a4.2 4.2 0 0 1 8.4 0' }), h('circle', { cx: 11.4, cy: 6.2, r: 1.7 }), h('path', { d: 'M11.6 10a3 3 0 0 1 2.7 3.2' }))
+        case 'template':
+          return h('svg', props, h('rect', { x: 2.2, y: 2.2, width: 11.6, height: 11.6, rx: 2 }), h('path', { d: 'M2.2 6h11.6M6.5 6v7.8' }))
+        case 'settings':
+          return h('svg', props, h('circle', { cx: 8, cy: 8, r: 2.2 }), h('path', { d: 'M8 2.2v1.4M8 12.4v1.4M2.2 8h1.4M12.4 8h1.4M3.9 3.9l1 1M11.1 11.1l1 1M12.1 3.9l-1 1M4.9 11.1l-1 1' }))
+        case 'pen':
+          return h('svg', props, h('path', { d: 'M11.2 2.4l2.4 2.4-7.8 7.8-3 .6.6-3 7.8-7.8Z' }))
+        case 'search':
+          return h('svg', props, h('circle', { cx: 7.1, cy: 7.1, r: 4.4 }), h('path', { d: 'M10.4 10.4L13.8 13.8' }))
+        case 'paperclip':
+          return h('svg', props, h('path', { d: 'M11.8 6.8l-5 5a2.4 2.4 0 0 1-3.4-3.4l5.4-5.4a1.6 1.6 0 0 1 2.3 2.3L6 10.4a.8.8 0 0 1-1.1-1.1l4.4-4.4' }))
+        case 'reply':
+          return h('svg', props, h('path', { d: 'M6 4.5L2.5 8 6 11.5' }), h('path', { d: 'M2.8 8h6.7a4 4 0 0 1 4 4v.5' }))
+        case 'check':
+          return h('svg', props, h('path', { d: 'M3.2 8.4l3.1 3.1 6.5-6.8' }))
+        case 'chevronDown':
+          return h('svg', props, h('path', { d: 'M4.2 6.2L8 10l3.8-3.8' }))
+        case 'chevronRight':
+          return h('svg', props, h('path', { d: 'M6.2 4.2L10 8l-3.8 3.8' }))
+        case 'close':
+          return h('svg', props, h('path', { d: 'M4 4l8 8M12 4l-8 8' }))
+        case 'copy':
+          return h('svg', props, h('rect', { x: 5.2, y: 5.2, width: 8, height: 8, rx: 1.5 }), h('path', { d: 'M3.2 10.8H2.8a1 1 0 0 1-1-1V2.8a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1v.4' }))
+        case 'menu':
+          return h('svg', props, h('path', { d: 'M2.5 4.5h11M2.5 8h11M2.5 11.5h11' }))
+        case 'external':
+          return h('svg', props, h('path', { d: 'M9.5 2.5h4v4' }), h('path', { d: 'M13.3 2.7L7.5 8.5' }), h('path', { d: 'M12.5 9.2v3.3a1 1 0 0 1-1 1h-8a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3.3' }))
+        case 'panelRight':
+          return h('svg', props, h('rect', { x: 2, y: 2.5, width: 12, height: 11, rx: 1.8 }), h('path', { d: 'M10 2.5v11' }))
+        default:
+          return h(MailIcon, { size })
+      }
+    }
+
+    /** 从 "Alice Chen <alice@example.com>" 提取易读发件人名；若仅有纯邮箱地址则完整保留。 */
+    function extractSenderName(raw) {
+      const text = String(raw || '').trim()
+      if (!text) return '?'
+      const angle = text.indexOf('<')
+      if (angle > 0) {
+        const name = text.slice(0, angle).replace(/^["'\s]+|["'\s]+$/g, '')
+        if (name) return name
+      }
+      return text.replace(/^<|>$/g, '')
+    }
+
+    /** 基于发件人哈希映射 5 组低饱和 DSH 语义色标头像（零十六进制色值，深浅主题自适应）。 */
+    const AVATAR_TONES = [
+      'var(--dsw-alias-state-business-primary)',
+      'var(--dsw-alias-state-info-primary, var(--dsw-alias-state-business-primary))',
+      'var(--dsw-alias-state-success-primary)',
+      'var(--dsw-alias-state-warning-primary, var(--dsw-alias-state-business-primary))',
+      'var(--dsw-alias-state-error-primary)',
+    ]
+
+    function AvatarBadge({ label, size = 28 }) {
+      const name = extractSenderName(label)
+      const shortName = name.includes('@') ? name.slice(0, name.indexOf('@')) : name
+      let hash = 0
+      for (let i = 0; i < name.length; i += 1) hash = (hash * 31 + name.charCodeAt(i)) >>> 0
+      const tone = AVATAR_TONES[hash % AVATAR_TONES.length]
+      const first = shortName.slice(0, 1)
+      const isCjk = /[\u4e00-\u9fff]/.test(first)
+      const initials = isCjk
+        ? first
+        : shortName
+            .split(/[\s._-]+/)
+            .filter(Boolean)
+            .slice(0, 2)
+            .map((part) => part[0].toUpperCase())
+            .join('') || '?'
+      return h(
+        'span',
+        {
+          className: 'dm-avatar',
+          'aria-hidden': true,
+          style: {
+            width: size,
+            height: size,
+            fontSize: Math.max(10, Math.round(size * 0.42)),
+            color: tone,
+            background: `color-mix(in srgb, ${tone} 15%, transparent)`,
+            border: `0.5px solid color-mix(in srgb, ${tone} 28%, transparent)`,
+          },
+        },
+        initials,
+      )
+    }
+
+    /** 人性化相对时间格式化（支持中英双语）：今天 HH:mm / 昨天 / N天前 / M/D / YYYY/M/D。 */
+    function formatRelativeDate(raw, t) {
+      if (!raw) return ''
+      const ts = Date.parse(raw)
+      if (!Number.isFinite(ts)) return String(raw)
+      const d = new Date(ts)
+      const now = new Date()
+      const sameDay =
+        d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate()
+      if (sameDay) {
+        return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+      }
+      const startNow = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+      const startD = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+      const diffDays = Math.round((startNow - startD) / 86_400_000)
+      if (diffDays === 1) return t ? t('dateYesterday') : '昨天'
+      if (diffDays > 1 && diffDays < 7) return `${diffDays}${t ? t('dateDaysAgo') : '天前'}`
+      if (d.getFullYear() === now.getFullYear()) return `${d.getMonth() + 1}/${d.getDate()}`
+      return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`
     }
 
     // ---- 基础块 ------------------------------------------------------------
@@ -2054,20 +2355,27 @@ window.__ModuleLoader__.load({
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
-                  gap: 8,
-                  padding: '6px 10px',
-                  marginBottom: 8,
-                  borderRadius: 6,
-                  background: 'var(--dsw-alias-bg-secondary, rgba(128,128,128,0.12))',
+                  gap: 10,
+                  padding: '8px 12px',
+                  marginBottom: 10,
+                  borderRadius: 10,
+                  border: '0.5px solid color-mix(in srgb, var(--dsw-alias-state-warning-primary, var(--dsw-alias-state-business-primary)) 32%, transparent)',
+                  background: 'color-mix(in srgb, var(--dsw-alias-state-warning-primary, var(--dsw-alias-state-business-primary)) 10%, transparent)',
                   fontSize: 12,
                   color: 'var(--dsw-alias-label-secondary)',
                 },
               },
-              h('span', null, t('remoteImagesBlocked')),
+              h(
+                'span',
+                { style: { display: 'inline-flex', alignItems: 'center', gap: 7 } },
+                h(SvgIcon, { name: 'shield', size: 15 }),
+                t('remoteImagesBlocked'),
+              ),
               h(
                 'button',
                 {
                   type: 'button',
+                  className: 'dm-btn',
                   style: styles.btnSmall,
                   onClick: () => setAllowRemoteImages(true),
                 },
@@ -2446,7 +2754,7 @@ window.__ModuleLoader__.load({
           background-color: transparent !important;
           font-family: inherit !important;
         }
-        .dsh-mail-rich-editor a { color: #4c9aff !important; }
+        .dsh-mail-rich-editor a { color: var(--dsw-alias-state-business-primary) !important; }
         .dsh-mail-rich-editor blockquote {
           margin: 12px 0 0; padding-left: 10px;
           border-left: 2px solid var(--dsw-alias-border-l2);
@@ -2455,21 +2763,37 @@ window.__ModuleLoader__.load({
       `
 
       const toolbarButton = (key, label, onClick, title) =>
-        h('button', { key, type: 'button', style: styles.btnSmall, title: title || label, onClick }, label)
+        h('button', { key, type: 'button', className: 'dm-btn', style: styles.btnSmall, title: title || label, onClick }, label)
 
       return h(
         'div',
         { style: styles.modalBackdrop, role: 'dialog', 'aria-modal': 'true', 'aria-label': t('composeTitle') },
         h(
           'div',
-          { style: styles.modal },
+          { className: 'dm-elevated', style: styles.modal },
           h('style', { dangerouslySetInnerHTML: { __html: RICH_EDITOR_CSS } }),
           h(
             'div',
             { style: styles.modalHead },
-            h('span', { style: styles.sectionTitle }, t('composeTitle')),
+            h(
+              'span',
+              { style: { ...styles.sectionTitle, margin: 0, display: 'inline-flex', alignItems: 'center', gap: 7 } },
+              h(SvgIcon, { name: 'pen', size: 15 }),
+              t('composeTitle'),
+            ),
             h('span', { style: styles.spacer }),
-            h('button', { type: 'button', style: styles.iconBtn, title: t('composeClose'), onClick: onClose }, '✕'),
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'dm-btn',
+                style: styles.iconBtn,
+                title: t('composeClose'),
+                'aria-label': t('composeClose'),
+                onClick: onClose,
+              },
+              h(SvgIcon, { name: 'close', size: 14 }),
+            ),
           ),
           h('div', { style: styles.formGrid }, field('composeTo', 'to'), field('composeCc', 'cc')),
           field('composeSubject', 'subject'),
@@ -2513,8 +2837,8 @@ window.__ModuleLoader__.load({
                       if (event.key === 'Escape') cancelLink()
                     },
                   }),
-                  h('button', { type: 'button', style: styles.btnSmall, onClick: applyLink }, t('composeLinkApply')),
-                  h('button', { type: 'button', style: styles.btnSmall, onClick: cancelLink }, t('cancel')),
+                  h('button', { type: 'button', className: 'dm-btn', style: styles.btnSmall, onClick: applyLink }, t('composeLinkApply')),
+                  h('button', { type: 'button', className: 'dm-btn', style: styles.btnSmall, onClick: cancelLink }, t('cancel')),
                 )
               : null,
             sourceMode
@@ -2536,12 +2860,22 @@ window.__ModuleLoader__.load({
           h(
             'div',
             { style: styles.formActions },
-            h('button', { type: 'button', style: styles.btn, disabled: busy, onClick: submit }, t('composeSubmit')),
-            h('button', { type: 'button', style: styles.btnSmall, disabled: busy, onClick: saveDraft }, t('composeSaveDraft')),
-            h('button', { type: 'button', style: styles.btnSmall, onClick: copy }, t('composeCopyBody')),
+            h(
+              'button',
+              { type: 'button', className: 'dm-btn-primary', style: styles.btnPrimary, disabled: busy, onClick: submit },
+              h(SvgIcon, { name: 'send', size: 13 }),
+              t('composeSubmit'),
+            ),
+            h('button', { type: 'button', className: 'dm-btn', style: styles.btnSmall, disabled: busy, onClick: saveDraft }, t('composeSaveDraft')),
+            h(
+              'button',
+              { type: 'button', className: 'dm-btn', style: styles.btnSmall, onClick: copy },
+              h(SvgIcon, { name: 'copy', size: 12 }),
+              t('composeCopyBody'),
+            ),
             copied ? h('span', { style: styles.muted }, t('composeCopied')) : null,
             h('span', { style: styles.spacer }),
-            h('button', { type: 'button', style: styles.btnSmall, onClick: onClose }, t('composeClose')),
+            h('button', { type: 'button', className: 'dm-btn', style: styles.btnSmall, onClick: onClose }, t('composeClose')),
           ),
         ),
       )
@@ -2864,20 +3198,36 @@ window.__ModuleLoader__.load({
         ),
         h(
           'div',
-          { style: { ...styles.agentDock, height } },
+          { className: 'dm-ai-dock', style: { ...styles.agentDock, height } },
           h(
             'div',
             { style: { display: 'flex', alignItems: 'center', gap: 6, flex: 'none', flexWrap: 'wrap' } },
-            h('span', { style: { ...styles.sectionTitle, margin: 0 } }, t('agentChatTitle')),
+            h(
+              'span',
+              {
+                style: {
+                  ...styles.sectionTitle,
+                  margin: 0,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                },
+              },
+              h(SvgIcon, { name: 'sparkles', size: 15 }),
+              t('agentChatTitle'),
+            ),
             sessionId
               ? h(
                   'span',
                   {
                     style: {
                       fontSize: 11,
-                      padding: '1px 7px',
+                      padding: '1px 8px',
                       borderRadius: 999,
-                      background: 'var(--dsw-alias-bg-layer-2)',
+                      cornerShape: 'round',
+                      background: chatState.running
+                        ? 'color-mix(in srgb, var(--dsw-alias-state-business-primary) 14%, transparent)'
+                        : 'color-mix(in srgb, var(--dsw-alias-state-success-primary) 14%, transparent)',
                       color: chatState.running ? 'var(--dsw-alias-state-business-primary)' : 'var(--dsw-alias-state-success-primary)',
                     },
                   },
@@ -2889,28 +3239,41 @@ window.__ModuleLoader__.load({
             chatState.running && retainRef.current && typeof retainRef.current.stop === 'function'
               ? h(
                   'button',
-                  { type: 'button', style: styles.dangerBtn, onClick: () => retainRef.current && retainRef.current.stop() },
+                  { type: 'button', className: 'dm-btn', style: styles.dangerBtn, onClick: () => retainRef.current && retainRef.current.stop() },
                   t('agentInlineStop'),
                 )
               : null,
             hasFeedContent
               ? h(
                   'button',
-                  { type: 'button', style: styles.btnSmall, onClick: () => setExpanded((prev) => !prev) },
+                  { type: 'button', className: 'dm-btn', style: styles.btnSmall, onClick: () => setExpanded((prev) => !prev) },
                   expanded ? t('agentInlineCollapse') : t('agentInlineExpand'),
                 )
               : null,
             sessionId && hostActions && typeof hostActions.openSessionInDsh === 'function'
               ? h(
                   'button',
-                  { type: 'button', style: styles.btnSmall, onClick: () => hostActions.openSessionInDsh(sessionId) },
+                  { type: 'button', className: 'dm-btn', style: styles.btnSmall, onClick: () => hostActions.openSessionInDsh(sessionId) },
+                  h(SvgIcon, { name: 'external', size: 12 }),
                   t('agentInlineOpenFull'),
                 )
               : null,
-            h('button', { type: 'button', style: styles.btnSmall, onClick: copy }, t('agentChatCopy')),
             h(
               'button',
-              { type: 'button', style: styles.btn, disabled: sending === true, onClick: () => void submit() },
+              { type: 'button', className: 'dm-btn', style: styles.btnSmall, onClick: copy },
+              h(SvgIcon, { name: 'copy', size: 12 }),
+              t('agentChatCopy'),
+            ),
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'dm-btn-primary',
+                style: { ...styles.btnPrimary, padding: '4px 12px', fontSize: 12 },
+                disabled: sending === true,
+                onClick: () => void submit(),
+              },
+              h(SvgIcon, { name: 'send', size: 12 }),
               t('agentChatSend'),
             ),
           ),
@@ -3106,21 +3469,25 @@ window.__ModuleLoader__.load({
     }
 
     // ---- 收件箱 ------------------------------------------------------------
-    /** 中间栏：本地索引的邮件列表（按时间倒序）。 */
+    /** 中间栏：本地索引的邮件列表（按时间倒序），支持全部/未读筛选、头像圆标与相对时间。 */
     function MessageList({ t, messages, selectedId, onSelect, onSync, syncing, onLoadOlder, loadingOlder, notice, selection, actions }) {
+      const [filterMode, setFilterMode] = React.useState('all')
+      const visibleMessages = filterMode === 'unread' ? messages.filter((m) => m.seen === false) : messages
+      const unreadCount = messages.filter((m) => m.seen === false).length
       const syncButton = onSync
         ? h(
             'button',
             {
               key: 'sync',
               type: 'button',
+              className: 'dm-btn',
               style: styles.iconBtn,
               title: t('syncNow'),
               'aria-label': t('syncNow'),
               disabled: syncing,
               onClick: onSync,
             },
-            h(RefreshIcon, {}),
+            h(RefreshIcon, { className: syncing ? 'dm-spin' : undefined }),
           )
         : null
       return h(
@@ -3129,23 +3496,59 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { style: styles.listHead },
-          t('messages'),
+          h(
+            'div',
+            { className: 'dm-segmented', role: 'tablist', 'aria-label': t('messages') },
+            h(
+              'button',
+              {
+                type: 'button',
+                role: 'tab',
+                className: 'dm-seg-btn',
+                'aria-selected': filterMode === 'all',
+                onClick: () => setFilterMode('all'),
+              },
+              t('filterAll'),
+              h('span', { style: styles.listCount }, String(messages.length)),
+            ),
+            h(
+              'button',
+              {
+                type: 'button',
+                role: 'tab',
+                className: 'dm-seg-btn',
+                'aria-selected': filterMode === 'unread',
+                onClick: () => setFilterMode('unread'),
+              },
+              t('filterUnread'),
+              unreadCount > 0 ? h('span', { style: styles.listCount }, String(unreadCount)) : null,
+            ),
+          ),
           h('span', { style: styles.spacer }),
           selection
-            ? selectionTop({ t, selection, allIds: messages.map((item) => item.id) })
-            : h('span', { style: styles.listCount }, String(messages.length)),
+            ? selectionTop({ t, selection, allIds: visibleMessages.map((item) => item.id) })
+            : null,
           selection ? null : syncButton,
         ),
         selection ? selectionButtons({ t, selection, actions, extra: syncButton }) : null,
-        messages.length === 0
+        visibleMessages.length === 0
           ? h(Empty, { title: t('noMessages'), hint: t('noMessagesHint') })
           : h(
               'div',
               { style: { flex: 1, minHeight: 0, overflowY: 'auto' } },
-              messages.map((message) =>
-                h(
+              visibleMessages.map((message) => {
+                const isSelected = selectedId === message.id
+                const isUnread = message.seen === false
+                const senderName = extractSenderName(message.fromAddr)
+                const relDate = formatRelativeDate(message.date, t)
+                return h(
                   'div',
-                  { key: message.id, style: { display: 'flex', alignItems: 'stretch' } },
+                  {
+                    key: message.id,
+                    className: isSelected ? 'dm-msg-row dm-msg-row-active' : 'dm-msg-row',
+                    'data-unread': isUnread ? 'true' : undefined,
+                    style: { display: 'flex', alignItems: 'stretch', borderBottom: '0.5px solid var(--dsw-alias-border-l1)' },
+                  },
                   selection
                     ? h(
                         'span',
@@ -3162,33 +3565,87 @@ window.__ModuleLoader__.load({
                     'button',
                     {
                       type: 'button',
-                      'aria-pressed': selectedId === message.id,
+                      'aria-pressed': isSelected,
                       onClick: () => onSelect && onSelect(message.id),
-                      style:
-                        selectedId === message.id
-                          ? { ...styles.msgItem, flex: 1, background: 'var(--dsw-alias-interactive-bg-hover)' }
-                          : { ...styles.msgItem, flex: 1 },
+                      style: {
+                        ...styles.msgItem,
+                        borderBottom: 'none',
+                        flex: 1,
+                        minWidth: 0,
+                        flexDirection: 'row',
+                        alignItems: 'flex-start',
+                        gap: 10,
+                      },
                     },
+                    h(AvatarBadge, { label: message.fromAddr || message.subject || '?', size: 30 }),
                     h(
-                      'span',
-                      { style: message.seen === false ? { ...styles.msgTitle, fontWeight: 600 } : styles.msgTitle },
-                      message.seen === false ? h('span', { style: styles.unreadDot }, '•') : null,
-                      message.subject || t('noSubject'),
+                      'div',
+                      { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 } },
+                      h(
+                        'div',
+                        { style: { display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 } },
+                        isUnread ? h('span', { style: styles.unreadDot, 'aria-label': t('filterUnread') }) : null,
+                        h(
+                          'span',
+                          {
+                            style: {
+                              flex: 1,
+                              minWidth: 0,
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                              fontSize: 12,
+                              fontWeight: isUnread ? 600 : 500,
+                              color: isUnread ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-secondary)',
+                            },
+                          },
+                          senderName,
+                        ),
+                        h(
+                          'span',
+                          {
+                            style: {
+                              flex: 'none',
+                              fontSize: 11,
+                              fontVariantNumeric: 'tabular-nums',
+                              color: isUnread ? 'var(--dsw-alias-state-business-primary)' : 'var(--dsw-alias-label-tertiary)',
+                            },
+                            title: message.date || '',
+                          },
+                          relDate,
+                        ),
+                      ),
+                      h(
+                        'span',
+                        {
+                          style: isUnread
+                            ? { ...styles.msgTitle, fontWeight: 600, fontSize: 13, color: 'var(--dsw-alias-label-primary)' }
+                            : { ...styles.msgTitle, fontSize: 13, color: 'var(--dsw-alias-label-primary)' },
+                        },
+                        message.subject || t('noSubject'),
+                      ),
+                      message.snippet
+                        ? h(
+                            'span',
+                            { style: styles.msgMeta },
+                            message.snippet,
+                          )
+                        : null,
                     ),
-                    h('span', { style: styles.msgMeta }, `${message.fromAddr || '?'} · ${message.date || '?'}`),
                   ),
-                ),
-              ),
+                )
+              }),
             ),
         onLoadOlder
           ? h(
               'div',
-              { style: { padding: '6px 8px', flex: 'none' } },
+              { style: { padding: '8px 10px', flex: 'none', borderTop: '0.5px solid var(--dsw-alias-border-l1)' } },
               notice ? h('p', { style: { ...styles.muted, margin: '0 0 4px' } }, notice) : null,
               h(
                 'button',
                 {
                   type: 'button',
+                  className: 'dm-btn',
                   style: { ...styles.btnSmall, width: '100%' },
                   disabled: loadingOlder === true || messages.length === 0,
                   onClick: onLoadOlder,
@@ -3305,21 +3762,21 @@ window.__ModuleLoader__.load({
         { style: styles.modalBackdrop, role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
         h(
           'div',
-          { style: styles.modal },
+          { className: 'dm-elevated', style: styles.modal },
           h('div', { style: styles.modalHead }, h('h2', { style: styles.msgSubject }, title)),
           h('p', { style: styles.muted }, body),
           h(
             'div',
             { style: styles.formActions },
             h('span', { style: styles.spacer }),
-            h('button', { type: 'button', style: styles.btnSmall, onClick: onCancel, disabled: busy }, t('cancel')),
-            h('button', { type: 'button', style: styles.dangerBtn, onClick: onConfirm, disabled: busy }, confirmLabel),
+            h('button', { type: 'button', className: 'dm-btn', style: styles.btnSmall, onClick: onCancel, disabled: busy }, t('cancel')),
+            h('button', { type: 'button', className: 'dm-btn', style: styles.dangerBtn, onClick: onConfirm, disabled: busy }, confirmLabel),
           ),
         ),
       )
     }
 
-    /** 右栏：选中邮件的正文。 */
+    /** 右栏：选中邮件的正文（带发件人头像、分段 HTML/纯文本切换器、图标操作条与内联 Agent 协作区）。 */
     function MessageDetail({ t, message, accountAddress, accountId = '', actions, agentChat, onAgentSend, agentBusy }) {
       const hasHtml = Boolean(message && message.html && String(message.html).trim())
       const [bodyView, setBodyView] = React.useState(() => {
@@ -3344,11 +3801,22 @@ window.__ModuleLoader__.load({
           h(Empty, { title: t('selectMessage'), hint: t('selectMessageHint') }),
           h(
             'div',
-            { style: styles.card },
-            h('p', { style: styles.sectionTitle }, t('aiPanel')),
+            { className: 'dm-card', style: styles.card },
+            h(
+              'p',
+              { style: { ...styles.sectionTitle, display: 'inline-flex', alignItems: 'center', gap: 6 } },
+              h(SvgIcon, { name: 'sparkles', size: 15 }),
+              t('aiPanel'),
+            ),
             h('p', { style: styles.muted }, t('aiPanelHint')),
           ),
         )
+      }
+      const actionIconFor = (key) => {
+        if (key === 'reply' || key === 'replyAll') return 'reply'
+        if (key === 'forward' || key === 'send') return 'send'
+        if (key === 'delete' || key === 'deletePermanent') return 'trash'
+        return null
       }
       return h(
         'div',
@@ -3356,41 +3824,79 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { style: styles.readingScroll, 'data-mail-scroll': 'true' },
-          actions && actions.length > 0
-            ? h(
+          h(
+            'div',
+            {
+              className: 'dm-card',
+              style: { ...styles.card, padding: '14px 16px', marginBottom: 14, display: 'flex', flexDirection: 'column', gap: 10 },
+            },
+            h(
+              'div',
+              { style: { display: 'flex', alignItems: 'flex-start', gap: 10, justifyContent: 'space-between', flexWrap: 'wrap' } },
+              h('h2', { style: { ...styles.msgSubject, margin: 0, flex: '1 1 240px' } }, message.subject || t('noSubject')),
+              hasHtml
+                ? h(
+                    'div',
+                    { className: 'dm-segmented', role: 'tablist', 'aria-label': t('bodyViewHtml') },
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        role: 'tab',
+                        className: 'dm-seg-btn',
+                        'aria-selected': bodyView === 'html',
+                        onClick: () => switchBodyView('html'),
+                      },
+                      t('bodyViewHtml'),
+                    ),
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        role: 'tab',
+                        className: 'dm-seg-btn',
+                        'aria-selected': bodyView === 'text',
+                        onClick: () => switchBodyView('text'),
+                      },
+                      t('bodyViewText'),
+                    ),
+                  )
+                : null,
+            ),
+            h(
+              'div',
+              { style: { display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' } },
+              h(AvatarBadge, { label: message.fromAddr || '?', size: 32 }),
+              h(
                 'div',
-                { style: styles.detailActions },
-                actions.map((action) =>
-                  h('button', { key: action.key, type: 'button', style: styles.btnSmall, onClick: action.onClick }, action.label),
-                ),
-              )
-            : null,
-          h('h2', { style: styles.msgSubject }, message.subject || t('noSubject')),
-          h('p', { style: { ...styles.muted, marginBottom: 12 } }, `${message.fromAddr || '?'} · ${message.date || '?'}`),
-          hasHtml
-            ? h(
-                'div',
-                { style: styles.bodyViewBar },
-                h(
-                  'button',
-                  {
-                    type: 'button',
-                    style: bodyView === 'html' ? { ...styles.btnSmall, ...styles.bodyViewActive } : styles.btnSmall,
-                    onClick: () => switchBodyView('html'),
-                  },
-                  t('bodyViewHtml'),
-                ),
-                h(
-                  'button',
-                  {
-                    type: 'button',
-                    style: bodyView === 'text' ? { ...styles.btnSmall, ...styles.bodyViewActive } : styles.btnSmall,
-                    onClick: () => switchBodyView('text'),
-                  },
-                  t('bodyViewText'),
-                ),
-              )
-            : null,
+                { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 } },
+                h('span', { style: { fontSize: 13, fontWeight: 500, color: 'var(--dsw-alias-label-primary)' } }, message.fromAddr || '?'),
+                h('span', { style: { ...styles.muted, margin: 0 } }, message.date || '?'),
+              ),
+              actions && actions.length > 0
+                ? h(
+                    'div',
+                    { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
+                    actions.map((action) => {
+                      const icon = actionIconFor(action.key)
+                      const isDanger = action.key === 'delete' || action.key === 'deletePermanent'
+                      return h(
+                        'button',
+                        {
+                          key: action.key,
+                          type: 'button',
+                          className: 'dm-btn',
+                          style: isDanger ? styles.dangerBtn : styles.btnSmall,
+                          onClick: action.onClick,
+                        },
+                        icon ? h(SvgIcon, { name: icon, size: 12 }) : null,
+                        action.label,
+                      )
+                    }),
+                  )
+                : null,
+            ),
+          ),
           hasHtml && bodyView === 'html'
             ? h(MessageHtml, { t, html: message.html })
             : h(ThreadBubbles, { t, message, accountAddress }),
@@ -3722,18 +4228,26 @@ window.__ModuleLoader__.load({
         )
       }
 
+      React.useEffect(() => {
+        if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined
+        const onNav = (event) => {
+          const delta = event && event.detail && event.detail.delta
+          if (!delta || messages.length === 0) return
+          const idx = messages.findIndex((m) => m.id === selectedId)
+          const nextIdx = idx < 0 ? (delta > 0 ? 0 : messages.length - 1) : Math.max(0, Math.min(messages.length - 1, idx + delta))
+          const target = messages[nextIdx]
+          if (target && target.id !== selectedId) void selectMessage(target.id)
+        }
+        window.addEventListener('dsh-mail:nav', onNav)
+        return () => window.removeEventListener('dsh-mail:nav', onNav)
+      }, [messages, selectedId])
+
       return h(
         'div',
         {
           ref: bodyRef,
           style: { display: 'flex', flex: 1, minHeight: 0, userSelect: dragging ? 'none' : undefined },
         },
-        h(
-          'div',
-          { style: { flex: 'none', width: layout.rail, minWidth: 0, overflow: 'hidden' } },
-          h(AccountRail, { t, accounts, accountId, onSelect: onSelectAccount }),
-        ),
-        handle('rail'),
         h(
           'section',
           { style: { ...styles.list, width: layout.list }, 'aria-label': t('messages') },
@@ -4675,83 +5189,79 @@ window.__ModuleLoader__.load({
       }
 
       return h(SplitPane, {
-        storageKey: 'todoAccounts',
-        spec: RAIL_SPEC,
+        storageKey: 'todo',
+        spec: PANE_SPEC,
         label: t('resize'),
-        left: h(AccountRail, { t, accounts, accountId, onSelect: onSelectAccount }),
-        right: h(SplitPane, {
-          storageKey: 'todo',
-          spec: PANE_SPEC,
-          label: t('resize'),
-          left: h(GroupList, {
-            t,
-            groups,
-            selectedId,
-            onSelect: setSelectedId,
-            selection,
-            toolbar: [
+        left: h(GroupList, {
+          t,
+          groups,
+          selectedId,
+          onSelect: setSelectedId,
+          selection,
+          toolbar: [
+            h(
+              'button',
+              {
+                key: 'done',
+                type: 'button',
+                className: 'dm-btn',
+                style: styles.btnSmall,
+                disabled: bulkBusy || selection.count === 0,
+                onClick: bulkDone,
+              },
+              t('todoDone'),
+            ),
+            h(MoveMenu, { key: 'move', t, folders, busy: bulkBusy || selection.count === 0, onMove: bulkMove }),
+            h(
+              'button',
+              {
+                key: 'delete',
+                type: 'button',
+                className: 'dm-btn',
+                style: styles.dangerBtn,
+                disabled: bulkBusy || selection.count === 0,
+                onClick: bulkDelete,
+              },
+              t('deleteMail'),
+            ),
+          ],
+        }),
+        right: selected
+          ? h(
+              'div',
+              { style: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 } },
               h(
-                'button',
-                {
-                  key: 'done',
-                  type: 'button',
-                  style: styles.btnSmall,
-                  disabled: bulkBusy || selection.count === 0,
-                  onClick: bulkDone,
-                },
-                t('todoDone'),
-              ),
-              h(MoveMenu, { key: 'move', t, folders, busy: bulkBusy || selection.count === 0, onMove: bulkMove }),
-              h(
-                'button',
-                {
-                  key: 'delete',
-                  type: 'button',
-                  style: styles.dangerBtn,
-                  disabled: bulkBusy || selection.count === 0,
-                  onClick: bulkDelete,
-                },
-                t('deleteMail'),
-              ),
-            ],
-          }),
-          right: selected
-            ? h(
                 'div',
-                { style: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 } },
-                h(
-                  'div',
-                  { style: styles.cardHost },
-                  selected.kind === 'attachment'
-                    ? h(AttachmentCard, {
+                { style: styles.cardHost },
+                selected.kind === 'attachment'
+                  ? h(AttachmentCard, {
+                      t,
+                      item: selected,
+                      fetching: Boolean(fetchingId),
+                      result: fetched,
+                      onFetch: () => fetchAttachment({ id: selected.attachmentId }),
+                      onDone: () => dismissAttachment({ id: selected.attachmentId }),
+                      busy: todoBusy,
+                    })
+                  : selected.kind === 'mail'
+                    ? h(MailTodoCard, {
                         t,
                         item: selected,
-                        fetching: Boolean(fetchingId),
-                        result: fetched,
-                        onFetch: () => fetchAttachment({ id: selected.attachmentId }),
-                        onDone: () => dismissAttachment({ id: selected.attachmentId }),
                         busy: todoBusy,
+                        onSummary: () => openSummarySession(selected),
+                        onDone: () => markDone(selected),
+                        onFetchAttachment: fetchAttachment,
+                        onDismissAttachment: dismissAttachment,
+                        fetchingId,
+                        results,
+                        onAgentSend: startAgent,
+                        agentBusy,
                       })
-                    : selected.kind === 'mail'
-                      ? h(MailTodoCard, {
-                          t,
-                          item: selected,
-                          busy: todoBusy,
-                          onSummary: () => openSummarySession(selected),
-                          onDone: () => markDone(selected),
-                          onFetchAttachment: fetchAttachment,
-                          onDismissAttachment: dismissAttachment,
-                          fetchingId,
-                          results,
-                          onAgentSend: startAgent,
-                          agentBusy,
-                        })
-                      : h(AiCard, { t, item: selected, onAct: act, fluid: true }),
-                ),
-                note ? h('p', { style: { ...styles.muted, padding: '0 20px 12px' } }, note) : null,
-              )
-            : h(EmptyPane, { title: t('aiEmptyTitle'), hint: note || t('aiEmptyHint') }),
-        }),
+                    : h(AiCard, { t, item: selected, onAct: act, fluid: true }),
+              ),
+              note ? h('p', { style: { ...styles.muted, padding: '0 20px 12px' } }, note) : null,
+            )
+          : h(EmptyPane, { title: t('aiEmptyTitle'), hint: note || t('aiEmptyHint') }),
       })
     }
 
@@ -5079,21 +5589,24 @@ window.__ModuleLoader__.load({
               agentChat: agentChat === true,
             }),
       })
+      React.useEffect(() => {
+        if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined
+        const onNav = (event) => {
+          const delta = event && event.detail && event.detail.delta
+          if (!delta || messages.length === 0) return
+          const idx = messages.findIndex((m) => m.id === selectedId)
+          const nextIdx = idx < 0 ? (delta > 0 ? 0 : messages.length - 1) : Math.max(0, Math.min(messages.length - 1, idx + delta))
+          const target = messages[nextIdx]
+          if (target && target.id !== selectedId) void select(target.id)
+        }
+        window.addEventListener('dsh-mail:nav', onNav)
+        return () => window.removeEventListener('dsh-mail:nav', onNav)
+      }, [messages, selectedId])
+
       return h(
         'div',
         { style: { display: 'flex', flex: 1, minHeight: 0 } },
-        h(SplitPane, {
-          storageKey: `${storageKey}-accounts`,
-          spec: RAIL_SPEC,
-          label: t('resize'),
-          left: h(AccountRail, {
-            t,
-            accounts,
-            accountId,
-            onSelect: onSelectAccount,
-          }),
-          right: content,
-        }),
+        content,
         compose
           ? h(ComposeModal, {
               t,
@@ -5378,13 +5891,7 @@ window.__ModuleLoader__.load({
       return h(
         'div',
         { style: { display: 'flex', flex: 1, minHeight: 0 } },
-        h(SplitPane, {
-          storageKey: 'templates-accounts',
-          spec: RAIL_SPEC,
-          label: t('resize'),
-          left: h(AccountRail, { t, accounts, accountId, onSelect: onSelectAccount }),
-          right: content,
-        }),
+        content,
         composeModal,
       )
     }
@@ -5646,13 +6153,7 @@ window.__ModuleLoader__.load({
       return h(
         'div',
         { style: { display: 'flex', flex: 1, minHeight: 0 } },
-        h(SplitPane, {
-          storageKey: 'contacts-accounts',
-          spec: RAIL_SPEC,
-          label: t('resize'),
-          left: h(AccountRail, { t, accounts, accountId, onSelect: onSelectAccount }),
-          right: content,
-        }),
+        content,
       )
     }
 
@@ -5733,7 +6234,7 @@ window.__ModuleLoader__.load({
      * 全部页签共用的最右侧审批栏：
      * 默认只列待审批；点历史图标切到审批历史；历史里有返回按钮。
      */
-    function ApprovalsRail({ t, status, onRefresh }) {
+    function ApprovalsRail({ t, status, onRefresh, open, onClose }) {
       const RAIL_SPEC_APPROVALS = { initial: 280, min: 200, max: 520 }
       const [width, setWidth] = React.useState(() => storedWidth('approvalsRail', RAIL_SPEC_APPROVALS))
       const [dragging, setDragging] = React.useState(false)
@@ -5746,6 +6247,7 @@ window.__ModuleLoader__.load({
           return false
         }
       })
+      const isControlled = typeof open === 'boolean'
       const [busy, setBusy] = React.useState(null)
       const [note, setNote] = React.useState(null)
       const [selectedApproval, setSelectedApproval] = React.useState('')
@@ -5903,8 +6405,9 @@ window.__ModuleLoader__.load({
               note ? h('p', { style: styles.railEmpty }, note) : null,
             )
 
-      // 收起 = 整栏收成一条窄边，只留展开按钮与待审批数
-      if (collapsed) {
+      // 受控抽屉模式关闭时不占阅读宽度；非受控模式下收起为窄边条
+      if (isControlled && !open) return null
+      if (!isControlled && collapsed) {
         return h(
           'div',
           { style: { display: 'flex', flex: 'none', alignItems: 'stretch' } },
@@ -5924,13 +6427,14 @@ window.__ModuleLoader__.load({
               'button',
               {
                 type: 'button',
+                className: 'dm-btn',
                 style: styles.iconBtn,
                 title: t('expandHistory'),
                 'aria-label': t('expandHistory'),
                 'aria-expanded': 'false',
                 onClick: () => setCollapsed(false),
               },
-              '▸',
+              h(SvgIcon, { name: 'panelRight', size: 14 }),
             ),
           ),
         )
@@ -5966,19 +6470,21 @@ window.__ModuleLoader__.load({
           h(
             'div',
             { style: styles.railHeader },
+            h(ClockIcon, { size: 14 }),
             h('span', { style: styles.railHeaderTitle }, t('approvalHistory')),
             h('span', { style: styles.spacer }),
             h(
               'button',
               {
                 type: 'button',
+                className: 'dm-btn',
                 style: styles.iconBtn,
                 title: t('collapseHistory'),
                 'aria-label': t('collapseHistory'),
                 'aria-expanded': 'true',
-                onClick: () => setCollapsed(true),
+                onClick: () => (isControlled ? onClose && onClose() : setCollapsed(true)),
               },
-              '▾',
+              h(SvgIcon, { name: 'close', size: 13 }),
             ),
           ),
           h('div', { style: styles.railBody }, body),
@@ -6555,45 +7061,42 @@ window.__ModuleLoader__.load({
       const viewSwitcher = h(
         'div',
         {
-          role: 'tablist',
-          'aria-label': t('knowledge'),
           style: {
-            display: 'flex',
-            gap: 4,
             padding: '8px 10px',
-            borderBottom: '1px solid var(--dsw-alias-border-l1)',
+            borderBottom: '0.5px solid var(--dsw-alias-border-l1)',
             background: 'var(--dsw-alias-bg-layer-1)',
             flex: 'none',
           },
         },
-        [
-          { id: 'type', label: t('kbViewByType') },
-          { id: 'folder', label: t('kbViewByFolder') },
-        ].map((tab) => {
-          const active = viewMode === tab.id
-          return h(
-            'button',
-            {
-              key: tab.id,
-              type: 'button',
-              role: 'tab',
-              'aria-selected': active ? 'true' : 'false',
-              onClick: () => switchViewMode(tab.id),
-              style: {
-                flex: 1,
-                padding: '5px 10px',
-                borderRadius: 'var(--dsw-radius-sm)',
-                border: active ? '1px solid var(--dsw-alias-border-l1)' : '1px solid transparent',
-                background: active ? 'var(--dsw-alias-bg-base)' : 'transparent',
-                color: active ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-secondary)',
-                fontWeight: active ? 600 : 400,
-                fontSize: 12,
-                cursor: 'pointer',
+        h(
+          'div',
+          {
+            className: 'dm-segmented',
+            role: 'tablist',
+            'aria-label': t('knowledge'),
+            style: { width: '100%' },
+          },
+          [
+            { id: 'type', label: t('kbViewByType'), icon: 'book' },
+            { id: 'folder', label: t('kbViewByFolder'), icon: 'folder' },
+          ].map((tab) => {
+            const active = viewMode === tab.id
+            return h(
+              'button',
+              {
+                key: tab.id,
+                type: 'button',
+                role: 'tab',
+                className: 'dm-seg-btn',
+                'aria-selected': active ? 'true' : 'false',
+                onClick: () => switchViewMode(tab.id),
+                style: { flex: 1 },
               },
-            },
-            tab.label,
-          )
-        }),
+              h(SvgIcon, { name: tab.icon, size: 13 }),
+              tab.label,
+            )
+          }),
+        ),
       )
 
       const handleFolderDrop = (folderId) => (event) => {
@@ -6919,13 +7422,7 @@ window.__ModuleLoader__.load({
       return h(
         'div',
         { style: { display: 'flex', flex: 1, minHeight: 0 } },
-        h(SplitPane, {
-          storageKey: 'knowledge-accounts',
-          spec: RAIL_SPEC,
-          label: t('resize'),
-          left: h(AccountRail, { t, accounts, accountId, onSelect: onSelectAccount }),
-          right: content,
-        }),
+        content,
         pendingDelete
           ? h(ConfirmDialog, {
               t,
@@ -7840,14 +8337,21 @@ window.__ModuleLoader__.load({
           { style: styles.row },
           h('span', { style: styles.rowKey }, t('autoTriageEnable')),
           h(
-            'label',
-            { style: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, cursor: 'pointer' } },
-            h('input', {
-              type: 'checkbox',
-              checked: enabled,
-              onChange: (event) => setEnabled(event.target.checked),
-            }),
-            h('span', { style: styles.muted }, stateText),
+            'div',
+            { style: { display: 'inline-flex', alignItems: 'center', gap: 10, fontSize: 13 } },
+            h(
+              'button',
+              {
+                type: 'button',
+                role: 'switch',
+                'aria-checked': enabled ? 'true' : 'false',
+                'aria-label': t('autoTriageEnable'),
+                className: 'dm-switch',
+                onClick: () => setEnabled((prev) => !prev),
+              },
+              h('span', { className: 'dm-switch-thumb' }),
+            ),
+            h('span', { style: { ...styles.muted, margin: 0 } }, stateText),
           ),
         ),
         h(
@@ -7860,7 +8364,7 @@ window.__ModuleLoader__.load({
             spellCheck: false,
             placeholder: t('autoTriageSchedulePlaceholder'),
             onChange: (event) => setScheduleId(event.target.value),
-            style: { ...styles.textInput, flex: 1, minWidth: 0, padding: '4px 8px' },
+            style: { ...styles.textInput, flex: 1, minWidth: 0, padding: '5px 10px' },
           }),
         ),
         h(
@@ -7876,10 +8380,10 @@ window.__ModuleLoader__.load({
               step: 10,
               value: minSeconds,
               onChange: (event) => setMinSeconds(event.target.value),
-              style: { ...styles.textInput, width: 92, padding: '4px 8px' },
+              style: { ...styles.textInput, width: 92, padding: '5px 8px' },
             }),
             h('span', { style: styles.muted }, t('autoTriageSeconds')),
-            h('button', { type: 'button', style: styles.btnSmall, disabled: busy, onClick: save }, t('save')),
+            h('button', { type: 'button', className: 'dm-btn', style: styles.btnSmall, disabled: busy, onClick: save }, t('save')),
           ),
         ),
         h('p', { style: { ...styles.muted, margin: 0 } }, t('autoTriageHint')),
@@ -7894,26 +8398,71 @@ window.__ModuleLoader__.load({
       const core = (status && status.core) || {}
       const accounts = (status && status.accounts) || []
       const autoTriage = (status && status.autoTriage) || {}
+      const coreOk = core.state === 'ready'
       const autoTriageSummary = autoTriage.enabled
         ? autoTriage.attached
           ? `${t('autoTriageAttached')} (${autoTriage.scheduleId || '—'} · ${t('autoTriageSubmitted')} ${autoTriage.submittedCount ?? 0})`
           : t('autoTriageWaitingSchedule')
         : t('autoTriageDisabled')
+      const idleValue = (status && status.idle && status.idle.lastEventAt) || t('idleWaiting')
       return h(
         'div',
         { style: styles.reading },
         h(
           'div',
-          { style: { ...styles.card, ...styles.settingsBox } },
+          { className: 'dm-card', style: { ...styles.card, ...styles.settingsBox } },
           h('p', { style: styles.sectionTitle }, t('settingsStatus')),
-          h(Row, { label: t('coreState'), value: core.state || '—' }),
+          h(
+            'div',
+            { className: 'dm-bento-grid', 'data-settings-bento': 'true' },
+            h(
+              'div',
+              { className: 'dm-bento-tile' },
+              h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' } }, t('coreState')),
+              h(
+                'span',
+                { style: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 14, fontWeight: 600 } },
+                h('span', { style: styles.dot(coreOk) }),
+                core.state || '—',
+              ),
+              h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)', fontVariantNumeric: 'tabular-nums' } }, `v${core.version || '—'}`),
+            ),
+            h(
+              'div',
+              { className: 'dm-bento-tile' },
+              h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' } }, t('bentoSchema')),
+              h('span', { style: { fontSize: 14, fontWeight: 600, fontVariantNumeric: 'tabular-nums' } }, core.schemaVersion ? `v${core.schemaVersion}` : '—'),
+              h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, title: core.dbPath || '' }, t('coreDb')),
+            ),
+            h(
+              'div',
+              { className: 'dm-bento-tile' },
+              h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' } }, t('bentoIdle')),
+              h('span', { style: { fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, idleValue),
+              h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)' } }, `${accounts.length} ${t('accounts')}`),
+            ),
+            h(
+              'div',
+              { className: 'dm-bento-tile' },
+              h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' } }, t('bentoAutoTriage')),
+              h(
+                'span',
+                {
+                  style: {
+                    fontSize: 13,
+                    fontWeight: 600,
+                    color: autoTriage.enabled && autoTriage.attached ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-label-primary)',
+                  },
+                },
+                autoTriage.enabled ? (autoTriage.attached ? t('autoTriageAttached') : t('autoTriageWaitingSchedule')) : t('autoTriageDisabled'),
+              ),
+              h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)', fontVariantNumeric: 'tabular-nums' } }, `${t('autoTriageSubmitted')} ${autoTriage.submittedCount ?? 0}`),
+            ),
+          ),
           h(Row, { label: t('coreVersion'), value: core.version || '—' }),
           h(Row, { label: t('coreDb'), value: core.dbPath || '—' }),
           h(Row, { label: t('coreDataDir'), value: core.dataDir || '—' }),
-          h(Row, {
-            label: t('idleState'),
-            value: (status && status.idle && status.idle.lastEventAt) || t('idleWaiting'),
-          }),
+          h(Row, { label: t('idleState'), value: idleValue }),
           h(Row, { label: t('autoTriageState'), value: autoTriageSummary }),
           h(Row, { label: t('settingsCreds'), value: t('settingsCredsValue') }),
           core.error
@@ -7922,7 +8471,7 @@ window.__ModuleLoader__.load({
         ),
         h(
           'div',
-          { style: { ...styles.card, ...styles.settingsBox } },
+          { className: 'dm-card', style: { ...styles.card, ...styles.settingsBox } },
           h('p', { style: styles.sectionTitle }, t('settingsSync')),
           h(SyncIntervalField, { t, status, onRefresh }),
           h('p', { style: styles.sectionHead }, t('settingsAutoTriage')),
@@ -7941,83 +8490,317 @@ window.__ModuleLoader__.load({
         ),
         h(
           'div',
-          { style: { ...styles.card, ...styles.settingsBox } },
+          { className: 'dm-card', style: { ...styles.card, ...styles.settingsBox } },
           h('p', { style: styles.sectionTitle }, t('settingsAccounts')),
           accounts.length === 0 ? h('p', { style: { ...styles.muted, margin: 0 } }, t('accountsEmpty')) : null,
           accounts.map((account) => h(AccountRow, { key: account.id, t, account, onChanged: onRefresh })),
         ),
-        h('div', { style: { ...styles.card, ...styles.settingsBox } }, h(AccountForm, { t, onSaved: onRefresh })),
+        h('div', { className: 'dm-card', style: { ...styles.card, ...styles.settingsBox } }, h(AccountForm, { t, onSaved: onRefresh })),
       )
     }
 
-    // ---- 顶栏 --------------------------------------------------------------
-    function TopBar({ t, status, tab, onSync, syncing, query, onQueryChange, onCompose }) {
-      const searchKey = tab === 'knowledge' ? 'searchFilesPlaceholder' : 'searchPlaceholder'
+    // ---- 统一左侧分组导航栏 ------------------------------------------------
+    const NAV_GROUPS = [
+      {
+        id: 'ai',
+        titleKey: 'navGroupAi',
+        items: [
+          { id: 'todo', key: 'todo', icon: 'sparkles' },
+          { id: 'knowledge', key: 'knowledge', icon: 'book' },
+        ],
+      },
+      {
+        id: 'mail',
+        titleKey: 'navGroupMail',
+        items: [
+          { id: 'inbox', key: 'inbox', icon: 'inbox' },
+          { id: 'sent', key: 'sent', icon: 'send' },
+          { id: 'draftsMail', key: 'draftsMail', icon: 'draft' },
+          { id: 'deleted', key: 'deleted', icon: 'trash' },
+          { id: 'junk', key: 'junk', icon: 'shield' },
+        ],
+      },
+      {
+        id: 'tools',
+        titleKey: 'navGroupTools',
+        items: [
+          { id: 'templates', key: 'templates', icon: 'template' },
+          { id: 'contacts', key: 'contacts', icon: 'users' },
+        ],
+      },
+    ]
+
+    function LeftSidebar({ t, status, tab, onSelectTab, accountId, onSelectAccount, onCompose, mobileOpen, onCloseMobile }) {
+      const accounts = (status && status.accounts) || []
       const core = (status && status.core) || null
-      const ok = Boolean(core && core.state === 'ready')
-      const pending = (status && status.counters && status.counters.pendingAi) || 0
-      const label = core
-        ? ok
+      const coreOk = Boolean(core && core.state === 'ready')
+      const coreLabel = core
+        ? coreOk
           ? `Mail Core v${core.version || '?'}`
           : `Mail Core ${core.state}`
         : t('coreState')
-      const title = core && core.error ? `${core.error.code}: ${core.error.message}` : core ? core.dbPath : ''
+      const coreTitle = core && core.error ? `${core.error.code}: ${core.error.message}` : core ? core.dbPath : ''
+      const pendingTodos =
+        (status && status.todos && status.todos.pending && status.todos.pending.length) ||
+        (status && status.counters && status.counters.pendingAi) ||
+        0
+      const unreadCount = (status && status.counters && status.counters.unread) || 0
+
+      const pickTab = (id) => {
+        if (onSelectTab) onSelectTab(id)
+        if (onCloseMobile) onCloseMobile()
+      }
+
+      const accountLabel = (account) => (account.displayName ? account.displayName : account.address)
+
+      return h(
+        'aside',
+        {
+          className: mobileOpen ? 'dm-sidebar dm-sidebar-open' : 'dm-sidebar',
+          'aria-label': t('title'),
+          'data-mail-sidebar': 'true',
+        },
+        // 账户切换器
+        h(
+          'div',
+          { style: { display: 'flex', flexDirection: 'column', gap: 6, flex: 'none' } },
+          accounts.length === 0
+            ? h(
+                'div',
+                {
+                  style: {
+                    padding: '7px 10px',
+                    borderRadius: 10,
+                    background: 'var(--dsw-alias-bg-base)',
+                    border: '0.5px solid var(--dsw-alias-border-l1)',
+                    fontSize: 12,
+                    color: 'var(--dsw-alias-label-secondary)',
+                  },
+                },
+                t('noAccount'),
+              )
+            : h(
+                'select',
+                {
+                  className: 'dsh-mail-select',
+                  'aria-label': t('accountSwitcher'),
+                  value: accountId || '',
+                  onChange: (event) => onSelectAccount && onSelectAccount(event.target.value || null),
+                  style: {
+                    ...styles.textInput,
+                    width: '100%',
+                    padding: '7px 10px',
+                    fontSize: 12,
+                    fontWeight: 500,
+                    cursor: 'pointer',
+                  },
+                },
+                h('option', { value: '' }, t('allAccounts')),
+                accounts.map((account) => h('option', { key: account.id, value: account.id }, accountLabel(account))),
+              ),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'dm-btn-primary',
+              style: { width: '100%' },
+              onClick: () => {
+                if (onCompose) onCompose()
+                if (onCloseMobile) onCloseMobile()
+              },
+            },
+            h(SvgIcon, { name: 'pen', size: 14 }),
+            t('composeNew'),
+          ),
+        ),
+        // 分组导航（AI 协作 / 邮箱文件夹 / 工作区）
+        h(
+          'nav',
+          { className: 'dm-sidebar-scroll', role: 'tablist', 'aria-orientation': 'vertical', 'aria-label': t('title') },
+          NAV_GROUPS.map((group) =>
+            h(
+              'div',
+              { key: group.id, style: { display: 'flex', flexDirection: 'column', gap: 2 } },
+              h('div', { className: 'dm-nav-group-title' }, t(group.titleKey)),
+              group.items.map((item) => {
+                const active = tab === item.id
+                const count = item.id === 'todo' ? pendingTodos : item.id === 'inbox' ? unreadCount : 0
+                return h(
+                  'button',
+                  {
+                    key: item.id,
+                    type: 'button',
+                    role: 'tab',
+                    className: 'dm-nav-item',
+                    'aria-selected': active,
+                    onClick: () => pickTab(item.id),
+                  },
+                  h(SvgIcon, { name: item.icon, size: 15 }),
+                  h('span', { style: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, t(item.key)),
+                  count > 0
+                    ? h(
+                        'span',
+                        { className: item.id === 'todo' ? 'dm-nav-badge dm-nav-badge-alert' : 'dm-nav-badge' },
+                        String(count > 99 ? '99+' : count),
+                      )
+                    : null,
+                )
+              }),
+            ),
+          ),
+        ),
+        // 底部固定：设置 + Mail Core 健康状态
+        h(
+          'div',
+          { className: 'dm-sidebar-footer' },
+          h(
+            'button',
+            {
+              type: 'button',
+              role: 'tab',
+              className: 'dm-nav-item',
+              'aria-selected': tab === 'settings',
+              onClick: () => pickTab('settings'),
+            },
+            h(SvgIcon, { name: 'settings', size: 15 }),
+            h('span', null, t('settings')),
+          ),
+          h(
+            'div',
+            { style: { ...styles.pill(coreOk), width: '100%', justifyContent: 'flex-start', padding: '5px 10px' }, title: coreTitle },
+            h('span', { style: styles.dot(coreOk) }),
+            h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, coreLabel),
+          ),
+        ),
+      )
+    }
+
+    // ---- 精简顶栏 ----------------------------------------------------------
+    function TopBar({
+      t,
+      status,
+      tab,
+      onSync,
+      syncing,
+      query,
+      onQueryChange,
+      onCompose,
+      searchInputRef,
+      approvalsOpen,
+      onToggleApprovals,
+      onToggleMobileMenu,
+    }) {
+      const searchKey = tab === 'knowledge' ? 'searchFilesPlaceholder' : 'searchPlaceholder'
+      const pending = (status && status.counters && status.counters.pendingAi) || 0
+      const historyCount = (status && status.approvals && status.approvals.history && status.approvals.history.length) || 0
+      const activeMeta = NAV_GROUPS.flatMap((g) => g.items).find((it) => it.id === tab)
+      const viewTitle = tab === 'settings' ? t('settings') : activeMeta ? t(activeMeta.key) : t('title')
+      const viewIcon = tab === 'settings' ? 'settings' : activeMeta ? activeMeta.icon : 'mail'
       return h(
         'header',
         { style: styles.topbar },
-        h('h1', { style: styles.title }, t('title')),
+        onToggleMobileMenu
+          ? h(
+              'button',
+              {
+                type: 'button',
+                className: 'dm-btn dm-mobile-menu',
+                style: styles.iconBtn,
+                title: t('sidebarToggle'),
+                'aria-label': t('sidebarToggle'),
+                onClick: onToggleMobileMenu,
+              },
+              h(SvgIcon, { name: 'menu', size: 15 }),
+            )
+          : null,
         h(
-          'button',
-          { type: 'button', style: styles.iconBtn, title: t('composeNew'), 'aria-label': t('composeNew'), onClick: onCompose },
-          '＋',
+          'h1',
+          { style: styles.title },
+          h(SvgIcon, { name: viewIcon, size: 16 }),
+          h('span', null, viewTitle),
         ),
         h('span', { style: styles.spacer }),
         h(
           'div',
           { style: styles.searchWrap },
-          h(
-            'svg',
-            {
-              width: 13,
-              height: 13,
-              viewBox: '0 0 16 16',
-              fill: 'none',
-              stroke: 'currentColor',
-              strokeWidth: 1.4,
-              strokeLinecap: 'round',
-              'aria-hidden': true,
-            },
-            h('circle', { cx: 7, cy: 7, r: 4.2 }),
-            h('path', { d: 'M10.2 10.2L13.5 13.5' }),
-          ),
+          h(SvgIcon, { name: 'search', size: 13 }),
           h('input', {
+            ref: searchInputRef,
             style: styles.searchInput,
-            value: query,
+            value: query || '',
             placeholder: t(searchKey),
             'aria-label': t(searchKey),
-            onChange: (event) => onQueryChange(event.target.value),
+            onChange: (event) => onQueryChange && onQueryChange(event.target.value),
           }),
+          h('kbd', { className: 'dm-kbd', 'aria-hidden': true }, t('searchShortcutHint')),
         ),
+        h('span', { style: styles.spacer }),
         h('span', { style: styles.badge(pending > 0), title: t('pendingAi') }, `${t('pendingAi')} ${pending}`),
-        h('span', { style: styles.pill(ok), title }, h('span', { style: styles.dot(ok) }), label),
         h(
           'button',
-          { type: 'button', style: styles.iconBtn, onClick: onSync, disabled: syncing, title: t('refreshStatus'), 'aria-label': t('refreshStatus') },
-          h(RefreshIcon, {}),
+          {
+            type: 'button',
+            className: 'dm-btn',
+            style: styles.iconBtn,
+            onClick: onSync,
+            disabled: syncing,
+            title: t('refreshStatus'),
+            'aria-label': t('refreshStatus'),
+          },
+          h(RefreshIcon, { className: syncing ? 'dm-spin' : undefined }),
         ),
+        onToggleApprovals
+          ? h(
+              'button',
+              {
+                type: 'button',
+                className: 'dm-btn',
+                style: approvalsOpen
+                  ? { ...styles.btnSmall, color: 'var(--dsw-alias-state-business-primary)', borderColor: 'color-mix(in srgb, var(--dsw-alias-state-business-primary) 40%, transparent)' }
+                  : styles.btnSmall,
+                'aria-expanded': approvalsOpen ? 'true' : 'false',
+                title: t('approvalHistory'),
+                onClick: onToggleApprovals,
+              },
+              h(ClockIcon, { size: 13 }),
+              t('approvalsToggle'),
+              historyCount > 0 ? h('span', { style: styles.listCount }, String(historyCount)) : null,
+            )
+          : null,
       )
     }
 
     // ---- 面板 --------------------------------------------------------------
     function MailPanel({ t, hostActions, useTheme }) {
       const actions = hostActions || defaultHostActions
-      const theme = typeof useTheme === 'function' ? useTheme((s) => (s && s.resolved === 'light' ? 'light' : 'dark')) : 'dark'
+      const theme = typeof useTheme === 'function' ? useTheme(resolveThemeMode) : 'dark'
       const [tab, setTab] = React.useState('inbox')
       const [status, setStatus] = React.useState(null)
       const [error, setError] = React.useState(null)
       const [query, setQuery] = React.useState('')
       const [accountId, setAccountId] = React.useState(null)
       const [newCompose, setNewCompose] = React.useState(null)
+      const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false)
+      const [approvalsOpen, setApprovalsOpen] = React.useState(() => {
+        try {
+          return localStorage.getItem('dsh-mail:approvalsOpen') === '1'
+        } catch {
+          return false
+        }
+      })
+      const searchInputRef = React.useRef(null)
+
+      const toggleApprovals = () => {
+        setApprovalsOpen((prev) => {
+          const next = !prev
+          try {
+            localStorage.setItem('dsh-mail:approvalsOpen', next ? '1' : '0')
+          } catch {
+            // ignore
+          }
+          return next
+        })
+      }
 
       const load = React.useCallback(
         (signal) =>
@@ -8039,6 +8822,50 @@ window.__ModuleLoader__.load({
       }, [load])
 
       const refresh = () => load(new AbortController().signal)
+
+      // 面板级键盘快捷键：/ 聚焦搜索、c 新建邮件、j/k 切换邮件、Esc 关闭弹窗或抽屉
+      React.useEffect(() => {
+        if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined
+        const isTypingTarget = (target) => {
+          if (!target || typeof target !== 'object') return false
+          const tag = String(target.tagName || '').toUpperCase()
+          if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true
+          return Boolean(target.isContentEditable)
+        }
+        const onKeyDown = (event) => {
+          if (event.metaKey || event.ctrlKey || event.altKey) return
+          if (event.key === 'Escape') {
+            if (newCompose) {
+              setNewCompose(null)
+              return
+            }
+            if (mobileMenuOpen) {
+              setMobileMenuOpen(false)
+              return
+            }
+            if (approvalsOpen) {
+              setApprovalsOpen(false)
+            }
+            return
+          }
+          if (isTypingTarget(event.target)) return
+          if (event.key === '/') {
+            event.preventDefault()
+            if (searchInputRef.current && typeof searchInputRef.current.focus === 'function') {
+              searchInputRef.current.focus()
+            }
+          } else if (event.key === 'c') {
+            event.preventDefault()
+            setNewCompose({ mode: 'send', to: '', cc: '', subject: '', body: '' })
+          } else if (event.key === 'j' || event.key === 'k') {
+            if (typeof CustomEvent === 'function') {
+              window.dispatchEvent(new CustomEvent('dsh-mail:nav', { detail: { delta: event.key === 'j' ? 1 : -1 } }))
+            }
+          }
+        }
+        window.addEventListener('keydown', onKeyDown)
+        return () => window.removeEventListener('keydown', onKeyDown)
+      }, [newCompose, mobileMenuOpen, approvalsOpen])
 
       // 切换页签/账户时把上下文告诉宿主（选中邮件由各视图自己上报）
       React.useEffect(() => {
@@ -8160,6 +8987,8 @@ window.__ModuleLoader__.load({
       const activeAccountId =
         accountId || (status && status.accounts && status.accounts.length > 0 ? status.accounts[0].id : undefined)
 
+      const openNewCompose = () => setNewCompose({ mode: 'send', to: '', cc: '', subject: '', body: '' })
+
       let content
       if (tab === 'knowledge')
         content = h(KnowledgeView, { t, status, accountId, onSelectAccount: setAccountId, query: query.trim() })
@@ -8183,18 +9012,61 @@ window.__ModuleLoader__.load({
 
       const panelNode = h(
         'div',
-        { style: styles.panel },
-        h('style', { dangerouslySetInnerHTML: { __html: SELECT_CSS } }),
-        h(TopBar, {
+        { className: 'dm-root', style: styles.panel },
+        h('style', { dangerouslySetInnerHTML: { __html: DSH_MAIL_CSS } }),
+        mobileMenuOpen
+          ? h('div', { className: 'dm-sidebar-backdrop', onClick: () => setMobileMenuOpen(false) })
+          : null,
+        h(LeftSidebar, {
           t,
           status,
           tab,
-          onSync: syncAll,
-          syncing: syncingAll,
-          query,
-          onQueryChange: setQuery,
-          onCompose: () => setNewCompose({ mode: 'send', to: '', cc: '', subject: '', body: '' }),
+          onSelectTab: setTab,
+          accountId,
+          onSelectAccount: setAccountId,
+          onCompose: openNewCompose,
+          mobileOpen: mobileMenuOpen,
+          onCloseMobile: () => setMobileMenuOpen(false),
         }),
+        h(
+          'div',
+          { style: { flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' } },
+          h(TopBar, {
+            t,
+            status,
+            tab,
+            onSync: syncAll,
+            syncing: syncingAll,
+            query,
+            onQueryChange: setQuery,
+            onCompose: openNewCompose,
+            searchInputRef,
+            approvalsOpen,
+            onToggleApprovals: toggleApprovals,
+            onToggleMobileMenu: () => setMobileMenuOpen((prev) => !prev),
+          }),
+          error !== null
+            ? h(
+                'div',
+                { style: styles.errBox, role: 'alert' },
+                h('p', { style: styles.error }, `${t('failed')}: ${error}`),
+                h('button', { type: 'button', className: 'dm-btn', style: styles.btn, onClick: refresh }, t('retry')),
+              )
+            : status === null
+              ? h('p', { style: { padding: '20px', fontSize: 13, color: 'var(--dsw-alias-label-tertiary)' } }, t('loading'))
+              : h(
+                  'div',
+                  { style: styles.body },
+                  h('div', { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' } }, content),
+                  h(ApprovalsRail, {
+                    t,
+                    status,
+                    onRefresh: refresh,
+                    open: approvalsOpen,
+                    onClose: () => setApprovalsOpen(false),
+                  }),
+                ),
+        ),
         newCompose
           ? h(ComposeModal, {
               t,
@@ -8207,39 +9079,6 @@ window.__ModuleLoader__.load({
               onClose: () => setNewCompose(null),
             })
           : null,
-        h(
-          'nav',
-          { style: styles.navScroll, role: 'tablist', 'aria-label': t('title') },
-          TABS.map(([id, key]) =>
-            h(
-              'button',
-              {
-                key: id,
-                type: 'button',
-                role: 'tab',
-                'aria-selected': tab === id,
-                style: styles.tab(tab === id),
-                onClick: () => setTab(id),
-              },
-              t(key),
-            ),
-          ),
-        ),
-        error !== null
-          ? h(
-              'div',
-              { style: styles.errBox, role: 'alert' },
-              h('p', { style: styles.error }, `${t('failed')}: ${error}`),
-              h('button', { type: 'button', style: styles.btn, onClick: refresh }, t('retry')),
-            )
-          : status === null
-            ? h('p', { style: { padding: '20px', fontSize: 13, color: 'var(--dsw-alias-label-tertiary)' } }, t('loading'))
-            : h(
-                'div',
-                { style: styles.body },
-                h('div', { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' } }, content),
-                h(ApprovalsRail, { t, status, onRefresh: refresh }),
-              ),
       )
 
       return h(
@@ -8309,6 +9148,7 @@ window.__ModuleLoader__.load({
       __test: {
         MailPanel,
         MailBadge,
+        LeftSidebar,
         ConfirmDialog,
         AttachmentCard,
         MailTodoCard,
@@ -8340,6 +9180,11 @@ window.__ModuleLoader__.load({
         createHostActions,
         HostActionsContext,
         extractInlineSessionState,
+        resolveThemeMode,
+        AvatarBadge,
+        SvgIcon,
+        formatRelativeDate,
+        DSH_MAIL_CSS,
         API,
         ComposeModal,
         AgentMailComposer,
@@ -8349,6 +9194,7 @@ window.__ModuleLoader__.load({
         KnowledgeView,
         AiCard,
         SettingsView,
+        AutoTriageField,
         AccountForm,
         AccountRow,
         EmptyPane,
