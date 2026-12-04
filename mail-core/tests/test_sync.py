@@ -336,6 +336,49 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(status["lastSyncAt"], self.service.store.latest_sync_at())
         self.assertTrue(status["lastSyncAt"].endswith("Z"))
 
+    def test_unread_counter_only_counts_inbox_and_clears_when_marked_read(self):
+        with FakeImapServer(MESSAGES) as server:
+            account_id = self._add_account(server.port)
+            self._sync(account_id)
+
+        # Insert an unread message in Trash/Junk to verify it never inflates the INBOX unread counter.
+        self.service.store.insert_message(
+            account_id=account_id,
+            folder="Trash",
+            uidvalidity=1,
+            uid=999,
+            message_id="<trash-unread@example.com>",
+            subject="Trashed unread",
+            from_addr="spam@example.com",
+            to_addr="me@example.com",
+            cc_addr="",
+            date="2026-11-05T00:00:00Z",
+            snippet="spam",
+            body_text="spam",
+            body_html="",
+            size=100,
+            seen=False,
+        )
+        status = self.service.dispatch("sync.status", {})
+        self.assertEqual(status["counters"]["unread"], 3)
+        self.assertEqual(self.service.store.count_unread_messages(folder=None), 4)
+
+        inbox_msgs = self._list(accountId=account_id, folder="INBOX")["messages"]
+        self.service.dispatch(
+            "message.markSeen",
+            {"ids": [m["id"] for m in inbox_msgs], "seen": True},
+        )
+        after_read = self.service.dispatch("sync.status", {})
+        self.assertEqual(after_read["counters"]["unread"], 0)
+
+        # Marking one INBOX email back to unread increments the counter immediately.
+        self.service.dispatch(
+            "message.markSeen",
+            {"ids": [inbox_msgs[0]["id"]], "seen": False},
+        )
+        after_unread = self.service.dispatch("sync.status", {})
+        self.assertEqual(after_unread["counters"]["unread"], 1)
+
     # -- POP3 --------------------------------------------------------------
 
     def test_pop3_sync_is_idempotent(self):

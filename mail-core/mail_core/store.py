@@ -1944,10 +1944,16 @@ class Store:
         row = self._conn.execute("SELECT COUNT(*) AS n FROM messages").fetchone()
         return int(row["n"])
 
-    def count_unread_messages(self) -> int:
-        row = self._conn.execute(
-            "SELECT COUNT(*) AS n FROM messages WHERE seen = 0"
-        ).fetchone()
+    def count_unread_messages(self, folder: Optional[str] = "INBOX") -> int:
+        if folder:
+            row = self._conn.execute(
+                "SELECT COUNT(*) AS n FROM messages WHERE seen = 0 AND UPPER(folder) = UPPER(?)",
+                (folder,),
+            ).fetchone()
+        else:
+            row = self._conn.execute(
+                "SELECT COUNT(*) AS n FROM messages WHERE seen = 0"
+            ).fetchone()
         return int(row["n"])
 
     def list_message_uids(

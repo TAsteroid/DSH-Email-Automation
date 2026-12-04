@@ -3909,7 +3909,7 @@ window.__ModuleLoader__.load({
         agentChat ? h(AgentMailComposer, { t, message, accountId, onSend: onAgentSend, sending: agentBusy }) : null,
       )
     }
-    function InboxView({ t, status, onRefresh, accountId, onSelectAccount }) {
+    function InboxView({ t, status, onRefresh, onAdjustUnread, accountId, onSelectAccount }) {
       const accounts = (status && status.accounts) || []
       const bodyRef = React.useRef(null)
       const dragRef = React.useRef(null)
@@ -3949,13 +3949,31 @@ window.__ModuleLoader__.load({
 
       const bulkMark = async (seen) => {
         if (selection.count === 0 || bulkBusy) return
+        const pickedIds = [...selection.selected]
+        const pickedSet = new Set(pickedIds)
+        const delta = messages.reduce((acc, item) => {
+          if (!pickedSet.has(item.id)) return acc
+          if (seen && item.seen === false) return acc - 1
+          if (!seen && item.seen !== false) return acc + 1
+          return acc
+        }, 0)
         setBulkBusy(true)
+        if (delta !== 0) {
+          setMessages((prev) => prev.map((item) => (pickedSet.has(item.id) ? { ...item, seen } : item)))
+          if (detail && pickedSet.has(detail.id)) setDetail((prev) => (prev ? { ...prev, seen } : prev))
+          if (onAdjustUnread) onAdjustUnread(delta)
+        }
         try {
-          await call('/messages/seen', { ids: selection.selected, seen })
+          await call('/messages/seen', { ids: pickedIds, seen })
           selection.clear()
           await loadMessages()
+          if (onRefresh) await onRefresh()
         } catch (error) {
           setNote(error.message)
+          if (delta !== 0) {
+            await loadMessages()
+            if (onRefresh) void onRefresh()
+          }
         } finally {
           setBulkBusy(false)
         }
@@ -3968,6 +3986,7 @@ window.__ModuleLoader__.load({
           await call('/messages/move', { ids: selection.selected, folder })
           selection.clear()
           await loadMessages()
+          if (onRefresh) void onRefresh()
         } catch (error) {
           setNote(error.message)
         } finally {
@@ -3988,6 +4007,7 @@ window.__ModuleLoader__.load({
           }
           selection.clear()
           await loadMessages()
+          if (onRefresh) void onRefresh()
         } catch (error) {
           setNote(error.message)
         } finally {
@@ -4067,6 +4087,7 @@ window.__ModuleLoader__.load({
           setSelectedId(null)
           setDetail(null)
           await loadMessages()
+          if (onRefresh) void onRefresh()
           if (value && value.localOnly) setNote(t('deleteLocalOnly'))
         } catch (error) {
           setNote(error.message)
@@ -4088,6 +4109,7 @@ window.__ModuleLoader__.load({
         try {
           await call('/history/backfill', { accountId: target, folder: 'INBOX', before: oldest, limit: 50 })
           await loadMessages()
+          if (onRefresh) void onRefresh()
         } catch (error) {
           setNote(error.message)
         } finally {
@@ -4104,20 +4126,33 @@ window.__ModuleLoader__.load({
           folder: 'INBOX',
           tab: 'inbox',
         })
+        const known = messages.find((item) => item.id === id)
+        let optimisticRead = false
+        if (known && known.seen === false) {
+          optimisticRead = true
+          setMessages((prev) => prev.map((item) => (item.id === id ? { ...item, seen: true } : item)))
+          if (onAdjustUnread) onAdjustUnread(-1)
+        }
         try {
           const value = await call('/message', { id })
-          setDetail(value)
+          setDetail(value && optimisticRead ? { ...value, seen: true } : value)
           // 打开即视为已读：本地置 1，IMAP 账户顺带通知服务器
-          if (value && value.seen === false) {
+          if (optimisticRead || (value && value.seen === false)) {
+            if (!optimisticRead) {
+              setMessages((prev) => prev.map((item) => (item.id === id ? { ...item, seen: true } : item)))
+              if (onAdjustUnread) onAdjustUnread(-1)
+            }
             try {
               await call('/messages/read', { id })
-              setMessages((prev) => prev.map((item) => (item.id === id ? { ...item, seen: true } : item)))
             } catch {
               // 标记失败不影响阅读
+            } finally {
+              if (onRefresh) void onRefresh()
             }
           }
         } catch {
           setDetail(null)
+          if (optimisticRead && onRefresh) void onRefresh()
         }
       }
 
@@ -4131,6 +4166,7 @@ window.__ModuleLoader__.load({
             await call('/sync', { accountId: account.id, folder: 'INBOX', limit: 50 })
           }
           await loadMessages()
+          if (onRefresh) void onRefresh()
         } catch {
           // 同步失败保留原列表；错误由顶栏的 Core 状态反映
         } finally {
@@ -5351,7 +5387,8 @@ window.__ModuleLoader__.load({
             }
           }
           selection.clear()
-          await loadMessages()
+          await load(folder)
+          if (onRefresh) void onRefresh()
         } catch (error) {
           setNote(error.message)
         } finally {
@@ -5365,7 +5402,8 @@ window.__ModuleLoader__.load({
         try {
           await call('/messages/move', { ids: selection.selected, folder: target })
           selection.clear()
-          await loadMessages()
+          await load(folder)
+          if (onRefresh) void onRefresh()
         } catch (error) {
           setNote(error.message)
         } finally {
@@ -5405,6 +5443,7 @@ window.__ModuleLoader__.load({
           setSelectedId(null)
           setDetail(null)
           await load(folder)
+          if (onRefresh) void onRefresh()
           if (value && value.localOnly) setNote(t('deleteLocalOnly'))
         } catch (error) {
           setNote(error.message)
@@ -5487,8 +5526,6 @@ window.__ModuleLoader__.load({
           folder: folder || '',
           tab: storageKey,
         })
-        setSelectedId(id)
-        setDetail(null)
         try {
           const value = await call('/message', { id })
           setDetail(value)
@@ -5498,6 +5535,8 @@ window.__ModuleLoader__.load({
               setMessages((prev) => prev.map((item) => (item.id === id ? { ...item, seen: true } : item)))
             } catch {
               // 标记失败不影响阅读
+            } finally {
+              if (onRefresh) void onRefresh()
             }
           }
         } catch {
@@ -5511,6 +5550,7 @@ window.__ModuleLoader__.load({
         try {
           await call('/sync', { accountId: account.id, folder, limit: 50 })
           await load(folder)
+          if (onRefresh) void onRefresh()
         } catch (error) {
           setNote(error.message)
         } finally {
@@ -5535,6 +5575,7 @@ window.__ModuleLoader__.load({
             limit: 50,
           })
           await load(folder)
+          if (onRefresh) void onRefresh()
         } catch (error) {
           setNote(error.message)
         } finally {
@@ -6184,7 +6225,7 @@ window.__ModuleLoader__.load({
     }
 
     /** 搜索结果：查询非空时接管主区域。 */
-    function SearchView({ t, query, status }) {
+    function SearchView({ t, query, status, onRefresh }) {
       const accounts = (status && status.accounts) || []
       const accountAddress = accounts.length > 0 ? accounts[0].address : ''
       const [messages, setMessages] = React.useState([])
@@ -6223,6 +6264,8 @@ window.__ModuleLoader__.load({
               await call('/messages/read', { id })
             } catch {
               // 标记失败不影响阅读
+            } finally {
+              if (onRefresh) void onRefresh()
             }
           }
         } catch {
@@ -8840,18 +8883,32 @@ window.__ModuleLoader__.load({
         })
       }
 
-      const load = React.useCallback(
-        (signal) =>
-          call('/status', {}, signal)
-            .then((value) => {
-              setStatus(value)
-              setError(null)
-            })
-            .catch((e) => {
-              if (!signal || !signal.aborted) setError(e.message)
-            }),
-        [],
-      )
+      const statusReqSeq = React.useRef(0)
+
+      const load = React.useCallback((signal) => {
+        const seq = ++statusReqSeq.current
+        return call('/status', {}, signal)
+          .then((value) => {
+            if (seq !== statusReqSeq.current) return
+            setStatus(value)
+            setError(null)
+          })
+          .catch((e) => {
+            if (seq !== statusReqSeq.current) return
+            if (!signal || !signal.aborted) setError(e.message)
+          })
+      }, [])
+
+      const adjustUnread = React.useCallback((delta) => {
+        if (!delta) return
+        setStatus((prev) => {
+          if (!prev || !prev.counters) return prev
+          const current = Number(prev.counters.unread) || 0
+          const next = Math.max(0, current + delta)
+          if (next === current) return prev
+          return { ...prev, counters: { ...prev.counters, unread: next } }
+        })
+      }, [])
 
       React.useEffect(() => {
         const ac = new AbortController()
@@ -8859,7 +8916,7 @@ window.__ModuleLoader__.load({
         return () => ac.abort()
       }, [load])
 
-      const refresh = () => load(new AbortController().signal)
+      const refresh = React.useCallback(() => load(new AbortController().signal), [load])
 
       // 面板级键盘快捷键：/ 聚焦搜索、c 新建邮件、j/k 切换邮件、Esc 关闭弹窗或抽屉
       React.useEffect(() => {
@@ -9030,9 +9087,16 @@ window.__ModuleLoader__.load({
       let content
       if (tab === 'knowledge')
         content = h(KnowledgeView, { t, status, accountId, onSelectAccount: setAccountId, query: query.trim() })
-      else if (query.trim().length > 0) content = h(SearchView, { t, query: query.trim(), status })
+      else if (query.trim().length > 0) content = h(SearchView, { t, query: query.trim(), status, onRefresh: refresh })
       else if (tab === 'inbox')
-        content = h(InboxView, { t, status, onRefresh: refresh, accountId, onSelectAccount: setAccountId })
+        content = h(InboxView, {
+          t,
+          status,
+          onRefresh: refresh,
+          onAdjustUnread: adjustUnread,
+          accountId,
+          onSelectAccount: setAccountId,
+        })
       else if (tab === 'todo')
         content = h(TodoView, { t, status, accountId, onSelectAccount: setAccountId, onRefresh: refresh })
       else if (tab === 'sent')
