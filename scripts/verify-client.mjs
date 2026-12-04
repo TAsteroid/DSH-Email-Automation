@@ -312,6 +312,161 @@ async function runShimPass() {
       }
     }
   }
+
+  // 回归测试：收件箱打开未读邮件 / 多选标为已读 / 多选标为未读，均应立刻同步插件左侧栏收件箱角标与 DSH 左侧栏邮箱角标
+  const InboxView = module.__test && module.__test.InboxView
+  const LeftSidebar = module.__test && module.__test.LeftSidebar
+  const createBadgeStore = module.__test && module.__test.createBadgeStore
+  check(Boolean(InboxView && LeftSidebar && createBadgeStore), '未导出 InboxView / LeftSidebar / createBadgeStore')
+  if (InboxView && LeftSidebar && createBadgeStore) {
+    const prevFetch = globalThis.fetch
+    let serverMessages = [
+      { id: 'm_unread_1', subject: '待读报价', fromAddr: 'boss@b.com', date: '2026-12-04T08:00:00Z', seen: false },
+    ]
+    let unreadCounter = 1
+    let refreshCalls = 0
+    const deltas = []
+    const badgeStore = createBadgeStore()
+    badgeStore.setCount(unreadCounter)
+
+    const currentStatus = () => ({
+      ...statusPayload,
+      accounts: [{ id: 'a1', address: 'me@example.com' }],
+      todos: { pending: [] },
+      attachments: { pending: [] },
+      counters: { ...statusPayload.counters, messages: serverMessages.length, unread: unreadCounter },
+    })
+
+    const applyDelta = (delta) => {
+      deltas.push(delta)
+      unreadCounter = Math.max(0, unreadCounter + delta)
+      badgeStore.setCount(unreadCounter)
+    }
+
+    const onRefresh = async () => {
+      refreshCalls += 1
+      unreadCounter = serverMessages.filter((m) => m.seen === false).length
+      badgeStore.setCount(unreadCounter)
+    }
+
+    globalThis.fetch = async (url, init) => {
+      const u = String(url)
+      const bodyStr = init && init.body ? String(init.body) : ''
+      fetchCalls.push({ url: u, body: bodyStr })
+      if (u.endsWith('/messages')) {
+        return { ok: true, status: 200, json: async () => ({ ok: true, value: { messages: serverMessages.map((m) => ({ ...m })) } }) }
+      }
+      if (u.endsWith('/message')) {
+        const parsed = bodyStr ? JSON.parse(bodyStr) : {}
+        const found = serverMessages.find((m) => m.id === parsed.id) || serverMessages[0]
+        return { ok: true, status: 200, json: async () => ({ ok: true, value: { ...found, text: 'hello' } }) }
+      }
+      if (u.endsWith('/messages/read')) {
+        const parsed = bodyStr ? JSON.parse(bodyStr) : {}
+        serverMessages = serverMessages.map((m) => (m.id === parsed.id ? { ...m, seen: true } : m))
+        return { ok: true, status: 200, json: async () => ({ ok: true, value: { seen: true, remote: true } }) }
+      }
+      if (u.endsWith('/messages/seen')) {
+        const parsed = bodyStr ? JSON.parse(bodyStr) : {}
+        const idSet = new Set(parsed.ids || [])
+        serverMessages = serverMessages.map((m) => (idSet.has(m.id) ? { ...m, seen: Boolean(parsed.seen) } : m))
+        return { ok: true, status: 200, json: async () => ({ ok: true, value: { updated: idSet.size, skipped: 0, remote: true } }) }
+      }
+      if (u.endsWith('/folders')) {
+        return { ok: true, status: 200, json: async () => ({ ok: true, value: { folders: [{ name: 'INBOX' }] } }) }
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true, value: currentStatus() }) }
+    }
+
+    try {
+      const renderInbox = () =>
+        render(
+          reactShim.createElement(InboxView, {
+            t,
+            status: currentStatus(),
+            onRefresh,
+            onAdjustUnread: applyDelta,
+            accountId: null,
+          }),
+        )
+
+      let inboxTree = renderInbox()
+      for (let pass = 0; pass < 6 && (pendingEffects.length > 0 || dirty); pass += 1) {
+        pendingEffects.splice(0).forEach((effect) => effect())
+        await flush()
+        await flush()
+        inboxTree = renderInbox()
+      }
+
+      // 1) 点击打开未读邮件 → 立刻标为已读并把两个角标归零
+      const mailBtn = findButtonByText(inboxTree, '待读报价')
+      check(Boolean(mailBtn), '[收件箱角标] 应渲染未读邮件行')
+      if (mailBtn && typeof mailBtn.props.onClick === 'function') {
+        await mailBtn.props.onClick()
+        inboxTree = renderInbox()
+        check(deltas[0] === -1, `[收件箱角标] 打开未读邮件应立刻乐观扣减未读数 -1，实际 ${deltas[0]}`)
+        check(refreshCalls >= 1, `[收件箱角标] 打开未读邮件后应触发 onRefresh，实际 ${refreshCalls}`)
+        check(badgeStore.getSnapshot() === 0, `[收件箱角标] 所有未读变已读后 DSH 侧栏角标应为 0，实际 ${badgeStore.getSnapshot()}`)
+        const sidebarAfterRead = render(reactShim.createElement(LeftSidebar, { t, status: currentStatus(), tab: 'inbox' }))
+        const inboxNavAfterRead = findButtonByText(sidebarAfterRead, 't:mail.inbox')
+        check(
+          Boolean(inboxNavAfterRead) && !texts(inboxNavAfterRead).includes('1'),
+          '[收件箱角标] 所有未读变已读后插件左侧栏收件箱角标应消失',
+        )
+      }
+
+      // 2) 勾选已读邮件 → 点击「标为未读」→ 两个角标立刻涨回 1
+      const cbs1 = []
+      walk(inboxTree, (el) => {
+        if (el.type === 'input' && el.props && el.props.type === 'checkbox' && typeof el.props.onChange === 'function') {
+          cbs1.push(el)
+        }
+      })
+      check(cbs1.length >= 2, `[收件箱角标] 应渲染复选框，实际 ${cbs1.length}`)
+      if (cbs1.length > 0) {
+        cbs1[0].props.onChange()
+        inboxTree = renderInbox()
+        const markUnreadBtn = findButtonByText(inboxTree, 't:mail.markUnread')
+        check(Boolean(markUnreadBtn) && !markUnreadBtn.props.disabled, '[收件箱角标] 勾选后「标为未读」按钮应可用')
+        if (markUnreadBtn) {
+          const prevRefreshes = refreshCalls
+          await markUnreadBtn.props.onClick()
+          inboxTree = renderInbox()
+          check(deltas.includes(1), `[收件箱角标] 标为未读应立刻乐观增加未读数 +1，实际 ${JSON.stringify(deltas)}`)
+          check(refreshCalls > prevRefreshes, '[收件箱角标] 标为未读完成后应触发 onRefresh')
+          check(badgeStore.getSnapshot() === 1, `[收件箱角标] 标为未读后 DSH 侧栏角标应为 1，实际 ${badgeStore.getSnapshot()}`)
+          const sidebarAfterUnread = render(reactShim.createElement(LeftSidebar, { t, status: currentStatus(), tab: 'inbox' }))
+          const inboxNavAfterUnread = findButtonByText(sidebarAfterUnread, 't:mail.inbox')
+          check(
+            Boolean(inboxNavAfterUnread) && texts(inboxNavAfterUnread).includes('1'),
+            '[收件箱角标] 标为未读后插件左侧栏收件箱角标应显示 1',
+          )
+        }
+      }
+
+      // 3) 再勾选未读邮件 → 点击「标为已读」→ 两个角标再次立刻归零
+      const cbs2 = []
+      walk(inboxTree, (el) => {
+        if (el.type === 'input' && el.props && el.props.type === 'checkbox' && typeof el.props.onChange === 'function') {
+          cbs2.push(el)
+        }
+      })
+      if (cbs2.length > 0) {
+        cbs2[0].props.onChange()
+        inboxTree = renderInbox()
+        const markReadBtn = findButtonByText(inboxTree, 't:mail.markRead')
+        check(Boolean(markReadBtn) && !markReadBtn.props.disabled, '[收件箱角标] 勾选后「标为已读」按钮应可用')
+        if (markReadBtn) {
+          const prevRefreshes = refreshCalls
+          await markReadBtn.props.onClick()
+          check(refreshCalls > prevRefreshes, '[收件箱角标] 批量标为已读完成后应触发 onRefresh')
+          check(badgeStore.getSnapshot() === 0, `[收件箱角标] 批量标为已读后 DSH 侧栏角标应归零，实际 ${badgeStore.getSnapshot()}`)
+        }
+      }
+    } finally {
+      globalThis.fetch = prevFetch
+    }
+  }
 }
 
 // ===========================================================================

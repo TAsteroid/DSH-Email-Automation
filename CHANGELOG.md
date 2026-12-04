@@ -4,6 +4,17 @@
 
 ---
 
+## Unreleased
+
+### 问题修复
+
+- **修复收件箱标记已读/未读后角标未即时更新**：
+  - `InboxView` 打开未读邮件（`selectMessage`）以及多选「标为已读 / 标为未读」（`bulkMark`）现会**立即乐观更新** `status.counters.unread` 并在请求完成后调用 `onRefresh()` 与后端对账，同步更新插件左侧栏「收件箱」角标与 DSH 左侧栏邮箱角标（所有未读变已读后立刻消失，标为未读后立刻出现）；同时补齐 `InboxView` / `FolderView` / `SearchView` 在阅读、删除、移动、同步与历史回溯后的状态刷新。
+  - 修复 `FolderView` 的 `bulkDelete` / `bulkMove` 中误调用 `loadMessages()`（应为 `load(folder)`）的问题。
+  - `mail_core/store.py` 的 `count_unread_messages()` 默认限定统计 `INBOX` 未读邮件（避免已删除/垃圾邮件中的未读邮件导致收件箱已全部已读时仍残留幽灵角标）。
+
+---
+
 ## v0.5.0-beta.2 — 待跟进多选已处理修复与文案补全（Pre-release）
 
 > 基于 `v0.5.0-beta.1` 的预发布修复版，修复待跟进多选「已处理」对附件待办无效、左侧栏「草稿箱」标签错显示为 `draftsMail`、5 条缺失中文文案及待跟进计数角标问题。
