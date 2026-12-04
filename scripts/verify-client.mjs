@@ -289,19 +289,29 @@ function runRealReactPass() {
     check(loading.includes('t:mail.loading'), '[真实渲染] 面板首屏应为加载态')
     check(loading.includes('t:mail.title'), '[真实渲染] 面板应包含标题')
 
+    const emptySidebar = renderToStaticMarkup(h(views.LeftSidebar, { t, status: statusPayload, tab: 'inbox' }))
+    check(emptySidebar.includes('t:mail.noAccount'), '[真实渲染] 统一左侧栏无账户时应显示空账户态')
+    check(emptySidebar.includes('t:mail.composeNew'), '[真实渲染] 统一左侧栏应有「撰写新邮件」主按钮')
+    check(
+      emptySidebar.includes('t:mail.navGroupAi') &&
+        emptySidebar.includes('t:mail.navGroupMail') &&
+        emptySidebar.includes('t:mail.navGroupTools'),
+      '[真实渲染] 统一左侧栏应包含三组导航分组',
+    )
+
     const emptyInbox = renderToStaticMarkup(h(views.InboxView, { t, status: statusPayload }))
-    check(emptyInbox.includes('t:mail.noAccount'), '[真实渲染] 无账户时应显示空账户态')
     check(emptyInbox.includes('t:mail.noMessages'), '[真实渲染] 空收件箱文案缺失')
     check(emptyInbox.includes('t:mail.aiPanel'), '[真实渲染] 右侧 AI 分析卡片缺失')
 
-    const withAccount = renderToStaticMarkup(
-      h(views.InboxView, {
+    const sidebarWithAccount = renderToStaticMarkup(
+      h(views.LeftSidebar, {
         t,
         status: { ...statusPayload, accounts: [{ id: 'a1', address: 'me@example.com' }] },
+        tab: 'inbox',
       }),
     )
-    check(withAccount.includes('me@example.com'), '[真实渲染] 有账户时应显示账户地址')
-    check(!withAccount.includes('t:mail.noAccount'), '[真实渲染] 有账户时不应再显示空账户态')
+    check(sidebarWithAccount.includes('me@example.com'), '[真实渲染] 有账户时左侧栏应显示账户地址')
+    check(!sidebarWithAccount.includes('t:mail.noAccount'), '[真实渲染] 有账户时不应再显示空账户态')
 
     const settings = renderToStaticMarkup(h(views.SettingsView, { t, status: statusPayload }))
     check(settings.includes('C:\\data\\mail.db'), '[真实渲染] 设置页应回显 Core 数据库路径')
@@ -342,11 +352,10 @@ function runRealReactPass() {
     check(icon.includes('width="20"'), '[真实渲染] 侧栏图标应接收 size')
     check(icon.includes('svg'), '[真实渲染] 侧栏图标应为 svg')
 
-    // 分隔条与默认宽度
+    // 统一左侧栏后，收件箱为列表｜阅读两栏（1 条分隔条）
     const separators = (emptyInbox.match(/role="separator"/g) || []).length
-    check(separators === 2, `[真实渲染] 收件箱应有 2 个分隔条，实际 ${separators}`)
+    check(separators === 1, `[真实渲染] 收件箱应有 1 个分隔条（列表｜阅读），实际 ${separators}`)
     if (views.LAYOUT) {
-      check(emptyInbox.includes(`width:${views.LAYOUT.RAIL_DEFAULT}px`), '[真实渲染] 账户列应使用默认宽度')
       check(emptyInbox.includes(`width:${views.LAYOUT.LIST_DEFAULT}px`), '[真实渲染] 列表列应使用默认宽度')
 
       const { clampWidth, LAYOUT } = views
@@ -360,11 +369,11 @@ function runRealReactPass() {
       failures.push('client 模块没有导出 LAYOUT 常量')
     }
 
-    // 各页骨架：能渲染、且恰好一条分隔条
+    // 各页骨架：统一左侧栏后均为两栏（恰好 1 条分隔条）
     const viewCases = [
-      ['待跟进', views.TodoView, 't:mail.aiEmptyTitle', 2],
+      ['待跟进', views.TodoView, 't:mail.aiEmptyTitle', 1],
       ['草稿箱', views.DraftsView, 't:mail.draftDetailTitle', 1],
-      ['知识库', views.KnowledgeView, 't:mail.kbDocs', 2],
+      ['知识库', views.KnowledgeView, 't:mail.kbDocs', 1],
     ]
     for (const [label, View, needle, expectedSplitters] of viewCases) {
       const markup = renderToStaticMarkup(h(View, { t, status: statusPayload }))
@@ -634,58 +643,61 @@ function runRealReactPass() {
       '[气泡] 最新一封应排在最上方',
     )
 
-    // 发件箱页签位置：待跟进 < 发件箱 < 草稿箱
+    // 统一左侧栏分组顺序：AI 协作（待跟进 < 知识库）< 邮箱文件夹（收件箱 < 发件箱 < 草稿箱 < 已删除 < 垃圾邮件）< 工作区（模板 < 通讯录）< 设置
     const todoAt = pageMarkup.indexOf('t:mail.todo')
     const sentAt = pageMarkup.indexOf('t:mail.sent')
     const draftsAt = pageMarkup.indexOf('t:mail.drafts')
     check(
       todoAt >= 0 && sentAt > todoAt && draftsAt > sentAt,
-      '[真实渲染] 页签顺序应为 待跟进 < 发件箱 < 草稿箱',
+      '[真实渲染] 导航顺序应为 待跟进 < 发件箱 < 草稿箱',
     )
 
     const sentMarkup = renderToStaticMarkup(h(views.SentView, { t, status: statusPayload }))
     check(sentMarkup.includes('t:mail.sent'), '[真实渲染] 发件箱页应渲染')
 
-    // 新增页签与顺序
     const inboxTabAt = pageMarkup.indexOf('t:mail.inbox')
     const todoTabAt = pageMarkup.indexOf('t:mail.todo')
     check(todoTabAt >= 0 && inboxTabAt > todoTabAt, '[真实渲染] 待跟进应排在收件箱之前')
     check(pageMarkup.includes('t:mail.searchPlaceholder'), '[真实渲染] 顶栏应有搜索框')
-    const orderKeys = ['t:mail.sent', 't:mail.deleted', 't:mail.junk', 't:mail.templates', 't:mail.contacts', 't:mail.knowledge']
+    const orderKeys = ['t:mail.todo', 't:mail.knowledge', 't:mail.inbox', 't:mail.sent', 't:mail.draftsMail', 't:mail.deleted', 't:mail.junk', 't:mail.templates', 't:mail.contacts', 't:mail.settings']
     const positions = orderKeys.map((key) => pageMarkup.indexOf(key))
     check(pageMarkup.indexOf('t:mail.historyMail') < 0, '[真实渲染] 历史邮件页签已移除')
     check(pageMarkup.indexOf('t:mail.ai') < 0, '[真实渲染] AI 工作台页签已并入待跟进')
     check(
       positions.every((position, index) => position >= 0 && (index === 0 || position > positions[index - 1])),
-      '[真实渲染] 页签顺序应为 发件箱 < 已删除 < 垃圾邮件 < 模板 < 通讯录 < 知识库',
+      '[真实渲染] 统一左侧栏分组顺序应为 待跟进 < 知识库 < 收件箱 < 发件箱 < 草稿箱 < 已删除 < 垃圾邮件 < 模板 < 通讯录 < 设置',
     )
 
-    // 账户显示名优先；待跟进按账户分组
+    // 账户显示名优先（统一由 LeftSidebar 托管账户切换器）
     const twoAccounts = [
       { id: 'a1', address: 'one@b.com', displayName: '工作邮箱' },
       { id: 'a2', address: 'two@b.com', displayName: '' },
     ]
-    const inboxWithNames = renderToStaticMarkup(
-      h(views.InboxView, { t, status: { ...statusPayload, accounts: twoAccounts } }),
+    const sidebarWithNames = renderToStaticMarkup(
+      h(views.LeftSidebar, { t, status: { ...statusPayload, accounts: twoAccounts }, tab: 'inbox' }),
     )
-    check(inboxWithNames.includes('工作邮箱'), '[真实渲染] 有显示名称时应显示名称')
-    check(!inboxWithNames.includes('one@b.com'), '[真实渲染] 有显示名称时不再显示地址')
-    check(inboxWithNames.includes('two@b.com'), '[真实渲染] 没有显示名称时回落到地址')
-    check(inboxWithNames.includes('t:mail.allAccounts'), '[真实渲染] 收件箱账户栏应有「全部账户」')
+    check(sidebarWithNames.includes('工作邮箱'), '[真实渲染] 左侧栏账户选择器有显示名称时应显示名称')
+    check(!sidebarWithNames.includes('one@b.com'), '[真实渲染] 有显示名称时不再显示地址')
+    check(sidebarWithNames.includes('two@b.com'), '[真实渲染] 没有显示名称时回落到地址')
+    check(sidebarWithNames.includes('t:mail.allAccounts'), '[真实渲染] 左侧栏账户选择器应有「全部账户」')
+
+    // 独立 AccountRail 组件仍保留兼容并带 aria-pressed
+    const accountRailMarkup = renderToStaticMarkup(
+      h(views.AccountRail, { t, accounts: twoAccounts, accountId: null, onSelect: () => {} }),
+    )
     check(
-      (inboxWithNames.match(/aria-pressed="(true|false)"/g) || []).length >= 2,
-      '[真实渲染] 账户栏应渲染为可点击按钮（带 aria-pressed）',
+      (accountRailMarkup.match(/aria-pressed="(true|false)"/g) || []).length >= 2,
+      '[真实渲染] AccountRail 应渲染为可点击按钮（带 aria-pressed）',
     )
 
     const todoWithAccounts = renderToStaticMarkup(
       h(views.TodoView, { t, status: { ...statusPayload, accounts: twoAccounts } }),
     )
-    check(todoWithAccounts.includes('t:mail.allAccounts'), '[真实渲染] 待跟进应有全部账户项')
-    check(todoWithAccounts.includes('工作邮箱'), '[真实渲染] 待跟进账户栏应显示名称')
+    check(todoWithAccounts.includes('工作邮箱'), '[真实渲染] 待跟进分组标题应显示账户名称')
     const todoSplitters = (todoWithAccounts.match(/role="separator"/g) || []).length
-    check(todoSplitters === 2, `[真实渲染] 待跟进应有两处分隔条（账户栏与列表），实际 ${todoSplitters}`)
+    check(todoSplitters === 1, `[真实渲染] 待跟进统一左侧栏后应为列表｜工作卡 1 处分隔条，实际 ${todoSplitters}`)
 
-    // 其它页签也带账户栏
+    // 其它视图同样为两栏（1 处分隔条）
     for (const [label, View] of [
       ['发件箱', views.SentView],
       ['模板', views.TemplatesView],
@@ -694,12 +706,11 @@ function runRealReactPass() {
       const markup = renderToStaticMarkup(
         h(View, { t, status: { ...statusPayload, accounts: twoAccounts }, accountId: null, onSelectAccount: () => {} }),
       )
-      check(markup.includes('t:mail.allAccounts'), `[真实渲染] ${label} 应有账户栏`)
       const splitters = (markup.match(/role="separator"/g) || []).length
-      check(splitters >= 2, `[真实渲染] ${label} 应至少有账户栏与内容两处分隔条，实际 ${splitters}`)
+      check(splitters === 1, `[真实渲染] ${label} 统一左侧栏后应有 1 处分隔条，实际 ${splitters}`)
     }
 
-    check(pageMarkup.includes('t:mail.composeNew'), '[真实渲染] 顶栏应有新建邮件按钮')
+    check(pageMarkup.includes('t:mail.composeNew'), '[真实渲染] 面板应有新建邮件主按钮')
 
     // 附件并入所属邮件：不再单独成项
     const todoWithAttachment = renderToStaticMarkup(
@@ -828,7 +839,9 @@ function runRealReactPass() {
         selectedId: 'm1',
       }),
     )
-    check(unreadMarkup.includes('•'), '[真实渲染] 未读邮件应有未读标记')
+    check(unreadMarkup.includes('data-unread="true"'), '[真实渲染] 未读邮件应有未读标记')
+    check(unreadMarkup.includes('dm-avatar'), '[真实渲染] 邮件列表应渲染发件人头像圆标')
+    check(unreadMarkup.includes('t:mail.filterAll') && unreadMarkup.includes('t:mail.filterUnread'), '[真实渲染] 邮件列表头应有全部/仅未读分段切换')
 
     const todoMarkup = renderToStaticMarkup(
       h(views.MailTodoCard, {
@@ -979,6 +992,36 @@ function runRealReactPass() {
     )
     check(agentWithSession.includes('t:mail.agentInlineLive'), '[真实渲染] 绑定会话后应显示内联实时状态标签')
     check(agentWithSession.includes('t:mail.agentInlineOpenFull'), '[真实渲染] 绑定会话后应显示「打开完整会话」按钮')
+
+    // PR 3/3: Modern Soft Workspace × DSH 0.2.3 设计系统与无障碍验收
+    const css = String(views.DSH_MAIL_CSS || '')
+    check(css.includes('.dm-card') && css.includes('.dm-elevated') && css.includes('.dm-ai-dock'), '[DSH 样式] 应注入 .dm-card / .dm-elevated / .dm-ai-dock 作用域类')
+    check(css.includes(':focus-visible'), '[DSH 样式] 应包含 :focus-visible 键盘焦点环')
+    check(css.includes('@media (hover: hover)'), '[DSH 样式] 悬停规则必须包在 @media (hover: hover) 内')
+    check(css.includes('prefers-reduced-motion'), '[DSH 样式] 应尊重 prefers-reduced-motion 减弱动效')
+    check(css.includes('0.5px solid'), '[DSH 样式] 应使用 0.5px 发丝中性边框')
+    check(css.includes('corner-shape:round'), '[DSH 样式] 圆形/胶囊圆角应配对 corner-shape: round')
+    check(!css.includes('body[data-ds-dark-theme]'), '[DSH 样式] 不得使用官方已弃用的 body[data-ds-dark-theme] 选择器')
+    check(!/\#[0-9a-fA-F]{3,8}\b/.test(css), '[DSH 样式] 作用域样式表不得包含硬编码十六进制色值')
+
+    // useTheme 主题读取修复：优先 active.colorScheme，回退 resolved
+    check(views.resolveThemeMode({ active: { colorScheme: 'light' }, resolved: 'dark' }) === 'light', '[主题] 应优先读取 active.colorScheme=light')
+    check(views.resolveThemeMode({ active: { colorScheme: 'dark' }, resolved: 'light' }) === 'dark', '[主题] 应优先读取 active.colorScheme=dark')
+    check(views.resolveThemeMode({ resolved: 'light' }) === 'light', '[主题] 无 active 字段时应回退到 resolved')
+
+    // SettingsView 4 格 Bento 状态卡 + AutoTriageField role="switch"
+    check(settingsAutoTriage.includes('data-settings-bento="true"'), '[真实渲染] 设置页应渲染 4 格 Bento 运行状态卡')
+    check(settingsAutoTriage.includes('role="switch"') && settingsAutoTriage.includes('aria-checked="true"'), '[真实渲染] AutoTriage 开关应使用 role="switch" 与 aria-checked')
+
+    // ApprovalsRail 受控抽屉：关闭时不占阅读宽度，展开时不带硬编码十六进制色值
+    const closedRail = renderToStaticMarkup(h(views.ApprovalsRail, { t, status: statusPayload, open: false, onClose: () => {} }))
+    check(closedRail === '', '[真实渲染] 审批抽屉关闭时不应占据布局宽度')
+    check(!historyMarkup.includes('#3fb950') && !historyMarkup.includes('#f85149'), '[DSH 样式] 审批状态徽章不得硬编码十六进制色值')
+
+    // 头像圆标与相对时间
+    const avatarHtml = renderToStaticMarkup(h(views.AvatarBadge, { label: 'Alice Chen <alice@example.com>' }))
+    check(avatarHtml.includes('>AC<') && avatarHtml.includes('dm-avatar'), '[真实渲染] AvatarBadge 应提取双字母首字')
+    check(views.formatRelativeDate(new Date().toISOString(), t).includes(':'), '[时间] 当日邮件应格式化为 HH:mm')
   } finally {
     console.error = originalError
   }

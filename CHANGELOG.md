@@ -8,6 +8,10 @@
 
 ### 修复与改进
 
+- **Modern Soft Workspace × DSH 0.2.3 全量 UI 重设计**：
+  - **统一左侧分组导航与精简顶栏**：新增 `LeftSidebar` 将原顶部 10 个平铺页签与各视图重复的 `AccountRail` 合并为账户切换器 +「撰写新邮件」主色按钮 + 3 组导航（AI 协作 / 邮箱文件夹 / 工作区）+ 底部固定「设置」与 Mail Core 状态胶囊，窄屏（`<768px`）自动切换为抽屉；精简 `TopBar` 为视图标题 + 居中搜索框（带 `/` 快捷键提示）+ 旋转同步按钮 + 右侧可折叠审批抽屉开关，收件箱/待跟进/发件箱/知识库/模板/通讯录统一释放为高可读两栏阅读布局。
+  - **严格对齐 DSH 0.2.3 `web-styling.zh.md` 规范**：以作用域样式表 `DSH_MAIL_CSS`（`.dm-*`）取代 `SELECT_CSS`，彻底移除已弃用的 `body[data-ds-dark-theme]` 与界面中全部硬编码十六进制色值（审批徽章、角标、头像均改用 `--dsw-alias-*` + `color-mix()`）；平面边框统一 `0.5px` 发丝边，弹窗浮层改用 `border: 0` + `--dsw-elevation-prominent`，圆形/胶囊配对 `corner-shape: round`，补全 `@media (hover: hover)`、`:focus-visible` 与 `@media (prefers-reduced-motion: reduce)`；修复 `useTheme` 优先读取 `active.colorScheme ?? resolved`。
+  - **视觉工艺与交互细节**：新增 20+ 统一 16px 内联 SVG 图标集（`SvgIcon`）、发件人哈希语义色标头像（`AvatarBadge`）、中英双语相对时间（`formatRelativeDate`）、邮件列表「全部 / 仅未读」分段过滤与 3px 选中指示条、设置页 4 格 Bento 运行状态卡、`AutoTriageField` `role="switch"` 现代开关，以及全局快捷键（`j`/`k` 切邮件、`/` 聚焦搜索、`c` 撰写、`Esc` 关闭弹窗或抽屉）。
 - **知识库新增自定义文件夹视图（与按类型分类并行）**：
   - **SQLite Schema v15 → v16**：`mail-core/mail_core/store.py` 幂等迁移新增 `kb_folders` 与 `kb_folder_items` 表；支持新建、重命名、删除自定义文件夹，以及将任意总结或已下载附件归入单个或多个文件夹（支持追加归类与独占移动）。删除文件夹仅级联清理归类关系并上移子文件夹，绝不删除底层总结或本地文件。
   - **Core RPC 与 Host 路由**：新增 `kbFolder.list` / `create` / `rename` / `delete` / `assign` / `unassign` 6 个 JSON-RPC 方法及对应的 6 条 `POST`-only `auth: 'required'` HTTP 路由（`/api/dsh-mail/kb/folders*`）。
