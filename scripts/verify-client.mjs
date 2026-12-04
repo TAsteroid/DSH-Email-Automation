@@ -1207,6 +1207,26 @@ function runRealReactPass() {
     check(msgWithRemoteImg.includes('t:mail.remoteImagesBlocked'), '[真实渲染] 远程图片提示应走 i18n key')
     check(msgWithRemoteImg.includes('t:mail.showRemoteImages'), '[真实渲染] 显示远程图片按钮应走 i18n key')
 
+    // 远程图片识别覆盖：协议相对 //、属性含 >（如邮箱尖括号）、srcset、background、VML，且不误报 data:
+    check(views.hasRemoteImages('<img src="//cdn.example/logo.png">') === true, '[远程图片] 应识别协议相对 // 图片链接')
+    check(
+      views.hasRemoteImages('<img title="Aster <aster@example.com>" src="https://cdn.example/logo.png">') === true,
+      '[远程图片] 应识别属性内含 > 字符的 <img> 标签',
+    )
+    check(views.hasRemoteImages('<img srcset="https://cdn.example/a.png 2x">') === true, '[远程图片] 应识别 srcset 远程图片')
+    check(views.hasRemoteImages('<td background="https://cdn.example/bg.png"></td>') === true, '[远程图片] 应识别 background 远程图片')
+    check(views.hasRemoteImages('<v:imagedata src="https://cdn.example/vml.png">') === true, '[远程图片] 应识别 Outlook VML 远程图片')
+    check(views.hasRemoteImages('<img src="data:image/png;base64,AAAA">') === false, '[远程图片] data: 内嵌图不应误判为远程图片')
+    check(views.hasCidImages('<img src="cid:logo001@example.com">') === true, '[内嵌图] 应识别未解析的 cid: 图片引用')
+    check(
+      views.sanitizeEmailHtml('<img src="//cdn.example/logo.png">').includes('src="https://cdn.example/logo.png"'),
+      '[HTML 清洗] 协议相对 // 图片链接应补全为 https:// 以便在 srcDoc 中加载',
+    )
+    const msgWithProtoRelative = renderToStaticMarkup(
+      h(views.MessageHtml, { t, html: '<img title="A <a@b.com>" src="//cdn.example/logo.png">' }),
+    )
+    check(msgWithProtoRelative.includes('t:mail.remoteImagesBlocked'), '[真实渲染] 协议相对与含 > 属性的远程图也应弹出拦截提示')
+
     const settingsAutoTriage = renderToStaticMarkup(
       h(views.SettingsView, {
         t,

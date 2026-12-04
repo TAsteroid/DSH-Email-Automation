@@ -241,6 +241,7 @@ class Service:
             "sync.reset": self._sync_reset,
             "message.list": self._message_list,
             "message.get": self._message_get,
+            "message.hydrateInline": self._message_hydrate_inline,
             "message.search": self._message_search,
             "message.markRead": self._message_mark_read,
             "message.markSeen": self._message_mark_seen,
@@ -307,6 +308,7 @@ class Service:
             "sync.run",
             "sync.runAccount",
             "history.backfill",
+            "message.hydrateInline",
             "message.markRead",
             "message.markSeen",
         }
@@ -879,6 +881,22 @@ class Service:
         if message is None:
             raise MailCoreError(NOT_FOUND, "message not found")
         return message
+
+    def _message_hydrate_inline(self, params: dict) -> dict:
+        """Resolve unresolved ``cid:`` inline images for one cached message."""
+        message_id = _require_str(params, "id")
+        with self._lock:
+            message = self.store.get_message(message_id)
+            if message is None:
+                raise MailCoreError(NOT_FOUND, "message not found")
+            html = str(message.get("html") or "")
+            if not html or "cid:" not in html.lower():
+                return {"html": html, "resolved": 0}
+            account, password = self._account_credentials(message["accountId"])
+
+        return sync.hydrate_inline_images(
+            self.store, account, password, message, db_lock=self._lock
+        )
 
     def _message_search(self, params: dict) -> dict:
         """Full-text search over the local index (see ``message.search``).

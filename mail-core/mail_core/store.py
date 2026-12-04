@@ -1919,6 +1919,15 @@ class Store:
                     updated += 1
         return updated
 
+    def update_message_html(self, message_id: str, body_html: str) -> bool:
+        """Replace cached ``body_html`` for one message (used after hydrating cid: images)."""
+        with self._conn:
+            cursor = self._conn.execute(
+                "UPDATE messages SET body_html = ? WHERE id = ?",
+                (str(body_html or ""), message_id),
+            )
+        return cursor.rowcount > 0
+
     def set_message_seen_by_id(self, message_id: str, seen: bool) -> bool:
         """Set one row's ``seen`` by id; unchanged/absent rows are not written."""
         value = 1 if seen else 0

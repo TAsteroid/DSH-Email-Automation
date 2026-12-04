@@ -449,6 +449,62 @@ class SyncTests(unittest.TestCase):
         self.assertEqual([r["id"] for r in responses], ["2", "1"])
         self.assertEqual(order, ["sync.status", "sync.run"])
 
+    def test_cid_inline_images_are_inlined_on_parse_and_hydrated_on_demand(self):
+        from email.mime.image import MIMEImage
+        from email.mime.multipart import MIMEMultipart
+        from email.mime.text import MIMEText
+
+        png_bytes = (
+            b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+            b"\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\nIDATx\x9cc\x00\x01"
+            b"\x00\x00\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
+        )
+        msg = MIMEMultipart("related")
+        msg["Subject"] = "With Signature Logo"
+        msg["From"] = "Aster <aster@example.com>"
+        msg["To"] = "me@example.com"
+        msg["Date"] = "Fri, 04 Dec 2026 07:35:30 +0000"
+        msg["Message-ID"] = "<cid-logo@example.com>"
+        msg.attach(
+            MIMEText(
+                '<p>Best regards</p><img src="cid:logo001%40example.com" alt="CBE">',
+                "html",
+                "utf-8",
+            )
+        )
+        img = MIMEImage(png_bytes, _subtype="png")
+        img.add_header("Content-ID", "<logo001@example.com>")
+        img.add_header("Content-Disposition", "inline", filename="logo001.png")
+        msg.attach(img)
+        # SVG must never be inlined as data:image/svg+xml
+        svg = MIMEText("<svg></svg>", "svg+xml", "utf-8")
+        svg.replace_header("Content-Type", "image/svg+xml")
+        svg.add_header("Content-ID", "<bad@example.com>")
+        msg.attach(svg)
+        raw = msg.as_bytes()
+
+        parsed = mime_parse.parse_message(raw, len(raw))
+        self.assertIn("data:image/png;base64,", parsed["html"])
+        self.assertNotIn("cid:logo001", parsed["html"])
+
+        # Simulate a legacy already-cached message whose body_html still has raw cid:
+        with FakeImapServer([raw]) as server:
+            account_id = self._add_account(server.port)
+            self._sync(account_id)
+            listed = self._list(accountId=account_id, folder="INBOX")["messages"]
+            mid = listed[0]["id"]
+            self.service.store.update_message_html(
+                mid, '<p>Legacy</p><img src="cid:logo001@example.com" alt="CBE">'
+            )
+            hydrated = self.service.dispatch("message.hydrateInline", {"id": mid})
+
+        self.assertEqual(hydrated["resolved"], 1)
+        self.assertIn("data:image/png;base64,", hydrated["html"])
+        self.assertNotIn("cid:logo001", hydrated["html"])
+        # Persisted into SQLite so subsequent message.get already has the data URI
+        persisted = self.service.dispatch("message.get", {"id": mid})
+        self.assertIn("data:image/png;base64,", persisted["html"])
+
     # -- POP3 --------------------------------------------------------------
 
     def test_pop3_sync_is_idempotent(self):
