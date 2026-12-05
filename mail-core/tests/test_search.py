@@ -331,6 +331,52 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(self._search("年度总结")["total"], 0)
         self.assertEqual(self._search("年度总结")["messages"], [])
 
+    def test_search_orders_newest_first_for_fts_and_cjk(self):
+        """Both FTS5 and CJK searches must put the most recent messages at the top."""
+        # Older email repeats "trevor" many times so BM25 rank would put it first if rank-sorted.
+        self._insert(
+            1,
+            subject="Trevor Trevor Trevor old NDA",
+            from_addr="Trevor Donian <trevor@hive-energy.com>",
+            body_text="trevor trevor trevor",
+            date="2026-10-07T11:53:17Z",
+        )
+        self._insert(
+            2,
+            subject="Mid update",
+            from_addr="Trevor Donian <trevor@hive-energy.com>",
+            body_text="scope of works",
+            date="2026-12-02T12:06:40Z",
+        )
+        self._insert(
+            3,
+            subject="Latest RFP discussion",
+            from_addr="Trevor Donian <trevor@hive-energy.com>",
+            body_text="see you Friday",
+            date="2026-12-04T07:35:30Z",
+        )
+        self._insert(
+            4,
+            subject="Earlier same-day note",
+            from_addr="Trevor Donian <trevor@hive-energy.com>",
+            body_text="morning note",
+            date="2026-12-04T00:56:54Z",
+        )
+
+        fts_res = self._search("trevor")
+        self.assertEqual(fts_res["total"], 4)
+        self.assertEqual(
+            [m["uid"] for m in fts_res["messages"]],
+            [3, 4, 2, 1],
+        )
+
+        # CJK search also sorts newest-first (date DESC, uid DESC).
+        self._insert(10, subject="合同初稿", date="2026-10-01T08:00:00Z")
+        self._insert(11, subject="合同修订", date="2026-12-04T08:00:00Z")
+        self._insert(12, subject="合同终稿", date="2026-12-04T08:00:00Z")
+        cjk_res = self._search("合同")
+        self.assertEqual([m["uid"] for m in cjk_res["messages"]], [12, 11, 10])
+
 
 if __name__ == "__main__":
     unittest.main()
