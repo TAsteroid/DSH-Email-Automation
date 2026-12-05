@@ -8,6 +8,7 @@
 
 ### 问题修复与体验改进
 
+- **搜索结果改为按时间倒序排列（最新邮件在最上方）**：将 `mail_core/store.py` 中 FTS5 全文搜索（`search_messages`）由 `ORDER BY rank` 改为 `ORDER BY messages.date DESC, messages.uid DESC, messages.rowid DESC`，与中文子串搜索（`_search_substring`）及邮件列表（`list_messages`）保持完全一致的最新优先排序。
 - **彻底修复收件箱「看起来已全部已读，但左侧栏收件箱角标仍有数字」**：
   - **根因**：此前 `InboxView` 写死只拉取最新 100 封邮件（`limit: 100`），且列表顶部的「仅未读」页签仅在内存中过滤这 100 封；同时点击「加载更早邮件」把更早邮件写入本地库后仍只展示前 100 封。当超过第 100 封的较早收件箱邮件仍为未读（或服务器文件夹名为小写 `inbox`）时，它们在「全部 100」与「仅未读」里均不可见，导致左侧栏角标持续显示未读数却无法查看或清除。
   - **数据库级「仅未读」与统一计数**：`mail-core` 的 `message.list` 新增 `unreadOnly` 过滤与对 `INBOX` 的大小写无关匹配，并返回文件夹/账户维度权威 `total` 与 `unread` 计数；`sync.status` 新增 `counters.unreadByAccount` 支持按选中账户精确展示左侧栏角标。

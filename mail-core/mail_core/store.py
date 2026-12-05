@@ -2651,8 +2651,8 @@ class Store:
 
         Returns ``(total, page)`` exactly like :meth:`list_messages`, with
         the row's own ``snippet`` replaced by an FTS5 excerpt that marks the
-        matched term with ``«`` ``»``.  Rows are ordered by ``rank`` (best
-        match first), never by the query string's column order.
+        matched term with ``«`` ``»``.  Rows are ordered newest-first by
+        ``date DESC`` (with ``uid DESC, rowid DESC`` breaking ties).
         """
         match = _fts_query(query)
         if not match:
@@ -2668,14 +2668,14 @@ class Store:
         ).fetchone()
         total = int(total_row["n"])
 
-        # ``rowid`` breaks rank ties so consecutive pages stay stable.
+        # Order newest-first just like ``list_messages`` so recent hits sit on top.
         rows = self._conn.execute(
             f"""
             SELECT messages.*, {_FTS_SNIPPET} AS hit_snippet
             FROM messages_fts
             JOIN messages ON messages.rowid = messages_fts.rowid
             WHERE messages_fts MATCH ?
-            ORDER BY rank, messages.rowid
+            ORDER BY messages.date DESC, messages.uid DESC, messages.rowid DESC
             LIMIT ? OFFSET ?
             """,
             (match, int(limit), int(offset)),
@@ -2708,7 +2708,7 @@ class Store:
             f"""
             SELECT * FROM messages
             WHERE {where}
-            ORDER BY date DESC, rowid
+            ORDER BY date DESC, uid DESC, rowid DESC
             LIMIT ? OFFSET ?
             """,
             [*params, int(limit), int(offset)],
