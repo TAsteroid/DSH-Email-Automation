@@ -10,6 +10,7 @@
  *
  * 用法：node scripts/verify-host.mjs
  */
+import { mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { PassThrough, Readable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
@@ -17,8 +18,10 @@ import { dirname, join } from 'node:path'
 const here = dirname(fileURLToPath(import.meta.url))
 const hostPath = join(here, '..', 'packages', 'dsh-mail-plugin', 'lib', 'index.js')
 const autoTriagePath = join(here, '..', 'packages', 'dsh-mail-plugin', 'lib', 'auto-triage.js')
+const utilsPath = join(here, '..', 'packages', 'dsh-mail-plugin', 'lib', 'host', 'utils.js')
 const { apply, inject, name, Config } = await import(`file://${hostPath.replace(/\\/g, '/')}`)
 const { createAutoTriageSource } = await import(`file://${autoTriagePath.replace(/\\/g, '/')}`)
+const { resolvePackagePaths } = await import(`file://${utilsPath.replace(/\\/g, '/')}`)
 
 const failures = []
 const check = (condition, message) => {
@@ -1577,6 +1580,64 @@ if (abortCheckTool) {
 // ---- 定时器 ---------------------------------------------------------------
 check(intervals.length === 1, `应注册 1 个心跳定时器，实际 ${intervals.length}`)
 check(intervals[0] && intervals[0].ms === 60_000, `心跳间隔应被下限抬到 60000，实际 ${intervals[0] && intervals[0].ms}`)
+
+// ---- 路径解析（link:/junction 源码安装 + 打包布局） -------------------------
+{
+  const repoRootReal = realpathSync(join(here, '..'))
+  const pluginDirReal = realpathSync(join(repoRootReal, 'packages', 'dsh-mail-plugin'))
+  const expectedCoreDir = realpathSync(join(repoRootReal, 'mail-core'))
+  const tmpLinkRoot = join(repoRootReal, '.tmp', 'verify-host-link')
+  rmSync(tmpLinkRoot, { recursive: true, force: true })
+  try {
+    const fakeNodeModules = join(tmpLinkRoot, 'profile', 'node_modules')
+    mkdirSync(fakeNodeModules, { recursive: true })
+    const linkedPkg = join(fakeNodeModules, 'dsh-mail-plugin')
+    symlinkSync(pluginDirReal, linkedPkg, 'junction')
+
+    const linkedResolved = resolvePackagePaths(linkedPkg)
+    check(
+      linkedResolved.packageRoot === pluginDirReal,
+      `junction/symlink 安装应还原真实 packageRoot，期望 ${pluginDirReal}，实际 ${linkedResolved.packageRoot}`,
+    )
+    check(
+      linkedResolved.coreDir === expectedCoreDir,
+      `junction/symlink 安装应定位仓库 mail-core，期望 ${expectedCoreDir}，实际 ${linkedResolved.coreDir}`,
+    )
+
+    // 打包版布局：<pkg>/mail-core/mail_core/__main__.py 存在时优先使用包内 core
+    const bundledPkg = join(tmpLinkRoot, 'bundled', 'dsh-mail-plugin')
+    const bundledCore = join(bundledPkg, 'mail-core')
+    mkdirSync(join(bundledCore, 'mail_core'), { recursive: true })
+    writeFileSync(join(bundledCore, 'mail_core', '__main__.py'), '# stub\n', 'utf8')
+    const bundledResolved = resolvePackagePaths(bundledPkg)
+    check(
+      bundledResolved.coreDir === realpathSync(bundledCore),
+      `打包版应优先使用包内 mail-core，期望 ${realpathSync(bundledCore)}，实际 ${bundledResolved.coreDir}`,
+    )
+  } finally {
+    rmSync(tmpLinkRoot, { recursive: true, force: true })
+  }
+
+  const statusRenderedErr = tools.get('mail_status').output.render({}, {
+    phase: '0.5.0-beta.3',
+    core: {
+      state: 'failed',
+      version: '',
+      schemaVersion: 0,
+      dbPath: '',
+      coreDir: '/missing/mail-core',
+      dataDir: '/tmp/mail-data',
+      python: 'python',
+      error: 'mail core directory does not exist: /missing/mail-core',
+    },
+    accounts: [],
+    counters: { messages: 0, unread: 0 },
+  })[0].text
+  check(
+    statusRenderedErr.includes('coreDir: /missing/mail-core') && statusRenderedErr.includes('dataDir: /tmp/mail-data'),
+    `mail_status 出错时应渲染 coreDir 与 dataDir 便于排查，实际 ${statusRenderedErr}`,
+  )
+}
 
 // ---- 报告 -----------------------------------------------------------------
 if (failures.length > 0) {

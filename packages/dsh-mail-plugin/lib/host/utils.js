@@ -2,7 +2,7 @@
  * dsh-mail-plugin Host 公共常量、路径/解释器解析与 HTTP/数据校验辅助。
  */
 
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -34,10 +34,42 @@ export const SUMMARY_CATEGORIES = [
   '其他',
 ]
 
+/**
+ * 将插件包目录规范化为真实路径（穿透 pnpm `link:` / Windows junction / symlink），
+ * 避免 `import.meta.url` 保留 `node_modules/<pkg>` 前缀导致找不到仓库根目录的 `mail-core`。
+ */
+export function resolvePackagePaths(rawPackageRoot) {
+  let resolvedPackageRoot = rawPackageRoot
+  try {
+    resolvedPackageRoot = realpathSync(rawPackageRoot)
+  } catch {
+    // 目录尚未就绪或无权读取时回退原路径
+  }
+  const workspaceRoot = dirname(resolvedPackageRoot)
+  /** 仓库布局：`<repo>/packages/<plugin>` 或 `<repo>/<plugin>`。 */
+  const repoRoot = ['packages', 'plugins', 'apps'].includes(basename(workspaceRoot))
+    ? dirname(workspaceRoot)
+    : workspaceRoot
+  /**
+   * 打包安装时 Python Core 在包内（`<包>/mail-core`）；开发布局时在仓库根目录。
+   * 两种情况都要能自动找到，否则从 npm/tgz 装进来的插件起不来。
+   */
+  const coreDir = existsSync(join(resolvedPackageRoot, 'mail-core', 'mail_core', '__main__.py'))
+    ? join(resolvedPackageRoot, 'mail-core')
+    : join(repoRoot, 'mail-core')
+  /** 数据目录：开发布局沿用仓库的 data/mail；打包安装放到 DSH 家目录下。 */
+  const dataDir = existsSync(join(repoRoot, 'data', 'mail'))
+    ? join(repoRoot, 'data', 'mail')
+    : join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'dsh-mail', 'data')
+  return { packageRoot: resolvedPackageRoot, repoRoot, coreDir, dataDir }
+}
+
 const here = dirname(fileURLToPath(import.meta.url))
 // lib/host/utils.js -> lib/ -> packages/dsh-mail-plugin/
-export const packageRoot = dirname(dirname(here))
-const workspaceRoot = dirname(packageRoot)
+const resolvedPaths = resolvePackagePaths(dirname(dirname(here)))
+export const packageRoot = resolvedPaths.packageRoot
+export const DEFAULT_CORE_DIR = resolvedPaths.coreDir
+export const DEFAULT_DATA_DIR = resolvedPaths.dataDir
 
 export const PLUGIN_VERSION = (() => {
   try {
@@ -47,24 +79,6 @@ export const PLUGIN_VERSION = (() => {
     return '0.3.0'
   }
 })()
-
-/** 仓库布局：`<repo>/packages/<plugin>` 或 `<repo>/<plugin>`。 */
-const repoRoot = ['packages', 'plugins', 'apps'].includes(basename(workspaceRoot))
-  ? dirname(workspaceRoot)
-  : workspaceRoot
-
-/**
- * 打包安装时 Python Core 在包内（`<包>/mail-core`）；开发布局时在仓库根目录。
- * 两种情况都要能自动找到，否则从 npm/tgz 装进来的插件起不来。
- */
-export const DEFAULT_CORE_DIR = existsSync(join(packageRoot, 'mail-core', 'mail_core', '__main__.py'))
-  ? join(packageRoot, 'mail-core')
-  : join(repoRoot, 'mail-core')
-
-/** 数据目录：开发布局沿用仓库的 data/mail；打包安装放到 DSH 家目录下。 */
-export const DEFAULT_DATA_DIR = existsSync(join(repoRoot, 'data', 'mail'))
-  ? join(repoRoot, 'data', 'mail')
-  : join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'dsh-mail', 'data')
 
 export function pickConfigured(value, fallback) {
   const text = typeof value === 'string' ? value.trim() : ''

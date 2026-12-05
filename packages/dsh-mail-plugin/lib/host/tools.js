@@ -49,7 +49,11 @@ export function registerMailTools({ ctx, callCore, snapshot, syncSentFolders, ap
               `accounts ${value.accounts.length}`,
               `messages ${value.counters.messages ?? 0}, unread ${value.counters.unread ?? 0}`,
             ]
-            if (value.core.error) lines.push(`core error: ${value.core.error}`)
+            if (value.core.error) {
+              lines.push(`core error: ${value.core.error}`)
+              if (value.core.coreDir) lines.push(`coreDir: ${value.core.coreDir}`)
+              if (value.core.dataDir) lines.push(`dataDir: ${value.core.dataDir}`)
+            }
             return [{ type: 'text', text: lines.join('\n') }]
           },
         },

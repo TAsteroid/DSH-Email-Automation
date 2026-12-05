@@ -49,12 +49,16 @@ export function apply(ctx, config) {
   const python = resolvePython(config)
 
   // ctx.subprocess 要求显式 stdio；stdio 三个流都要 pipe，协议走 stdin/stdout
-  const spawnCore = (spec) =>
-    ctx.subprocess.spawn({
+  const spawnCore = (spec) => {
+    if (spec?.cwd && !existsSync(spec.cwd)) {
+      throw new Error(`mail core directory does not exist: ${spec.cwd}`)
+    }
+    return ctx.subprocess.spawn({
       ...spec,
       stdio: { stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' },
       graceMs: 5000,
     })
+  }
 
   /** Core 主动推送的事件（当前只有 IDLE 收到新邮件）。 */
   let lastCoreEvent = null
