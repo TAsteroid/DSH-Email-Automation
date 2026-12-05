@@ -379,6 +379,101 @@ class SyncTests(unittest.TestCase):
         after_unread = self.service.dispatch("sync.status", {})
         self.assertEqual(after_unread["counters"]["unread"], 1)
 
+    def test_unread_only_lists_beyond_limit_and_mark_all_read_clears_badge(self):
+        with FakeImapServer(MESSAGES) as server:
+            account_id = self._add_account(server.port)
+            self._sync(account_id)
+
+        # Mark the 3 newest synced INBOX messages read, then insert an older unread INBOX
+        # message (and a lowercase 'inbox' unread message) plus an unread Trash message.
+        recent = self._list(accountId=account_id, folder="INBOX")["messages"]
+        self.service.dispatch(
+            "message.markSeen", {"ids": [m["id"] for m in recent], "seen": True}
+        )
+        self.service.store.insert_message(
+            account_id=account_id,
+            folder="INBOX",
+            uidvalidity=1,
+            uid=2001,
+            message_id="<older-unread-1@example.com>",
+            subject="Older unread 1",
+            from_addr="old@example.com",
+            to_addr="me@example.com",
+            cc_addr="",
+            date="2020-01-01T00:00:00Z",
+            snippet="old1",
+            body_text="old1",
+            body_html="",
+            size=100,
+            seen=False,
+        )
+        self.service.store.insert_message(
+            account_id=account_id,
+            folder="inbox",
+            uidvalidity=1,
+            uid=2002,
+            message_id="<older-unread-2@example.com>",
+            subject="Older unread 2",
+            from_addr="old2@example.com",
+            to_addr="me@example.com",
+            cc_addr="",
+            date="2020-01-02T00:00:00Z",
+            snippet="old2",
+            body_text="old2",
+            body_html="",
+            size=100,
+            seen=False,
+        )
+        self.service.store.insert_message(
+            account_id=account_id,
+            folder="Trash",
+            uidvalidity=1,
+            uid=2003,
+            message_id="<trash-unread-2@example.com>",
+            subject="Trash unread",
+            from_addr="trash@example.com",
+            to_addr="me@example.com",
+            cc_addr="",
+            date="2020-01-03T00:00:00Z",
+            snippet="trash",
+            body_text="trash",
+            body_html="",
+            size=100,
+            seen=False,
+        )
+
+        # Page 1 (limit=3) contains only the 3 read messages, yet `unread` reports 2 and
+        # `unreadOnly=True` surfaces both older unread INBOX rows (including lowercase 'inbox').
+        page1 = self._list(accountId=account_id, folder="INBOX", limit=3)
+        self.assertEqual(page1["total"], 5)
+        self.assertEqual(page1["unread"], 2)
+        self.assertTrue(all(m["seen"] for m in page1["messages"]))
+
+        unread_page = self._list(
+            accountId=account_id, folder="INBOX", unreadOnly=True, limit=10
+        )
+        self.assertEqual(unread_page["total"], 2)
+        self.assertEqual(unread_page["unread"], 2)
+        self.assertEqual(
+            {m["subject"] for m in unread_page["messages"]},
+            {"Older unread 1", "Older unread 2"},
+        )
+
+        status_before = self.service.dispatch("sync.status", {})
+        self.assertEqual(status_before["counters"]["unread"], 2)
+        self.assertEqual(status_before["counters"]["unreadByAccount"], {account_id: 2})
+
+        # `message.markAllRead` clears all INBOX unread rows (leaving Trash untouched).
+        res = self.service.dispatch(
+            "message.markAllRead", {"folder": "INBOX", "accountId": account_id}
+        )
+        self.assertEqual(res["updated"], 2)
+
+        status_after = self.service.dispatch("sync.status", {})
+        self.assertEqual(status_after["counters"]["unread"], 0)
+        self.assertEqual(status_after["counters"]["unreadByAccount"], {})
+        self.assertEqual(self.service.store.count_unread_messages(folder=None), 1)
+
     def test_run_account_sync_syncs_multiple_folders(self):
         with FakeImapServer(MESSAGES) as server:
             account_id = self._add_account(server.port)

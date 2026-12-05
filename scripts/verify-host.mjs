@@ -288,6 +288,7 @@ function handleMethod(method, params) {
     }
   }
   if (method === 'message.markSeen') return { updated: params.ids.length, skipped: 0, remote: true }
+  if (method === 'message.markAllRead') return { updated: 12, remote: true }
   if (method === 'message.move') return { moved: params.ids.length, skipped: 0, failed: 0, errors: [] }
   if (method === 'message.markRead') return { seen: true, remote: false }
   if (method === 'message.get') {
@@ -1026,6 +1027,11 @@ const seenNoIds = await invoke('/api/dsh-mail/messages/seen', { method: 'POST', 
 check(seenNoIds && seenNoIds.status === 400, `批量已读缺 ids 应 400，实际 ${seenNoIds && seenNoIds.status}`)
 const seenOk = await invoke('/api/dsh-mail/messages/seen', { method: 'POST', body: JSON.stringify({ ids: ['msg_1', 'msg_2'], seen: false }) })
 check(seenOk && seenOk.status === 200, `批量已读应 200，实际 ${seenOk && seenOk.status}`)
+
+const markAllReadOk = await invoke('/api/dsh-mail/messages/mark-all-read', { method: 'POST', body: JSON.stringify({ folder: 'INBOX', accountId: 'acc_1' }) })
+check(markAllReadOk && markAllReadOk.status === 200, `全部已读应 200，实际 ${markAllReadOk && markAllReadOk.status}`)
+const unreadListOk = await invoke('/api/dsh-mail/messages', { method: 'POST', body: JSON.stringify({ folder: 'INBOX', unreadOnly: true, limit: 200 }) })
+check(unreadListOk && unreadListOk.status === 200, `仅未读列表应 200，实际 ${unreadListOk && unreadListOk.status}`)
 
 const moveNoFolder = await invoke('/api/dsh-mail/messages/move', { method: 'POST', body: JSON.stringify({ ids: ['msg_1'] }) })
 check(moveNoFolder && moveNoFolder.status === 400, `批量移动缺 folder 应 400，实际 ${moveNoFolder && moveNoFolder.status}`)

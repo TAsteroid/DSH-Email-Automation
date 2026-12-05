@@ -926,6 +926,31 @@ function runRealReactPass() {
     check(sidebarWithNames.includes('two@b.com'), '[真实渲染] 没有显示名称时回落到地址')
     check(sidebarWithNames.includes('t:mail.allAccounts'), '[真实渲染] 左侧栏账户选择器应有「全部账户」')
 
+    // 左侧栏按选中账户精确展示未读角标（全账户 12，a1=3，a2=0 时角标消失）
+    const multiUnreadStatus = {
+      ...statusPayload,
+      accounts: twoAccounts,
+      counters: { ...statusPayload.counters, unread: 12, unreadByAccount: { a1: 3, a2: 0 } },
+    }
+    const sidebarAcc1 = renderToStaticMarkup(h(views.LeftSidebar, { t, status: multiUnreadStatus, tab: 'inbox', accountId: 'a1' }))
+    check(sidebarAcc1.includes('>3<') && !sidebarAcc1.includes('>12<'), '[真实渲染] 选中单账户时收件箱角标应仅显示该账户未读数')
+    const sidebarAcc2 = renderToStaticMarkup(h(views.LeftSidebar, { t, status: multiUnreadStatus, tab: 'inbox', accountId: 'a2' }))
+    check(!sidebarAcc2.includes('>12<') && !sidebarAcc2.includes('>3<'), '[真实渲染] 选中无未读账户时收件箱角标应隐藏')
+
+    // MessageList 使用数据库真实 totalCount/totalUnread，并在存在未读时展示「全部已读」按钮
+    const listWithHiddenUnread = renderToStaticMarkup(
+      h(views.MessageList, {
+        t,
+        messages: [{ id: 'm1', subject: '已读邮件', fromAddr: 'a@b.com', date: '2026-12-04T08:00:00Z', seen: true }],
+        totalCount: 150,
+        totalUnread: 12,
+        onMarkAllRead: () => {},
+      }),
+    )
+    check(listWithHiddenUnread.includes('>150<'), '[真实渲染] 全部页签应显示本地总邮件数而非截断后的 100')
+    check(listWithHiddenUnread.includes('>12<'), '[真实渲染] 仅未读页签应显示数据库真实未读数（含超过首屏的未读）')
+    check(listWithHiddenUnread.includes('data-mail-mark-all-read="true"'), '[真实渲染] 存在未读邮件时应渲染「全部已读」按钮')
+
     // 独立 AccountRail 组件仍保留兼容并带 aria-pressed
     const accountRailMarkup = renderToStaticMarkup(
       h(views.AccountRail, { t, accounts: twoAccounts, accountId: null, onSelect: () => {} }),

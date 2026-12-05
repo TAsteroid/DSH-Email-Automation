@@ -1833,11 +1833,18 @@ class Store:
             ).fetchone()
         return int(row["n"])
 
+    @staticmethod
+    def _folder_where(folder: str) -> tuple[str, str]:
+        if folder.upper() == "INBOX":
+            return "UPPER(folder) = UPPER(?)", folder
+        return "folder = ?", folder
+
     def list_messages(
         self,
         *,
         account_id: Optional[str] = None,
         folder: Optional[str] = None,
+        unread_only: bool = False,
         limit: int = 50,
         offset: int = 0,
     ) -> tuple[int, list[dict]]:
@@ -1848,8 +1855,11 @@ class Store:
             clauses.append("account_id = ?")
             args.append(account_id)
         if folder is not None:
-            clauses.append("folder = ?")
-            args.append(folder)
+            clause, value = self._folder_where(folder)
+            clauses.append(clause)
+            args.append(value)
+        if unread_only:
+            clauses.append("seen = 0")
         where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
 
         total_row = self._conn.execute(
@@ -1976,17 +1986,100 @@ class Store:
         row = self._conn.execute("SELECT COUNT(*) AS n FROM messages").fetchone()
         return int(row["n"])
 
-    def count_unread_messages(self, folder: Optional[str] = "INBOX") -> int:
+    def count_unread_messages(
+        self,
+        folder: Optional[str] = "INBOX",
+        *,
+        account_id: Optional[str] = None,
+    ) -> int:
+        clauses = ["seen = 0"]
+        args: list = []
         if folder:
-            row = self._conn.execute(
-                "SELECT COUNT(*) AS n FROM messages WHERE seen = 0 AND UPPER(folder) = UPPER(?)",
-                (folder,),
-            ).fetchone()
-        else:
-            row = self._conn.execute(
-                "SELECT COUNT(*) AS n FROM messages WHERE seen = 0"
-            ).fetchone()
+            clause, value = self._folder_where(folder)
+            clauses.append(clause)
+            args.append(value)
+        if account_id is not None:
+            clauses.append("account_id = ?")
+            args.append(account_id)
+        where = " AND ".join(clauses)
+        row = self._conn.execute(
+            f"SELECT COUNT(*) AS n FROM messages WHERE {where}",
+            args,
+        ).fetchone()
         return int(row["n"])
+
+    def count_unread_by_account(
+        self, folder: Optional[str] = "INBOX"
+    ) -> dict[str, int]:
+        clauses = ["seen = 0"]
+        args: list = []
+        if folder:
+            clause, value = self._folder_where(folder)
+            clauses.append(clause)
+            args.append(value)
+        where = " AND ".join(clauses)
+        rows = self._conn.execute(
+            f"SELECT account_id, COUNT(*) AS n FROM messages WHERE {where} GROUP BY account_id",
+            args,
+        ).fetchall()
+        return {
+            str(row["account_id"]): int(row["n"])
+            for row in rows
+            if int(row["n"]) > 0
+        }
+
+    def list_unread_messages(
+        self,
+        *,
+        folder: Optional[str] = "INBOX",
+        account_id: Optional[str] = None,
+    ) -> list[dict]:
+        clauses = ["seen = 0"]
+        args: list = []
+        if folder:
+            clause, value = self._folder_where(folder)
+            clauses.append(clause)
+            args.append(value)
+        if account_id is not None:
+            clauses.append("account_id = ?")
+            args.append(account_id)
+        where = " AND ".join(clauses)
+        rows = self._conn.execute(
+            f"SELECT id, account_id, folder, uid FROM messages WHERE {where}",
+            args,
+        ).fetchall()
+        return [
+            {
+                "id": str(row["id"]),
+                "accountId": str(row["account_id"]),
+                "folder": str(row["folder"]),
+                "uid": int(row["uid"]),
+            }
+            for row in rows
+        ]
+
+    def mark_all_seen(
+        self,
+        *,
+        folder: Optional[str] = "INBOX",
+        account_id: Optional[str] = None,
+    ) -> int:
+        clauses = ["seen = 0"]
+        args: list = []
+        if folder:
+            clause, value = self._folder_where(folder)
+            clauses.append(clause)
+            args.append(value)
+        if account_id is not None:
+            clauses.append("account_id = ?")
+            args.append(account_id)
+        where = " AND ".join(clauses)
+        with self._conn:
+            cursor = self._conn.execute(
+                f"UPDATE messages SET seen = 1 WHERE {where}",
+                args,
+            )
+        return cursor.rowcount
 
     def list_message_uids(
         self,
