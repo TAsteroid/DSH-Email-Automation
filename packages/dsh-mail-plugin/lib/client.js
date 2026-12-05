@@ -33,6 +33,10 @@ window.__ModuleLoader__.load({
       retainSession: () => null,
       openSessionInDsh: () => false,
       canInlineChat: false,
+      canSelectModel: false,
+      loadModelCatalog: async () => ({ ok: false, unavailable: true, error: 'model catalog unavailable' }),
+      subscribeModelCatalog: () => () => {},
+      selectSessionModel: async () => ({ ok: false, error: 'model selection unavailable' }),
       fallbackToDraft: async (prompt, error) => {
         try {
           if (typeof navigator !== 'undefined' && navigator.clipboard) await navigator.clipboard.writeText(prompt)
@@ -49,6 +53,75 @@ window.__ModuleLoader__.load({
 
     const HostActionsContext = React.createContext(defaultHostActions)
     const ThemeModeContext = React.createContext('dark')
+    const ModelCatalogContext = React.createContext({
+      catalog: null,
+      loading: false,
+      error: '',
+      unavailable: false,
+      defaultModel: { provider: '', model: '', reasoningEffort: '' },
+      reload: async () => {},
+    })
+
+    /** 规范化模型选择对象；provider 与 model 任一为空时返回 null（表示跟随 DSH 全局默认）。 */
+    function normalizeModelSelection(selection) {
+      if (!selection || typeof selection !== 'object') return null
+      const provider = typeof selection.provider === 'string' ? selection.provider.trim() : ''
+      const model = typeof selection.model === 'string' ? selection.model.trim() : ''
+      if (!provider || !model) return null
+      const reasoningEffort = typeof selection.reasoningEffort === 'string' ? selection.reasoningEffort.trim() : ''
+      return reasoningEffort ? { provider, model, reasoningEffort } : { provider, model, reasoningEffort: '' }
+    }
+
+    function encodeModelKey(selection) {
+      const normalized = normalizeModelSelection(selection)
+      if (!normalized) return ''
+      return `${encodeURIComponent(normalized.provider)}/${encodeURIComponent(normalized.model)}`
+    }
+
+    function decodeModelKey(key) {
+      if (!key || typeof key !== 'string') return null
+      const idx = key.indexOf('/')
+      if (idx <= 0 || idx >= key.length - 1 || key.indexOf('/', idx + 1) !== -1) return null
+      try {
+        const provider = decodeURIComponent(key.slice(0, idx)).trim()
+        const model = decodeURIComponent(key.slice(idx + 1)).trim()
+        if (!provider || !model) return null
+        return { provider, model }
+      } catch {
+        return null
+      }
+    }
+
+    function sameModelSelection(a, b) {
+      const na = normalizeModelSelection(a)
+      const nb = normalizeModelSelection(b)
+      if (!na && !nb) return true
+      if (!na || !nb) return false
+      return na.provider === nb.provider && na.model === nb.model && (na.reasoningEffort || '') === (nb.reasoningEffort || '')
+    }
+
+    function findCatalogModel(catalog, selection) {
+      const normalized = normalizeModelSelection(selection)
+      if (!normalized || !catalog || !Array.isArray(catalog.groups)) return null
+      for (const group of catalog.groups) {
+        if (!group || group.id !== normalized.provider || !Array.isArray(group.models)) continue
+        const found = group.models.find((m) => m && m.id === normalized.model)
+        if (found) return { group, model: found }
+      }
+      return null
+    }
+
+    function formatModelLabel(catalog, selection) {
+      const normalized = normalizeModelSelection(selection)
+      if (!normalized) return ''
+      const match = findCatalogModel(catalog, normalized)
+      if (match) {
+        const modelName = match.model.name || match.model.id
+        const groupName = match.group.name || match.group.id
+        return groupName ? `${modelName} (${groupName})` : modelName
+      }
+      return `${normalized.provider} / ${normalized.model}`
+    }
 
     /** 侧栏未读/待办角标可观察源（交由 DSH ui-renderer 绑定为 useBadgeCount）。 */
     function createBadgeStore() {
@@ -570,6 +643,22 @@ window.__ModuleLoader__.load({
         agentChipSummarize: '按 8 类总结归档',
         agentChipDraftReply: '起草专业回复',
         agentChipActionItems: '提取关键条款与待办',
+        settingsDefaultModel: 'AI 协作默认模型',
+        defaultModelLabel: '默认模型',
+        defaultModelFollowDsh: '跟随 DSH 全局默认',
+        defaultModelCurrent: '当前',
+        defaultModelReasoning: '推理深度',
+        defaultModelReasoningAuto: '模型默认',
+        defaultModelHint: '收件箱、待跟进与联系人 AI 协作默认使用该模型；您仍可在单次对话中随时切换。',
+        defaultModelSaved: '默认模型已保存',
+        defaultModelRefresh: '刷新模型列表',
+        defaultModelLoading: '正在加载可用模型…',
+        defaultModelUnavailable: '当前 DSH 环境暂不支持读取模型目录，将使用 DSH 全局默认模型。',
+        defaultModelEmpty: '尚未配置可用模型，请先在 DSH 设置中配置模型提供方与密钥。',
+        defaultModelCustomMissing: '已保存（不在当前目录中）',
+        agentModelLabel: '切换 AI 协作模型',
+        agentModelSwitching: '切换模型中…',
+        agentModelSwitchFailed: '切换模型失败',
       },
       en: {
         nav: 'Mail',
@@ -953,6 +1042,22 @@ window.__ModuleLoader__.load({
         agentChipSummarize: 'Summarize & file (8 cats)',
         agentChipDraftReply: 'Draft a reply',
         agentChipActionItems: 'Extract terms & action items',
+        settingsDefaultModel: 'Default AI model',
+        defaultModelLabel: 'Default model',
+        defaultModelFollowDsh: 'Follow DSH global default',
+        defaultModelCurrent: 'Current',
+        defaultModelReasoning: 'Reasoning effort',
+        defaultModelReasoningAuto: 'Model default',
+        defaultModelHint: 'Used by default in Inbox, Follow-ups, and Contacts AI chats; you can still switch models per conversation.',
+        defaultModelSaved: 'Default model saved',
+        defaultModelRefresh: 'Refresh model list',
+        defaultModelLoading: 'Loading available models…',
+        defaultModelUnavailable: 'This DSH host does not expose the model catalog API; DSH global default will be used.',
+        defaultModelEmpty: 'No models available yet. Configure a provider and credentials in DSH settings first.',
+        defaultModelCustomMissing: 'Saved (not in current catalog)',
+        agentModelLabel: 'Switch AI model',
+        agentModelSwitching: 'Switching model…',
+        agentModelSwitchFailed: 'Failed to switch model',
       },
     }
 
@@ -1728,6 +1833,9 @@ window.__ModuleLoader__.load({
     const DSH_MAIL_CSS = [
       '.dsh-mail-select{color-scheme:inherit;}',
       '.dsh-mail-select option{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);}',
+      '.dsh-mail-select optgroup{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);font-weight:600;}',
+      '.dm-ai-model-select{max-width:190px;padding:3px 7px;border-radius:var(--dsw-radius-sm);border:0.5px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-size:11px;font-family:inherit;line-height:1.35;cursor:pointer;}',
+      '.dm-ai-effort-select{max-width:110px;padding:3px 6px;border-radius:var(--dsw-radius-sm);border:0.5px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-secondary);font-size:11px;font-family:inherit;line-height:1.35;cursor:pointer;}',
       '.dm-root{color-scheme:inherit;}',
       '.dm-root *{box-sizing:border-box;}',
       '.dm-root :focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px;}',
@@ -3064,6 +3172,50 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /** 构造按提供方分组的模型 <option>/<optgroup> 列表，供设置页与 AI 协作区共用。 */
+    function renderModelOptions(catalog, t, currentSelection) {
+      const options = []
+      const dshDefault = catalog && normalizeModelSelection(catalog.default)
+      const dshDefaultLabel = dshDefault ? formatModelLabel(catalog, dshDefault) : ''
+      options.push(
+        h(
+          'option',
+          { key: '__dsh_default__', value: '' },
+          dshDefaultLabel
+            ? `${t('defaultModelFollowDsh')} (${t('defaultModelCurrent')}: ${dshDefaultLabel})`
+            : t('defaultModelFollowDsh'),
+        ),
+      )
+      const groups = (catalog && Array.isArray(catalog.groups) && catalog.groups) || []
+      const knownKeys = new Set()
+      for (const group of groups) {
+        if (!group || !group.id || !Array.isArray(group.models) || group.models.length === 0) continue
+        const groupOptions = []
+        for (const model of group.models) {
+          if (!model || !model.id) continue
+          const key = encodeModelKey({ provider: group.id, model: model.id })
+          if (!key || knownKeys.has(key)) continue
+          knownKeys.add(key)
+          const label = model.badge ? `${model.name || model.id} · ${model.badge}` : model.name || model.id
+          groupOptions.push(h('option', { key, value: key }, label))
+        }
+        if (groupOptions.length > 0) {
+          options.push(h('optgroup', { key: `grp_${group.id}`, label: group.name || group.id }, groupOptions))
+        }
+      }
+      const currentKey = encodeModelKey(currentSelection)
+      if (currentKey && !knownKeys.has(currentKey)) {
+        options.push(
+          h(
+            'option',
+            { key: `saved_${currentKey}`, value: currentKey },
+            `${formatModelLabel(catalog, currentSelection)} · ${t('defaultModelCustomMissing')}`,
+          ),
+        )
+      }
+      return options
+    }
+
     /** 详情页底部的 Agent 内联协作区：支持直接多轮对话与实时流式回复，高度可拖动，并保留一键打开完整会话。 */
     function AgentMailComposer({
       t,
@@ -3083,6 +3235,7 @@ window.__ModuleLoader__.load({
       buildCopyPrompt,
     }) {
       const hostActions = React.useContext(HostActionsContext)
+      const modelCtx = React.useContext(ModelCatalogContext)
       const [text, setText] = React.useState('')
       const [copied, setCopied] = React.useState(false)
       const [sessionId, setSessionId] = React.useState(externalSessionId || '')
@@ -3093,7 +3246,12 @@ window.__ModuleLoader__.load({
         running: false,
         openState: 'cold',
         promptError: '',
+        currentModel: null,
       })
+      // undefined = 跟随会话当前模型或插件默认模型；null = 明确选回「跟随 DSH 全局默认」；对象 = 用户在本协作区手动指定的模型
+      const [manualModel, setManualModel] = React.useState(undefined)
+      const [switchingModel, setSwitchingModel] = React.useState(false)
+      const [modelError, setModelError] = React.useState('')
       const [expanded, setExpanded] = React.useState(true)
       const DOCK_SPEC = dockSpec || { initial: 156, min: 92, max: 520 }
       const [height, setHeight] = React.useState(() => storedWidth(storageKey, DOCK_SPEC))
@@ -3110,12 +3268,26 @@ window.__ModuleLoader__.load({
         if (externalSessionId) setSessionId(externalSessionId)
       }, [externalSessionId])
 
+      // 切换邮件或联系人时重置本次手动模型覆盖，回落到该会话当前模型或插件默认模型
+      React.useEffect(() => {
+        setManualModel(undefined)
+        setModelError('')
+      }, [senderEmail, messageKey])
+
       // 切换发件人时自动查找是否已有绑定的会话，以便直接回显历史对话
       React.useEffect(() => {
         let cancelled = false
         if (externalSessionId) return undefined
         setSessionId('')
-        setChatState({ items: [], liveText: '', activeTools: [], running: false, openState: 'cold', promptError: '' })
+        setChatState({
+          items: [],
+          liveText: '',
+          activeTools: [],
+          running: false,
+          openState: 'cold',
+          promptError: '',
+          currentModel: null,
+        })
         if (!senderEmail || !hostActions || typeof hostActions.lookupContactSession !== 'function') return undefined
         void hostActions
           .lookupContactSession(senderEmail, accountId)
@@ -3157,6 +3329,73 @@ window.__ModuleLoader__.load({
       React.useEffect(() => {
         storeWidth(storageKey, height)
       }, [storageKey, height])
+
+      const catalog = modelCtx && modelCtx.catalog
+      const catalogGroups = (catalog && Array.isArray(catalog.groups) && catalog.groups) || []
+      const hasCatalogModels = catalogGroups.some((g) => g && Array.isArray(g.models) && g.models.length > 0)
+      const pluginDefaultModel = normalizeModelSelection(modelCtx && modelCtx.defaultModel)
+      const sessionModel = normalizeModelSelection(chatState && chatState.currentModel)
+      const activeModel = manualModel !== undefined ? manualModel : sessionModel || pluginDefaultModel
+      const selectedModelKey = encodeModelKey(activeModel)
+      const activeCatalogEntry = findCatalogModel(catalog, activeModel)
+      const activeEfforts =
+        (activeCatalogEntry &&
+          activeCatalogEntry.model &&
+          activeCatalogEntry.model.reasoning &&
+          Array.isArray(activeCatalogEntry.model.reasoning.efforts) &&
+          activeCatalogEntry.model.reasoning.efforts) ||
+        []
+      const showModelPicker = hasCatalogModels || Boolean(activeModel)
+
+      const applySessionModelSwitch = async (nextSelection) => {
+        if (!sessionId || !hostActions || typeof hostActions.selectSessionModel !== 'function') return
+        const target = nextSelection || (catalog && normalizeModelSelection(catalog.default))
+        if (!target) return
+        setSwitchingModel(true)
+        setModelError('')
+        try {
+          const res = await hostActions.selectSessionModel(sessionId, target)
+          if (!res || !res.ok) {
+            const msg = (res && res.error && (res.error.message || String(res.error))) || ''
+            setModelError(msg ? `${t('agentModelSwitchFailed')}: ${msg}` : t('agentModelSwitchFailed'))
+          }
+        } catch (error) {
+          setModelError(`${t('agentModelSwitchFailed')}: ${error && error.message ? error.message : String(error)}`)
+        } finally {
+          setSwitchingModel(false)
+        }
+      }
+
+      const onModelChange = (event) => {
+        const raw = event.target.value
+        setModelError('')
+        if (!raw) {
+          setManualModel(null)
+          void applySessionModelSwitch(null)
+          return
+        }
+        const decoded = decodeModelKey(raw)
+        if (!decoded) return
+        const entry = findCatalogModel(catalog, decoded)
+        const efforts =
+          (entry && entry.model && entry.model.reasoning && Array.isArray(entry.model.reasoning.efforts) && entry.model.reasoning.efforts) || []
+        const keepEffort =
+          activeModel && activeModel.reasoningEffort && efforts.some((ef) => ef && ef.id === activeModel.reasoningEffort)
+            ? activeModel.reasoningEffort
+            : ''
+        const nextSelection = normalizeModelSelection({ ...decoded, reasoningEffort: keepEffort })
+        setManualModel(nextSelection)
+        void applySessionModelSwitch(nextSelection)
+      }
+
+      const onEffortChange = (event) => {
+        if (!activeModel) return
+        const effort = String(event.target.value || '').trim()
+        const nextSelection = normalizeModelSelection({ ...activeModel, reasoningEffort: effort })
+        setManualModel(nextSelection)
+        setModelError('')
+        void applySessionModelSwitch(nextSelection)
+      }
 
       const down = (event) => {
         if (typeof event.button === 'number' && event.button !== 0) return
@@ -3219,10 +3458,12 @@ window.__ModuleLoader__.load({
         if (!onSend || sending === true) return
         const custom = typeof overrideText === 'string' ? overrideText.trim() : text.trim()
         const isFollowUp = Boolean(sessionId && messageKey && sentForMsgRef.current === messageKey && custom)
+        const modelToUse =
+          activeModel || (manualModel === null && catalog && catalog.default ? normalizeModelSelection(catalog.default) : null)
         setText('')
         setCopied(false)
         setExpanded(true)
-        const res = await onSend(custom, { isFollowUp, sessionId })
+        const res = await onSend(custom, { isFollowUp, sessionId, model: modelToUse })
         if (res && res.sessionId) {
           sentForMsgRef.current = messageKey
           setSessionId(res.sessionId)
@@ -3318,6 +3559,37 @@ window.__ModuleLoader__.load({
                   chatState.running ? t('agentInlineThinking') : t('agentInlineLive'),
                 )
               : null,
+            showModelPicker
+              ? h(
+                  'select',
+                  {
+                    className: 'dsh-mail-select dm-ai-model-select',
+                    'data-mail-agent-model-select': 'true',
+                    'aria-label': t('agentModelLabel'),
+                    title: switchingModel ? t('agentModelSwitching') : t('agentModelLabel'),
+                    value: selectedModelKey,
+                    disabled: switchingModel || sending === true,
+                    onChange: onModelChange,
+                  },
+                  renderModelOptions(catalog, t, activeModel),
+                )
+              : null,
+            showModelPicker && activeModel && activeEfforts.length > 0
+              ? h(
+                  'select',
+                  {
+                    className: 'dsh-mail-select dm-ai-effort-select',
+                    'data-mail-agent-reasoning-select': 'true',
+                    'aria-label': t('defaultModelReasoning'),
+                    title: t('defaultModelReasoning'),
+                    value: activeModel.reasoningEffort || '',
+                    disabled: switchingModel || sending === true,
+                    onChange: onEffortChange,
+                  },
+                  h('option', { key: '__effort_auto__', value: '' }, t('defaultModelReasoningAuto')),
+                  activeEfforts.map((effort) => h('option', { key: effort.id, value: effort.id }, effort.name || effort.id)),
+                )
+              : null,
             h('span', { style: styles.spacer }),
             copied ? h('span', { style: { ...styles.muted, margin: 0 } }, t('composeCopied')) : null,
             chatState.running && retainRef.current && typeof retainRef.current.stop === 'function'
@@ -3361,6 +3633,7 @@ window.__ModuleLoader__.load({
               t('agentChatSend'),
             ),
           ),
+          modelError ? h('p', { style: { ...styles.error, margin: 0, fontSize: 11 } }, modelError) : null,
           hasFeedContent && expanded
             ? h(
                 'div',
@@ -4126,6 +4399,7 @@ window.__ModuleLoader__.load({
             title,
             messageId: isFollowUp ? '' : detail.id,
             accountId: targetAccountId,
+            model: options && options.model ? options.model : null,
           })
           if (!result.ok) {
             const fallback = await hostActions.fallbackToDraft(prompt, result.error)
@@ -4473,6 +4747,113 @@ window.__ModuleLoader__.load({
      */
     function createHostActions(ctx, badgeStore) {
       const getService = (key) => (ctx && typeof ctx.get === 'function' ? ctx.get(key) : ctx && ctx[key])
+      const getRemoteSession = () => {
+        const remote = getService('remote')
+        return (remote && remote.session) || getService('remote.session') || null
+      }
+
+      const getModelFace = (binding) => {
+        const projections = binding && binding.session && binding.session.projections
+        if (projections && typeof projections.faceOf === 'function') {
+          try {
+            return projections.faceOf('modelSelection') || null
+          } catch {
+            return null
+          }
+        }
+        return null
+      }
+
+      const readProjectedModel = (binding) => {
+        const face = getModelFace(binding)
+        if (!face || typeof face.getSnapshot !== 'function') return null
+        try {
+          const snap = face.getSnapshot()
+          return normalizeModelSelection((snap && (snap.next || snap.selected || snap)) || null)
+        } catch {
+          return null
+        }
+      }
+
+      async function loadModelCatalog() {
+        const remoteSession = getRemoteSession()
+        if (!remoteSession || typeof remoteSession.modelCatalog !== 'function') {
+          return { ok: false, unavailable: true, error: 'model catalog unavailable' }
+        }
+        try {
+          const res = await remoteSession.modelCatalog()
+          if (res && typeof res === 'object' && 'ok' in res) {
+            if (!res.ok) {
+              const err = res.error
+              return { ok: false, error: (err && (err.message || err.code)) || String(err || 'modelCatalog failed') }
+            }
+            return { ok: true, catalog: res.value || null }
+          }
+          return { ok: true, catalog: res || null }
+        } catch (error) {
+          return { ok: false, error: error && error.message ? error.message : String(error) }
+        }
+      }
+
+      function subscribeModelCatalog(listener) {
+        const remote = getService('remote')
+        if (!remote || typeof remote.$on !== 'function' || typeof listener !== 'function') {
+          return () => {}
+        }
+        const events = [
+          'llm/models-updated',
+          'llm/adapters-updated',
+          'settings/document-updated',
+          'credentials/record-updated',
+        ]
+        const offs = []
+        for (const ev of events) {
+          try {
+            const off = remote.$on(ev, listener)
+            if (typeof off === 'function') offs.push(off)
+          } catch {
+            // 忽略宿主未广播的事件
+          }
+        }
+        return () => {
+          while (offs.length > 0) {
+            const off = offs.pop()
+            try {
+              off()
+            } catch {
+              // ignore
+            }
+          }
+        }
+      }
+
+      async function selectSessionModel(sessionId, selection) {
+        const normalized = normalizeModelSelection(selection)
+        if (!sessionId || !normalized) return { ok: false, error: 'invalid model selection' }
+        const remoteSession = getRemoteSession()
+        if (!remoteSession || typeof remoteSession.selectModel !== 'function') {
+          return { ok: false, unavailable: true, error: 'model selection unavailable' }
+        }
+        const payload = {
+          sessionId,
+          provider: normalized.provider,
+          model: normalized.model,
+        }
+        if (normalized.reasoningEffort) payload.reasoningEffort = normalized.reasoningEffort
+        try {
+          const res = await remoteSession.selectModel(payload)
+          if (res && typeof res === 'object' && 'ok' in res) {
+            if (!res.ok) {
+              const err = res.error
+              return { ok: false, error: (err && (err.message || err.code)) || String(err || 'selectModel failed') }
+            }
+            return { ok: true, selected: (res.value && res.value.selected) || normalized }
+          }
+          return { ok: true, selected: (res && res.selected) || normalized }
+        } catch (error) {
+          return { ok: false, error: error && error.message ? error.message : String(error) }
+        }
+      }
 
       const isSessionAlive = (sessions, id) => {
         if (!id || !sessions) return false
@@ -4521,7 +4902,16 @@ window.__ModuleLoader__.load({
         return workspaceId
       }
 
-      async function dispatchPromptToSession({ sessions, fileUpload, sessionId, prompt, messageId = '', title = '', rename = false }) {
+      async function dispatchPromptToSession({
+        sessions,
+        fileUpload,
+        sessionId,
+        prompt,
+        messageId = '',
+        title = '',
+        rename = false,
+        model = null,
+      }) {
         const runWithRef = async (reference) => {
           const binding = reference && (reference.binding || (reference.ready ? await reference.ready : null))
           if (!binding || !binding.session) return
@@ -4530,6 +4920,17 @@ window.__ModuleLoader__.load({
               await binding.session.rename(title)
             } catch {
               // 重命名失败不影响使用
+            }
+          }
+          const desiredModel = normalizeModelSelection(model)
+          if (desiredModel) {
+            const current = readProjectedModel(binding)
+            if (!current || !sameModelSelection(current, desiredModel)) {
+              try {
+                await selectSessionModel(sessionId, desiredModel)
+              } catch {
+                // 切换模型失败时仍继续发送消息，由宿主默认模型兜底
+              }
             }
           }
           if (!prompt) return
@@ -4586,7 +4987,7 @@ window.__ModuleLoader__.load({
         }
       }
 
-      async function resolveOrCreateSession({ prompt, email = '', title = '', messageId = '', accountId = '' }) {
+      async function resolveOrCreateSession({ prompt, email = '', title = '', messageId = '', accountId = '', model = null }) {
         const sessions = getService('sessions')
         if (!sessions) return { ok: false, error: 'session services unavailable' }
         const fileUpload = getService('fileUpload')
@@ -4597,7 +4998,7 @@ window.__ModuleLoader__.load({
               const bound = (await call('/sessions/lookup', { email, accountId })).sessionId || ''
               if (isSessionAlive(sessions, bound)) {
                 if (prompt) {
-                  await dispatchPromptToSession({ sessions, fileUpload, sessionId: bound, prompt, messageId, title, rename: false })
+                  await dispatchPromptToSession({ sessions, fileUpload, sessionId: bound, prompt, messageId, title, rename: false, model })
                 }
                 return { ok: true, sessionId: bound, reused: true }
               }
@@ -4609,9 +5010,9 @@ window.__ModuleLoader__.load({
           // 2) 确保邮件专用工作区存在
           const workspaceId = await ensureMailWorkspace()
 
-          // 3) 建会话、命名、发送（附件作为文件随消息一起发）
+          // 3) 建会话、命名、切换模型、发送（附件作为文件随消息一起发）
           const sessionId = await sessions.create(workspaceId ? { workspaceId } : {})
-          await dispatchPromptToSession({ sessions, fileUpload, sessionId, prompt, messageId, title, rename: true })
+          await dispatchPromptToSession({ sessions, fileUpload, sessionId, prompt, messageId, title, rename: true, model })
 
           if (email && accountId) {
             try {
@@ -4626,20 +5027,20 @@ window.__ModuleLoader__.load({
         }
       }
 
-      async function openAgentSession({ prompt, email = '', title = '', messageId = '', accountId = '' }) {
+      async function openAgentSession({ prompt, email = '', title = '', messageId = '', accountId = '', model = null }) {
         const sessions = getService('sessions')
         const uiWorkspace = getService('uiWorkspace')
         if (!sessions || !uiWorkspace) return { ok: false, error: 'session services unavailable' }
-        const res = await resolveOrCreateSession({ prompt, email, title, messageId, accountId })
+        const res = await resolveOrCreateSession({ prompt, email, title, messageId, accountId, model })
         if (!res.ok) return res
         uiWorkspace.openSession(res.sessionId)
         return { ok: true, sessionId: res.sessionId, reused: res.reused }
       }
 
-      async function sendInlineAgentMessage({ prompt, email = '', title = '', messageId = '', accountId = '' }) {
+      async function sendInlineAgentMessage({ prompt, email = '', title = '', messageId = '', accountId = '', model = null }) {
         const sessions = getService('sessions')
         if (!sessions) return { ok: false, error: 'session services unavailable' }
-        const res = await resolveOrCreateSession({ prompt, email, title, messageId, accountId })
+        const res = await resolveOrCreateSession({ prompt, email, title, messageId, accountId, model })
         if (!res.ok) return res
         // 若宿主不支持 sessions.retain（旧版 DSH），降级为跳转到完整会话，避免用户看不到回复
         if (typeof sessions.retain !== 'function') {
@@ -4671,7 +5072,9 @@ window.__ModuleLoader__.load({
             activeBinding.session && typeof activeBinding.session.getSnapshot === 'function'
               ? activeBinding.session.getSnapshot()
               : null
-          onUpdate(extractInlineSessionState(eventWindow, sessionSnap))
+          const nextState = extractInlineSessionState(eventWindow, sessionSnap)
+          nextState.currentModel = readProjectedModel(activeBinding)
+          onUpdate(nextState)
         }
 
         const attach = (binding) => {
@@ -4683,6 +5086,10 @@ window.__ModuleLoader__.load({
           }
           if (binding.session && typeof binding.session.subscribe === 'function') {
             unsubs.push(binding.session.subscribe(push))
+          }
+          const modelFace = getModelFace(binding)
+          if (modelFace && typeof modelFace.subscribe === 'function') {
+            unsubs.push(modelFace.subscribe(push))
           }
         }
 
@@ -4700,6 +5107,7 @@ window.__ModuleLoader__.load({
                   running: false,
                   openState: 'error',
                   promptError: error && error.message ? error.message : String(error || ''),
+                  currentModel: null,
                 })
               }
             })
@@ -4774,10 +5182,17 @@ window.__ModuleLoader__.load({
         lookupContactSession,
         retainSession,
         openSessionInDsh,
+        loadModelCatalog,
+        subscribeModelCatalog,
+        selectSessionModel,
         fallbackToDraft,
         get canInlineChat() {
           const sessions = getService('sessions')
           return Boolean(sessions && typeof sessions.retain === 'function')
+        },
+        get canSelectModel() {
+          const remoteSession = getRemoteSession()
+          return Boolean(remoteSession && typeof remoteSession.modelCatalog === 'function')
         },
         get canPickDirectory() {
           const uiWorkspace = getService('uiWorkspace')
@@ -5220,6 +5635,7 @@ window.__ModuleLoader__.load({
             title,
             messageId: isFollowUp ? '' : selected.messageId,
             accountId: targetAccountId,
+            model: options && options.model ? options.model : null,
           })
           if (!result.ok) {
             const fallback = await hostActions.fallbackToDraft(prompt, result.error)
@@ -5246,7 +5662,15 @@ window.__ModuleLoader__.load({
         const email = extractEmail(item.fromAddr)
         const targetAccountId = item.accountId || (accounts[0] && accounts[0].id) || ''
         const title = item.contactName || email || item.fromAddr || item.subject || '邮件会话'
-        const result = await hostActions.openAgentSession({ prompt, email, title, messageId: item.messageId, accountId: targetAccountId })
+        const defaultModel = normalizeModelSelection(status && status.defaultModel)
+        const result = await hostActions.openAgentSession({
+          prompt,
+          email,
+          title,
+          messageId: item.messageId,
+          accountId: targetAccountId,
+          model: defaultModel,
+        })
         if (result.ok) return
         const fallback = await hostActions.fallbackToDraft(prompt, result.error)
         setNote(`${fallback.opened ? t('todoSessionDraftOpened') : t('todoSessionFailed')}${fallback.message}`)
@@ -6185,7 +6609,13 @@ window.__ModuleLoader__.load({
             typeof hostActions.sendInlineAgentMessage === 'function'
               ? hostActions.sendInlineAgentMessage
               : hostActions.openAgentSession
-          const result = await send({ prompt: textToSend, email, title, accountId: targetAccountId })
+          const result = await send({
+            prompt: textToSend,
+            email,
+            title,
+            accountId: targetAccountId,
+            model: options && options.model ? options.model : null,
+          })
           if (!result.ok) {
             const fallback = await hostActions.fallbackToDraft(textToSend, result.error)
             setNote(`${fallback.opened ? t('todoSessionDraftOpened') : t('todoSessionFailed')}${fallback.message}`)
@@ -8537,7 +8967,177 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /** 邮件 AI 协作默认模型设置：读取 DSH 模型目录，按提供方分组选择并持久化到插件配置。 */
+    function DefaultModelField({ t, status, onRefresh }) {
+      const modelCtx = React.useContext(ModelCatalogContext)
+      const catalog = modelCtx && modelCtx.catalog
+      const loading = Boolean(modelCtx && modelCtx.loading)
+      const unavailable = Boolean(modelCtx && modelCtx.unavailable)
+      const catalogError = (modelCtx && modelCtx.error) || ''
+      const savedModel = normalizeModelSelection((status && status.defaultModel) || (modelCtx && modelCtx.defaultModel))
+      const [selectedKey, setSelectedKey] = React.useState(() => encodeModelKey(savedModel))
+      const [reasoningEffort, setReasoningEffort] = React.useState(() => (savedModel && savedModel.reasoningEffort) || '')
+      const [busy, setBusy] = React.useState(false)
+      const [note, setNote] = React.useState(null)
+
+      const savedProvider = (savedModel && savedModel.provider) || ''
+      const savedModelId = (savedModel && savedModel.model) || ''
+      const savedEffort = (savedModel && savedModel.reasoningEffort) || ''
+
+      React.useEffect(() => {
+        setSelectedKey(encodeModelKey(savedProvider && savedModelId ? { provider: savedProvider, model: savedModelId } : null))
+        setReasoningEffort(savedEffort)
+      }, [savedProvider, savedModelId, savedEffort])
+
+      const draftSelection = React.useMemo(() => {
+        const decoded = decodeModelKey(selectedKey)
+        return decoded ? normalizeModelSelection({ ...decoded, reasoningEffort }) : null
+      }, [selectedKey, reasoningEffort])
+
+      const matchedEntry = findCatalogModel(catalog, draftSelection)
+      const efforts =
+        (matchedEntry &&
+          matchedEntry.model &&
+          matchedEntry.model.reasoning &&
+          Array.isArray(matchedEntry.model.reasoning.efforts) &&
+          matchedEntry.model.reasoning.efforts) ||
+        []
+      const defaultEffortId =
+        (matchedEntry && matchedEntry.model && matchedEntry.model.reasoning && matchedEntry.model.reasoning.defaultEffort) || ''
+      const defaultEffortObj = defaultEffortId ? efforts.find((ef) => ef && ef.id === defaultEffortId) : null
+      const catalogGroups = (catalog && Array.isArray(catalog.groups) && catalog.groups) || []
+      const hasCatalogModels = catalogGroups.some((g) => g && Array.isArray(g.models) && g.models.length > 0)
+
+      const onModelChange = (event) => {
+        const nextKey = event.target.value
+        setSelectedKey(nextKey)
+        setNote(null)
+        if (!nextKey) {
+          setReasoningEffort('')
+          return
+        }
+        const decoded = decodeModelKey(nextKey)
+        const entry = findCatalogModel(catalog, decoded)
+        const nextEfforts =
+          (entry && entry.model && entry.model.reasoning && Array.isArray(entry.model.reasoning.efforts) && entry.model.reasoning.efforts) || []
+        if (!nextEfforts.some((ef) => ef && ef.id === reasoningEffort)) {
+          setReasoningEffort('')
+        }
+      }
+
+      const save = async () => {
+        if (busy) return
+        setBusy(true)
+        setNote(null)
+        try {
+          const decoded = decodeModelKey(selectedKey)
+          await call('/config/model/set', {
+            provider: decoded ? decoded.provider : '',
+            model: decoded ? decoded.model : '',
+            reasoningEffort: decoded ? reasoningEffort.trim() : '',
+          })
+          setNote(t('defaultModelSaved'))
+          if (onRefresh) onRefresh()
+        } catch (error) {
+          setNote(error.message)
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      const reload = () => {
+        if (modelCtx && typeof modelCtx.reload === 'function') {
+          setNote(null)
+          void modelCtx.reload()
+        }
+      }
+
+      return h(
+        'div',
+        { style: { display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 }, 'data-settings-default-model': 'true' },
+        h(
+          'div',
+          { style: styles.row },
+          h('span', { style: styles.rowKey }, t('defaultModelLabel')),
+          h(
+            'div',
+            { style: { display: 'flex', alignItems: 'center', gap: 8, flex: 1, minWidth: 0, flexWrap: 'wrap' } },
+            h(
+              'select',
+              {
+                className: 'dsh-mail-select',
+                'data-mail-default-model-select': 'true',
+                'aria-label': t('defaultModelLabel'),
+                value: selectedKey,
+                disabled: busy || loading || (unavailable && !selectedKey),
+                onChange: onModelChange,
+                style: { ...styles.textInput, flex: 1, minWidth: 200, padding: '5px 10px' },
+              },
+              renderModelOptions(catalog, t, draftSelection),
+            ),
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'dm-btn',
+                style: styles.btnSmall,
+                title: t('defaultModelRefresh'),
+                'aria-label': t('defaultModelRefresh'),
+                disabled: loading || busy,
+                onClick: reload,
+              },
+              h(RefreshIcon, { size: 13, className: loading ? 'dm-spin' : undefined }),
+            ),
+            h(
+              'button',
+              { type: 'button', className: 'dm-btn', style: styles.btnSmall, disabled: busy, onClick: save },
+              t('save'),
+            ),
+          ),
+        ),
+        draftSelection && efforts.length > 0
+          ? h(
+              'div',
+              { style: styles.row },
+              h('span', { style: styles.rowKey }, t('defaultModelReasoning')),
+              h(
+                'select',
+                {
+                  className: 'dsh-mail-select',
+                  'data-mail-default-reasoning-select': 'true',
+                  'aria-label': t('defaultModelReasoning'),
+                  value: reasoningEffort,
+                  disabled: busy,
+                  onChange: (event) => {
+                    setReasoningEffort(event.target.value)
+                    setNote(null)
+                  },
+                  style: { ...styles.textInput, width: 220, padding: '5px 10px' },
+                },
+                h(
+                  'option',
+                  { key: '__auto__', value: '' },
+                  defaultEffortObj
+                    ? `${t('defaultModelReasoningAuto')} (${defaultEffortObj.name || defaultEffortObj.id})`
+                    : t('defaultModelReasoningAuto'),
+                ),
+                efforts.map((effort) => h('option', { key: effort.id, value: effort.id }, effort.name || effort.id)),
+              ),
+            )
+          : null,
+        h('p', { style: { ...styles.muted, margin: 0 } }, loading ? t('defaultModelLoading') : t('defaultModelHint')),
+        unavailable
+          ? h('p', { style: { ...styles.muted, margin: 0 } }, t('defaultModelUnavailable'))
+          : !loading && catalog && !hasCatalogModels
+            ? h('p', { style: { ...styles.muted, margin: 0 } }, t('defaultModelEmpty'))
+            : null,
+        catalogError && !unavailable ? h('p', { style: { ...styles.error, margin: 0 } }, catalogError) : null,
+        note ? h('p', { style: { ...styles.muted, margin: 0 } }, note) : null,
+      )
+    }
+
     function SettingsView({ t, status, onRefresh }) {
+      const modelCtx = React.useContext(ModelCatalogContext)
       const core = (status && status.core) || {}
       const accounts = (status && status.accounts) || []
       const autoTriage = (status && status.autoTriage) || {}
@@ -8548,6 +9148,11 @@ window.__ModuleLoader__.load({
           : t('autoTriageWaitingSchedule')
         : t('autoTriageDisabled')
       const idleValue = (status && status.idle && status.idle.lastEventAt) || t('idleWaiting')
+      const defaultModelObj = normalizeModelSelection(status && status.defaultModel)
+      const defaultModelSummary = defaultModelObj
+        ? formatModelLabel(modelCtx && modelCtx.catalog, defaultModelObj) +
+          (defaultModelObj.reasoningEffort ? ` · ${defaultModelObj.reasoningEffort}` : '')
+        : t('defaultModelFollowDsh')
       return h(
         'div',
         { style: styles.reading },
@@ -8607,6 +9212,7 @@ window.__ModuleLoader__.load({
           h(Row, { label: t('coreDataDir'), value: core.dataDir || '—' }),
           h(Row, { label: t('idleState'), value: idleValue }),
           h(Row, { label: t('autoTriageState'), value: autoTriageSummary }),
+          h(Row, { label: t('defaultModelLabel'), value: defaultModelSummary }),
           h(Row, { label: t('settingsCreds'), value: t('settingsCredsValue') }),
           core.error
             ? h('p', { style: { ...styles.error, marginTop: 8 } }, `${t('coreError')}: ${core.error.code} · ${core.error.message}`)
@@ -8617,6 +9223,8 @@ window.__ModuleLoader__.load({
           { className: 'dm-card', style: { ...styles.card, ...styles.settingsBox } },
           h('p', { style: styles.sectionTitle }, t('settingsSync')),
           h(SyncIntervalField, { t, status, onRefresh }),
+          h('p', { style: styles.sectionHead }, t('settingsDefaultModel')),
+          h(DefaultModelField, { t, status, onRefresh }),
           h('p', { style: styles.sectionHead }, t('settingsAutoTriage')),
           h(AutoTriageField, { t, status, onRefresh }),
           h(
@@ -8958,6 +9566,63 @@ window.__ModuleLoader__.load({
       }
 
       const statusReqSeq = React.useRef(0)
+      const modelCatalogReqSeq = React.useRef(0)
+      const [modelCatalogState, setModelCatalogState] = React.useState({
+        catalog: null,
+        loading: false,
+        error: '',
+        unavailable: false,
+      })
+
+      const reloadModelCatalog = React.useCallback(async () => {
+        if (!actions || typeof actions.loadModelCatalog !== 'function') {
+          setModelCatalogState({ catalog: null, loading: false, error: '', unavailable: true })
+          return
+        }
+        const seq = ++modelCatalogReqSeq.current
+        setModelCatalogState((prev) => ({ ...prev, loading: true, error: '' }))
+        try {
+          const res = await actions.loadModelCatalog()
+          if (seq !== modelCatalogReqSeq.current) return
+          if (res && res.ok) {
+            setModelCatalogState({ catalog: res.catalog || null, loading: false, error: '', unavailable: false })
+          } else {
+            setModelCatalogState((prev) => ({
+              catalog: res && res.unavailable ? null : prev.catalog,
+              loading: false,
+              error: (res && res.error) || '',
+              unavailable: Boolean(res && res.unavailable),
+            }))
+          }
+        } catch (e) {
+          if (seq !== modelCatalogReqSeq.current) return
+          setModelCatalogState((prev) => ({
+            ...prev,
+            loading: false,
+            error: e && e.message ? e.message : String(e),
+          }))
+        }
+      }, [actions])
+
+      React.useEffect(() => {
+        void reloadModelCatalog()
+        if (!actions || typeof actions.subscribeModelCatalog !== 'function') return undefined
+        return actions.subscribeModelCatalog(() => {
+          void reloadModelCatalog()
+        })
+      }, [actions, reloadModelCatalog])
+
+      const modelCatalogValue = React.useMemo(
+        () => ({
+          catalog: modelCatalogState.catalog,
+          loading: modelCatalogState.loading,
+          error: modelCatalogState.error,
+          unavailable: modelCatalogState.unavailable,
+          defaultModel: (status && status.defaultModel) || { provider: '', model: '', reasoningEffort: '' },
+          reload: reloadModelCatalog,
+        }),
+        [modelCatalogState, status, reloadModelCatalog],
+      )
 
       const load = React.useCallback((signal) => {
         const seq = ++statusReqSeq.current
@@ -9288,7 +9953,11 @@ window.__ModuleLoader__.load({
       return h(
         HostActionsContext.Provider,
         { value: actions },
-        h(ThemeModeContext.Provider, { value: theme }, panelNode),
+        h(
+          ThemeModeContext.Provider,
+          { value: theme },
+          h(ModelCatalogContext.Provider, { value: modelCatalogValue }, panelNode),
+        ),
       )
     }
 
@@ -9385,6 +10054,13 @@ window.__ModuleLoader__.load({
         createBadgeStore,
         createHostActions,
         HostActionsContext,
+        ModelCatalogContext,
+        normalizeModelSelection,
+        encodeModelKey,
+        decodeModelKey,
+        sameModelSelection,
+        findCatalogModel,
+        formatModelLabel,
         extractInlineSessionState,
         resolveThemeMode,
         countPendingTodoItems,
@@ -9403,6 +10079,7 @@ window.__ModuleLoader__.load({
         KnowledgeView,
         AiCard,
         SettingsView,
+        DefaultModelField,
         AutoTriageField,
         AccountForm,
         AccountRow,

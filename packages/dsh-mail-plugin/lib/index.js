@@ -185,6 +185,28 @@ export function apply(ctx, config) {
     return typeof raw === 'string' ? raw.trim() : ''
   }
 
+  const normalizeDefaultModel = (source) => {
+    const provider = typeof source?.provider === 'string' ? source.provider.trim() : ''
+    const model = typeof source?.model === 'string' ? source.model.trim() : ''
+    const reasoningEffort = typeof source?.reasoningEffort === 'string' ? source.reasoningEffort.trim() : ''
+    if (!provider || !model) {
+      return { provider: '', model: '', reasoningEffort: '' }
+    }
+    return { provider, model, reasoningEffort }
+  }
+
+  /** 邮件 AI 协作默认模型（留空表示跟随 DSH 全局默认模型）；写入后立刻更新内存快照，无需等待重载。 */
+  let activeDefaultModel = normalizeDefaultModel({
+    provider: config?.defaultModelProvider,
+    model: config?.defaultModelId,
+    reasoningEffort: config?.defaultModelReasoningEffort,
+  })
+  const defaultModelConfig = () => ({ ...activeDefaultModel })
+  const setDefaultModelConfig = (next) => {
+    activeDefaultModel = normalizeDefaultModel(next)
+    return { ...activeDefaultModel }
+  }
+
   /** 找到本插件在 Loader 里的配置行（DSH 0.2.3 Entry.options.id / options.name），用于写回 profile 配置。 */
   function findConfigEntry() {
     try {
@@ -281,6 +303,7 @@ export function apply(ctx, config) {
         lastEvent: lastCoreEvent,
       },
       autoTriage: autoTriage.status(),
+      defaultModel: defaultModelConfig(),
     }
   }
 
@@ -320,6 +343,8 @@ export function apply(ctx, config) {
     findConfigEntry,
     mailWorkspacePath,
     mailWorkspaceId,
+    defaultModelConfig,
+    setDefaultModelConfig,
     setUiState,
     log,
     markNotReady: () => {

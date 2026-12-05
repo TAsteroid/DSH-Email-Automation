@@ -1268,6 +1268,80 @@ function runRealReactPass() {
     )
     check(agentWithSession.includes('t:mail.agentInlineLive'), '[真实渲染] 绑定会话后应显示内联实时状态标签')
     check(agentWithSession.includes('t:mail.agentInlineOpenFull'), '[真实渲染] 绑定会话后应显示「打开完整会话」按钮')
+    check(!agentWithSession.includes('data-mail-agent-model-select="true"'), '[真实渲染] 无模型目录且未设置模型时不应渲染空下拉框')
+
+    // 模型编解码 + 设置页默认模型选择器 + AI 协作区模型切换下拉框
+    const encodedSlash = views.encodeModelKey({ provider: 'openrouter', model: 'anthropic/claude-sonnet-4' })
+    const decodedSlash = views.decodeModelKey(encodedSlash)
+    check(
+      decodedSlash && decodedSlash.provider === 'openrouter' && decodedSlash.model === 'anthropic/claude-sonnet-4',
+      `[模型键] encode/decode 应无损支持含斜杠模型 ID，实际 ${JSON.stringify(decodedSlash)}`,
+    )
+    const sampleCatalog = {
+      default: { provider: 'deepseek', model: 'deepseek-chat' },
+      routableProviders: ['deepseek', 'openrouter'],
+      groups: [
+        {
+          id: 'deepseek',
+          name: 'DeepSeek',
+          models: [
+            { id: 'deepseek-chat', name: 'DeepSeek Chat' },
+            {
+              id: 'deepseek-reasoner',
+              name: 'DeepSeek Reasoner',
+              badge: 'R1',
+              reasoning: {
+                defaultEffort: 'medium',
+                efforts: [
+                  { id: 'low', name: 'Low' },
+                  { id: 'medium', name: 'Medium' },
+                  { id: 'high', name: 'High' },
+                ],
+              },
+            },
+          ],
+        },
+        {
+          id: 'openrouter',
+          name: 'OpenRouter',
+          models: [{ id: 'anthropic/claude-sonnet-4', name: 'Claude Sonnet 4' }],
+        },
+      ],
+      failures: [],
+    }
+    const sampleModelCtx = {
+      catalog: sampleCatalog,
+      loading: false,
+      error: '',
+      unavailable: false,
+      defaultModel: { provider: 'deepseek', model: 'deepseek-reasoner', reasoningEffort: 'high' },
+      reload: async () => {},
+    }
+    const settingsWithModels = renderToStaticMarkup(
+      h(
+        views.ModelCatalogContext.Provider,
+        { value: sampleModelCtx },
+        h(views.SettingsView, {
+          t,
+          status: { ...statusPayload, defaultModel: sampleModelCtx.defaultModel },
+        }),
+      ),
+    )
+    check(settingsWithModels.includes('data-settings-default-model="true"'), '[真实渲染] 设置页应渲染默认模型配置区')
+    check(settingsWithModels.includes('data-mail-default-model-select="true"'), '[真实渲染] 设置页应渲染默认模型下拉框')
+    check(settingsWithModels.includes('<optgroup label="DeepSeek">') && settingsWithModels.includes('Claude Sonnet 4'), '[真实渲染] 设置页默认模型下拉框应按提供方分组展示模型')
+    check(settingsWithModels.includes('data-mail-default-reasoning-select="true"'), '[真实渲染] 选中支持推理深度的模型时应显示推理深度下拉框')
+
+    const agentWithModels = renderToStaticMarkup(
+      h(
+        views.ModelCatalogContext.Provider,
+        { value: sampleModelCtx },
+        h(views.AgentMailComposer, { t, message: baseMessage, sessionId: 'sess_live_1' }),
+      ),
+    )
+    check(agentWithModels.includes('data-mail-agent-model-select="true"'), '[真实渲染] AI 协作区应渲染模型切换下拉框')
+    check(agentWithModels.includes('DeepSeek Reasoner') && agentWithModels.includes('Claude Sonnet 4'), '[真实渲染] AI 协作区模型下拉框应包含目录模型')
+    check(agentWithModels.includes('data-mail-agent-reasoning-select="true"'), '[真实渲染] AI 协作区应为推理模型渲染推理深度下拉框')
 
     // PR 3/3: Modern Soft Workspace × DSH 0.2.3 设计系统与无障碍验收
     const css = String(views.DSH_MAIL_CSS || '')
@@ -1378,21 +1452,27 @@ async function runInlineAgentPass() {
   check(parsed.liveText === '正在起草回复草稿…', `[内联会话] 应拼接同 attemptId 的流式文本，实际 ${parsed.liveText}`)
   check(parsed.running === true && parsed.promptError === 'network blip', '[内联会话] 应透传 running 与 promptError')
 
-  // 2) createHostActions：验证复用旧会话时不再丢弃 prompt、内联发送不跳走、以及 retainSession 实时流式推送与清理
+  // 2) createHostActions：验证复用旧会话时不再丢弃 prompt、内联发送不跳走、模型目录/切换与 retainSession 实时流式推送与清理
   const prevFetch = globalThis.fetch
+  const callOrder = []
   const prompted = []
+  const selectedModels = []
   const openedSessions = []
   const retainedArgs = []
   let stoppedCount = 0
   let releasedCount = 0
   const eventListeners = new Set()
   const sessionListeners = new Set()
+  const modelListeners = new Set()
+  const remoteListeners = new Map()
   let currentEvents = { entries: [] }
   let currentSnap = { running: false, openState: 'open', pendingSubmissions: [] }
+  let currentModelSnap = { next: { provider: 'deepseek', model: 'deepseek-chat' } }
 
   const mockBinding = {
     session: {
       prompt: async (parts, mode) => {
+        callOrder.push('prompt')
         prompted.push({ parts, mode })
       },
       rename: async () => {},
@@ -1403,6 +1483,18 @@ async function runInlineAgentPass() {
       subscribe: (fn) => {
         sessionListeners.add(fn)
         return () => sessionListeners.delete(fn)
+      },
+      projections: {
+        faceOf: (name) =>
+          name === 'modelSelection'
+            ? {
+                getSnapshot: () => currentModelSnap,
+                subscribe: (fn) => {
+                  modelListeners.add(fn)
+                  return () => modelListeners.delete(fn)
+                },
+              }
+            : null,
       },
     },
     eventSource: {
@@ -1448,11 +1540,66 @@ async function runInlineAgentPass() {
     const uiWorkspaceService = {
       openSession: (id) => openedSessions.push(id),
     }
-    const services = { sessions: sessionsService, uiWorkspace: uiWorkspaceService }
+    const remoteService = {
+      session: {
+        modelCatalog: async () => ({
+          ok: true,
+          value: {
+            default: { provider: 'deepseek', model: 'deepseek-chat' },
+            routableProviders: ['deepseek'],
+            groups: [
+              {
+                id: 'deepseek',
+                name: 'DeepSeek',
+                models: [
+                  { id: 'deepseek-chat', name: 'DeepSeek Chat' },
+                  { id: 'deepseek-reasoner', name: 'DeepSeek Reasoner' },
+                ],
+              },
+            ],
+            failures: [],
+          },
+        }),
+        selectModel: async (req) => {
+          callOrder.push('selectModel')
+          selectedModels.push(req)
+          currentModelSnap = {
+            next: {
+              provider: req.provider,
+              model: req.model,
+              ...(req.reasoningEffort ? { reasoningEffort: req.reasoningEffort } : {}),
+            },
+          }
+          return { ok: true, value: { selected: currentModelSnap.next } }
+        },
+      },
+      $on: (event, fn) => {
+        if (!remoteListeners.has(event)) remoteListeners.set(event, new Set())
+        remoteListeners.get(event).add(fn)
+        return () => remoteListeners.get(event).delete(fn)
+      },
+    }
+    const services = { sessions: sessionsService, uiWorkspace: uiWorkspaceService, remote: remoteService }
     const ctx = { get: (k) => services[k] }
     const actions = views.createHostActions(ctx)
 
     check(actions.canInlineChat === true, '[HostActions] 支持 sessions.retain 时 canInlineChat 应为 true')
+    check(actions.canSelectModel === true, '[HostActions] 支持 remote.session.modelCatalog 时 canSelectModel 应为 true')
+
+    // 2.0) loadModelCatalog + subscribeModelCatalog
+    const catRes = await actions.loadModelCatalog()
+    check(
+      catRes.ok === true && catRes.catalog && catRes.catalog.groups.length === 1 && catRes.catalog.default.model === 'deepseek-chat',
+      '[HostActions] loadModelCatalog 应解包 remote.session.modelCatalog() 的 Result',
+    )
+    let catalogUpdateCount = 0
+    const offCatalog = actions.subscribeModelCatalog(() => {
+      catalogUpdateCount += 1
+    })
+    for (const fn of remoteListeners.get('llm/models-updated') || []) fn()
+    check(catalogUpdateCount === 1, '[HostActions] subscribeModelCatalog 应响应 llm/models-updated 事件')
+    offCatalog()
+    check((remoteListeners.get('llm/models-updated') || new Set()).size === 0, '[HostActions] 取消订阅后应移除 remote.$on 监听')
 
     // 2a) 回归测试：复用已绑定联系人会话调用 openAgentSession 时，必须把新 prompt 派发进去
     const openRes = await actions.openAgentSession({
@@ -1468,25 +1615,46 @@ async function runInlineAgentPass() {
     )
     check(openedSessions.length === 1 && openedSessions[0] === 'sess_bound_1', '[HostActions] openAgentSession 应打开完整会话')
 
-    // 2b) sendInlineAgentMessage：复用会话、派发 prompt，但停留在内联面板不跳走
+    // 2b) sendInlineAgentMessage 带指定模型：应先调用 remote.session.selectModel 再调用 binding.session.prompt
+    callOrder.length = 0
     const inlineRes = await actions.sendInlineAgentMessage({
       prompt: '语气再正式一点',
       email: 'alice@example.com',
       accountId: 'acc_1',
+      model: { provider: 'deepseek', model: 'deepseek-reasoner', reasoningEffort: 'high' },
     })
     check(inlineRes.ok === true && inlineRes.sessionId === 'sess_bound_1', '[HostActions] sendInlineAgentMessage 应返回 sessionId')
+    check(
+      selectedModels.length === 1 &&
+        selectedModels[0].sessionId === 'sess_bound_1' &&
+        selectedModels[0].provider === 'deepseek' &&
+        selectedModels[0].model === 'deepseek-reasoner' &&
+        selectedModels[0].reasoningEffort === 'high',
+      '[HostActions] sendInlineAgentMessage 带 model 时应调用 remote.session.selectModel',
+    )
+    check(
+      callOrder[0] === 'selectModel' && callOrder[1] === 'prompt',
+      `[HostActions] 必须先切换模型再发送 prompt，实际顺序 ${callOrder.join(' -> ')}`,
+    )
     check(prompted.length === 2 && prompted[1].parts[0].text === '语气再正式一点', '[HostActions] sendInlineAgentMessage 应派发 prompt')
     check(openedSessions.length === 1, '[HostActions] 支持内联订阅时不应触发 uiWorkspace.openSession 跳转')
+
+    // 2b-2) 直接调用 selectSessionModel 切换已有会话模型
+    const switchRes = await actions.selectSessionModel('sess_bound_1', { provider: 'deepseek', model: 'deepseek-chat' })
+    check(switchRes.ok === true && selectedModels.length === 2 && selectedModels[1].model === 'deepseek-chat', '[HostActions] selectSessionModel 应直接切换会话模型')
 
     // 2c) lookupContactSession：存活返回 ID，不存在返回空串
     const foundId = await actions.lookupContactSession('alice@example.com', 'acc_1')
     check(foundId === 'sess_bound_1', '[HostActions] lookupContactSession 应返回存活的绑定会话 ID')
 
-    // 2d) retainSession：实时订阅、流式推送、stop、release 清理
+    // 2d) retainSession：实时订阅、流式推送、modelSelection 投影推送、stop、release 清理
     const received = []
     const handle = actions.retainSession('sess_bound_1', (st) => received.push(st))
     check(retainedArgs.length === 1 && retainedArgs[0].opts.connection === true, '[HostActions] retainSession 必须带 connection: true')
-    check(received.length === 1, '[HostActions] retainSession 挂载后应立即推送初始状态')
+    check(
+      received.length === 1 && received[0].currentModel && received[0].currentModel.model === 'deepseek-chat',
+      '[HostActions] retainSession 挂载后应立即推送初始状态与当前模型投影',
+    )
 
     currentEvents = {
       entries: [{ event: { seq: 1, type: 'assistant/live-chunk', data: { attemptId: 'x', chunk: { type: 'text-delta', delta: '实时流式回复' } } } }],
@@ -1498,13 +1666,26 @@ async function runInlineAgentPass() {
       '[HostActions] eventSource 更新时应实时推送给 UI',
     )
 
+    currentModelSnap = { next: { provider: 'deepseek', model: 'deepseek-reasoner', reasoningEffort: 'medium' } }
+    for (const fn of modelListeners) fn()
+    check(
+      received.length === 3 &&
+        received[2].currentModel &&
+        received[2].currentModel.model === 'deepseek-reasoner' &&
+        received[2].currentModel.reasoningEffort === 'medium',
+      '[HostActions] modelSelection 投影更新时应实时推送 currentModel 给 UI',
+    )
+
     handle.stop()
     check(stoppedCount === 1, '[HostActions] handle.stop() 应转发到 binding.session.stop()')
 
     handle.release()
-    check(releasedCount === 1 && eventListeners.size === 0 && sessionListeners.size === 0, '[HostActions] release() 应释放全部订阅与引用')
+    check(
+      releasedCount === 1 && eventListeners.size === 0 && sessionListeners.size === 0 && modelListeners.size === 0,
+      '[HostActions] release() 应释放全部订阅（含 modelSelection）与引用',
+    )
 
-    // 2e) 旧版宿主降级：无 sessions.retain 时 sendInlineAgentMessage 自动回退到 openSession
+    // 2e) 旧版宿主降级：无 sessions.retain / 无 remote 时自动降级不抛错
     const legacyOpened = []
     const legacyActions = views.createHostActions({
       get: (k) =>
@@ -1515,6 +1696,9 @@ async function runInlineAgentPass() {
             : undefined,
     })
     check(legacyActions.canInlineChat === false, '[HostActions] 无 retain 时 canInlineChat 应为 false')
+    check(legacyActions.canSelectModel === false, '[HostActions] 无 remote.session 时 canSelectModel 应为 false')
+    const legacyCat = await legacyActions.loadModelCatalog()
+    check(legacyCat.ok === false && legacyCat.unavailable === true, '[HostActions] 无 remote.session 时 loadModelCatalog 应优雅降级为 unavailable')
     await legacyActions.sendInlineAgentMessage({ prompt: '旧宿主提问', email: 'alice@example.com', accountId: 'acc_1' })
     check(legacyOpened.length === 1 && legacyOpened[0] === 'sess_bound_1', '[HostActions] 无 retain 时应降级跳转到完整会话')
   } finally {
