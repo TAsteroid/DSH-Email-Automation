@@ -414,6 +414,7 @@ window.__ModuleLoader__.load({
         selectedCount: '已选',
         markRead: '标为已读',
         markUnread: '标为未读',
+        markAllRead: '全部已读',
         moveTo: '移动到…',
         movePick: '选择文件夹',
         moveConfirm: '移动',
@@ -812,6 +813,7 @@ window.__ModuleLoader__.load({
         selectedCount: 'selected',
         markRead: 'Mark as read',
         markUnread: 'Mark as unread',
+        markAllRead: 'Mark all read',
         moveTo: 'Move to…',
         movePick: 'Pick a folder',
         moveConfirm: 'Move',
@@ -3827,10 +3829,51 @@ window.__ModuleLoader__.load({
 
     // ---- 收件箱 ------------------------------------------------------------
     /** 中间栏：本地索引的邮件列表（按时间倒序），支持全部/未读筛选、头像圆标与相对时间。 */
-    function MessageList({ t, messages, selectedId, onSelect, onSync, syncing, onLoadOlder, loadingOlder, notice, selection, actions }) {
-      const [filterMode, setFilterMode] = React.useState('all')
+    function MessageList({
+      t,
+      messages,
+      selectedId,
+      onSelect,
+      onSync,
+      syncing,
+      onLoadOlder,
+      loadingOlder,
+      notice,
+      selection,
+      actions,
+      filterMode: controlledFilter,
+      onFilterModeChange,
+      totalCount,
+      totalUnread,
+      onMarkAllRead,
+      markingAllRead,
+    }) {
+      const [localFilterMode, setLocalFilterMode] = React.useState('all')
+      const filterMode = controlledFilter === 'unread' || controlledFilter === 'all' ? controlledFilter : localFilterMode
+      const setFilterMode = (next) => {
+        if (typeof onFilterModeChange === 'function') onFilterModeChange(next)
+        else setLocalFilterMode(next)
+      }
       const visibleMessages = filterMode === 'unread' ? messages.filter((m) => m.seen === false) : messages
-      const unreadCount = messages.filter((m) => m.seen === false).length
+      const localUnreadCount = messages.filter((m) => m.seen === false).length
+      const unreadCount = typeof totalUnread === 'number' ? totalUnread : localUnreadCount
+      const allCount = typeof totalCount === 'number' ? Math.max(totalCount, filterMode === 'all' ? messages.length : 0) : messages.length
+      const markAllButton =
+        typeof onMarkAllRead === 'function' && unreadCount > 0
+          ? h(
+              'button',
+              {
+                key: 'markAllRead',
+                type: 'button',
+                className: 'dm-btn',
+                style: styles.btnSmall,
+                'data-mail-mark-all-read': 'true',
+                disabled: markingAllRead === true,
+                onClick: onMarkAllRead,
+              },
+              t('markAllRead'),
+            )
+          : null
       const syncButton = onSync
         ? h(
             'button',
@@ -3866,7 +3909,7 @@ window.__ModuleLoader__.load({
                 onClick: () => setFilterMode('all'),
               },
               t('filterAll'),
-              h('span', { style: styles.listCount }, String(messages.length)),
+              h('span', { style: styles.listCount }, String(allCount)),
             ),
             h(
               'button',
@@ -3881,6 +3924,7 @@ window.__ModuleLoader__.load({
               unreadCount > 0 ? h('span', { style: styles.listCount }, String(unreadCount)) : null,
             ),
           ),
+          markAllButton,
           h('span', { style: styles.spacer }),
           selection
             ? selectionTop({ t, selection, allIds: visibleMessages.map((item) => item.id) })
@@ -4261,7 +4305,7 @@ window.__ModuleLoader__.load({
         agentChat ? h(AgentMailComposer, { t, message, accountId, onSend: onAgentSend, sending: agentBusy }) : null,
       )
     }
-    function InboxView({ t, status, onRefresh, onAdjustUnread, syncTick = 0, accountId, onSelectAccount }) {
+    function InboxView({ t, status, onRefresh, onAdjustUnread, onSyncUnread, syncTick = 0, accountId, onSelectAccount }) {
       const accounts = (status && status.accounts) || []
       const bodyRef = React.useRef(null)
       const dragRef = React.useRef(null)
@@ -4272,6 +4316,10 @@ window.__ModuleLoader__.load({
       const [dragging, setDragging] = React.useState(null)
       const [hovered, setHovered] = React.useState(null)
       const [messages, setMessages] = React.useState([])
+      const [filterMode, setFilterMode] = React.useState('all')
+      const [listLimit, setListLimit] = React.useState(100)
+      const [totalCount, setTotalCount] = React.useState(null)
+      const [dbUnreadCount, setDbUnreadCount] = React.useState(null)
       const [selectedId, setSelectedId] = React.useState(null)
       const [detail, setDetail] = React.useState(null)
       const [syncing, setSyncing] = React.useState(false)
@@ -4279,7 +4327,14 @@ window.__ModuleLoader__.load({
       const [note, setNote] = React.useState(null)
       const [folders, setFolders] = React.useState([])
       const [bulkBusy, setBulkBusy] = React.useState(false)
+      const [markingAllRead, setMarkingAllRead] = React.useState(false)
       const selection = useSelection()
+
+      React.useEffect(() => {
+        setListLimit(100)
+        setTotalCount(null)
+        setDbUnreadCount(null)
+      }, [accountId])
 
       // 移动目标文件夹（IMAP 的服务器文件夹名）
       React.useEffect(() => {
@@ -4313,7 +4368,8 @@ window.__ModuleLoader__.load({
         if (delta !== 0) {
           setMessages((prev) => prev.map((item) => (pickedSet.has(item.id) ? { ...item, seen } : item)))
           if (detail && pickedSet.has(detail.id)) setDetail((prev) => (prev ? { ...prev, seen } : prev))
-          if (onAdjustUnread) onAdjustUnread(delta)
+          setDbUnreadCount((prev) => (typeof prev === 'number' ? Math.max(0, prev + delta) : prev))
+          if (onAdjustUnread) onAdjustUnread(delta, accountId)
         }
         try {
           await call('/messages/seen', { ids: pickedIds, seen })
@@ -4411,22 +4467,62 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const loadMessages = React.useCallback(async () => {
-        try {
-          // 必须限定文件夹：不带 folder 会把这个账号所有邮件（含已发送）都列出来
-          const params = { folder: 'INBOX', limit: 100 }
-          if (accountId) params.accountId = accountId
-          const value = await call('/messages', params)
-          setMessages(value && value.messages ? value.messages : [])
-        } catch (error) {
-          // 同步或瞬时超时期间保留当前已加载列表，绝不清空导致邮件暂时消失
-          if (error && error.message) setNote(error.message)
-        }
-      }, [accountId])
+      const loadMessages = React.useCallback(
+        async (overrideLimit) => {
+          try {
+            // 必须限定文件夹：不带 folder 会把这个账号所有邮件（含已发送）都列出来
+            const effectiveLimit =
+              filterMode === 'unread'
+                ? 200
+                : typeof overrideLimit === 'number' && overrideLimit > 0
+                  ? overrideLimit
+                  : listLimit
+            const params = { folder: 'INBOX', limit: effectiveLimit }
+            if (filterMode === 'unread') params.unreadOnly = true
+            if (accountId) params.accountId = accountId
+            const value = await call('/messages', params)
+            setMessages(value && value.messages ? value.messages : [])
+            if (filterMode === 'all' && value && typeof value.total === 'number') {
+              setTotalCount(value.total)
+            }
+            if (value && typeof value.unread === 'number') {
+              setDbUnreadCount(value.unread)
+              if (onSyncUnread) onSyncUnread(value.unread, accountId)
+            }
+          } catch (error) {
+            // 同步或瞬时超时期间保留当前已加载列表，绝不清空导致邮件暂时消失
+            if (error && error.message) setNote(error.message)
+          }
+        },
+        [accountId, filterMode, listLimit, onSyncUnread],
+      )
 
       React.useEffect(() => {
         void loadMessages()
       }, [loadMessages, syncTick])
+
+      const markAllRead = async () => {
+        if (markingAllRead) return
+        setMarkingAllRead(true)
+        setMessages((prev) => prev.map((item) => (item.seen === false ? { ...item, seen: true } : item)))
+        setDetail((prev) => (prev && prev.seen === false ? { ...prev, seen: true } : prev))
+        setDbUnreadCount(0)
+        if (onSyncUnread) onSyncUnread(0, accountId)
+        try {
+          const params = { folder: 'INBOX' }
+          if (accountId) params.accountId = accountId
+          await call('/messages/mark-all-read', params)
+          selection.clear()
+          await loadMessages()
+          if (onRefresh) await onRefresh()
+        } catch (error) {
+          setNote(error.message)
+          await loadMessages()
+          if (onRefresh) void onRefresh()
+        } finally {
+          setMarkingAllRead(false)
+        }
+      }
 
       const [loadingOlder, setLoadingOlder] = React.useState(false)
       const [pendingDelete, setPendingDelete] = React.useState(null)
@@ -4450,10 +4546,22 @@ window.__ModuleLoader__.load({
         }
       }
 
-      /** 收件箱也支持往更早方向回溯。 */
+      /** 收件箱加载更早邮件：优先展开本地 SQLite 已同步但超过当前页限额的邮件，再向服务器回溯。 */
       const loadOlder = async () => {
+        if (loadingOlder) return
+        if (filterMode === 'all' && typeof totalCount === 'number' && messages.length < totalCount && listLimit < 500) {
+          const nextLimit = Math.min(500, listLimit + 100)
+          setListLimit(nextLimit)
+          setLoadingOlder(true)
+          try {
+            await loadMessages(nextLimit)
+          } finally {
+            setLoadingOlder(false)
+          }
+          return
+        }
         const target = accountId || (accounts[0] && accounts[0].id)
-        if (!target || loadingOlder || messages.length === 0) return
+        if (!target || messages.length === 0) return
         const oldest = messages.reduce((acc, message) => {
           const date = message.date || ''
           return date && (!acc || date < acc) ? date : acc
@@ -4462,7 +4570,9 @@ window.__ModuleLoader__.load({
         setLoadingOlder(true)
         try {
           await call('/history/backfill', { accountId: target, folder: 'INBOX', before: oldest, limit: 50 })
-          await loadMessages()
+          const nextLimit = Math.min(500, listLimit + 50)
+          setListLimit(nextLimit)
+          await loadMessages(nextLimit)
           if (onRefresh) void onRefresh()
         } catch (error) {
           setNote(error.message)
@@ -4485,7 +4595,8 @@ window.__ModuleLoader__.load({
         if (known && known.seen === false) {
           optimisticRead = true
           setMessages((prev) => prev.map((item) => (item.id === id ? { ...item, seen: true } : item)))
-          if (onAdjustUnread) onAdjustUnread(-1)
+          setDbUnreadCount((prev) => (typeof prev === 'number' ? Math.max(0, prev - 1) : prev))
+          if (onAdjustUnread) onAdjustUnread(-1, accountId)
         }
         try {
           const value = await call('/message', { id })
@@ -4494,7 +4605,8 @@ window.__ModuleLoader__.load({
           if (optimisticRead || (value && value.seen === false)) {
             if (!optimisticRead) {
               setMessages((prev) => prev.map((item) => (item.id === id ? { ...item, seen: true } : item)))
-              if (onAdjustUnread) onAdjustUnread(-1)
+              setDbUnreadCount((prev) => (typeof prev === 'number' ? Math.max(0, prev - 1) : prev))
+              if (onAdjustUnread) onAdjustUnread(-1, accountId)
             }
             try {
               await call('/messages/read', { id })
@@ -4657,6 +4769,12 @@ window.__ModuleLoader__.load({
             loadingOlder,
             notice: note,
             selection,
+            filterMode,
+            onFilterModeChange: setFilterMode,
+            totalCount,
+            totalUnread: dbUnreadCount,
+            onMarkAllRead: markAllRead,
+            markingAllRead,
             actions: [
               h(
                 'button',
@@ -9307,7 +9425,11 @@ window.__ModuleLoader__.load({
         : t('coreState')
       const coreTitle = core && core.error ? `${core.error.code}: ${core.error.message}` : core ? core.dbPath : ''
       const pendingTodos = countPendingTodoItems(status)
-      const unreadCount = (status && status.counters && status.counters.unread) || 0
+      const unreadByAccount = status && status.counters && status.counters.unreadByAccount
+      const unreadCount =
+        accountId && unreadByAccount && typeof unreadByAccount === 'object'
+          ? Number(unreadByAccount[accountId]) || 0
+          : (status && status.counters && status.counters.unread) || 0
 
       const pickTab = (id) => {
         if (onSelectTab) onSelectTab(id)
@@ -9638,14 +9760,67 @@ window.__ModuleLoader__.load({
           })
       }, [])
 
-      const adjustUnread = React.useCallback((delta) => {
+      const adjustUnread = React.useCallback((delta, targetAccountId) => {
         if (!delta) return
         setStatus((prev) => {
           if (!prev || !prev.counters) return prev
           const current = Number(prev.counters.unread) || 0
           const next = Math.max(0, current + delta)
-          if (next === current) return prev
-          return { ...prev, counters: { ...prev.counters, unread: next } }
+          const byAcc = prev.counters.unreadByAccount
+          let nextByAcc = byAcc
+          if (targetAccountId && byAcc && typeof byAcc === 'object') {
+            const curAcc = Number(byAcc[targetAccountId]) || 0
+            const nextAcc = Math.max(0, curAcc + delta)
+            nextByAcc = { ...byAcc }
+            if (nextAcc > 0) nextByAcc[targetAccountId] = nextAcc
+            else delete nextByAcc[targetAccountId]
+          }
+          if (next === current && nextByAcc === byAcc) return prev
+          return {
+            ...prev,
+            counters: {
+              ...prev.counters,
+              unread: next,
+              ...(nextByAcc !== undefined ? { unreadByAccount: nextByAcc } : {}),
+            },
+          }
+        })
+      }, [])
+
+      const syncUnread = React.useCallback((nextUnread, targetAccountId) => {
+        const normalized = Math.max(0, Math.floor(Number(nextUnread) || 0))
+        setStatus((prev) => {
+          if (!prev || !prev.counters) return prev
+          if (!targetAccountId) {
+            const cur = Number(prev.counters.unread) || 0
+            const curByAcc = prev.counters.unreadByAccount
+            if (cur === normalized && (normalized > 0 || !curByAcc || Object.keys(curByAcc).length === 0)) {
+              return prev
+            }
+            return {
+              ...prev,
+              counters: {
+                ...prev.counters,
+                unread: normalized,
+                ...(normalized === 0 ? { unreadByAccount: {} } : {}),
+              },
+            }
+          }
+          const byAcc = prev.counters.unreadByAccount && typeof prev.counters.unreadByAccount === 'object' ? prev.counters.unreadByAccount : {}
+          const curAcc = Number(byAcc[targetAccountId]) || 0
+          if (curAcc === normalized) return prev
+          const nextByAcc = { ...byAcc }
+          if (normalized > 0) nextByAcc[targetAccountId] = normalized
+          else delete nextByAcc[targetAccountId]
+          const nextTotal = Math.max(0, (Number(prev.counters.unread) || 0) + (normalized - curAcc))
+          return {
+            ...prev,
+            counters: {
+              ...prev.counters,
+              unread: nextTotal,
+              unreadByAccount: nextByAcc,
+            },
+          }
         })
       }, [])
 
@@ -9837,6 +10012,7 @@ window.__ModuleLoader__.load({
           status,
           onRefresh: refresh,
           onAdjustUnread: adjustUnread,
+          onSyncUnread: syncUnread,
           syncTick,
           accountId,
           onSelectAccount: setAccountId,

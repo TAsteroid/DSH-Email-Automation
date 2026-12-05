@@ -245,6 +245,7 @@ class Service:
             "message.search": self._message_search,
             "message.markRead": self._message_mark_read,
             "message.markSeen": self._message_mark_seen,
+            "message.markAllRead": self._message_mark_all_read,
             "message.move": self._message_move,
             "message.delete": self._message_delete,
             "message.restore": self._message_restore,
@@ -311,6 +312,7 @@ class Service:
             "message.hydrateInline",
             "message.markRead",
             "message.markSeen",
+            "message.markAllRead",
         }
     )
 
@@ -699,6 +701,7 @@ class Service:
             "accounts": self.store.count_accounts(),
             "messages": self.store.count_messages(),
             "unread": self.store.count_unread_messages(),
+            "unreadByAccount": self.store.count_unread_by_account(),
             # Drafts that have not been sent yet, and undecided approvals.
             "drafts": self.store.count_drafts(),
             "pendingApprovals": self.store.count_pending_approvals(),
@@ -864,16 +867,23 @@ class Service:
                 raise bad_request("field folder must be a non-empty string when given")
             folder = folder.strip()
 
-        limit = _optional_int(params, "limit", 50, minimum=1, maximum=200)
+        unread_only = _optional_bool(params, "unreadOnly", False)
+        limit = _optional_int(params, "limit", 50, minimum=1, maximum=500)
         offset = _optional_int(params, "offset", 0, minimum=0)
 
         total, messages = self.store.list_messages(
             account_id=account_id,
             folder=folder,
+            unread_only=unread_only,
             limit=limit,
             offset=offset,
         )
-        return {"total": total, "messages": messages}
+        unread = (
+            total
+            if unread_only
+            else self.store.count_unread_messages(folder=folder, account_id=account_id)
+        )
+        return {"total": total, "unread": unread, "messages": messages}
 
     def _message_get(self, params: dict) -> dict:
         message_id = _require_str(params, "id")
@@ -1013,6 +1023,66 @@ class Service:
                     f"{account_id}/{folder}: {type(exc).__name__}"
                 )
         return {"updated": updated, "skipped": skipped, "remote": remote}
+
+    def _message_mark_all_read(self, params: dict) -> dict:
+        """Mark every unread message in ``folder`` (default ``INBOX``) as read."""
+        folder = params.get("folder")
+        if folder is None:
+            folder = sync.DEFAULT_FOLDER
+        else:
+            if not isinstance(folder, str) or not folder.strip():
+                raise bad_request("field folder must be a non-empty string when given")
+            folder = folder.strip()
+
+        account_id = params.get("accountId")
+        if account_id is not None:
+            if not isinstance(account_id, str) or not account_id.strip():
+                raise bad_request(
+                    "field accountId must be a non-empty string when given"
+                )
+            account_id = account_id.strip()
+
+        groups: dict[tuple[str, str], list[int]] = {}
+        account_creds: dict[str, tuple[dict, str]] = {}
+        with self._lock:
+            unread_rows = self.store.list_unread_messages(
+                folder=folder, account_id=account_id
+            )
+            updated = self.store.mark_all_seen(folder=folder, account_id=account_id)
+            for row in unread_rows:
+                aid = row["accountId"]
+                account = self.store.get_account(aid)
+                if account is None or (account.get("protocol") or "imap") != "imap":
+                    continue
+                key = (aid, str(row.get("folder") or sync.DEFAULT_FOLDER))
+                groups.setdefault(key, []).append(int(row["uid"]))
+            for aid in {aid for aid, _ in groups}:
+                try:
+                    account_creds[aid] = self._account_credentials(aid)
+                except Exception as exc:
+                    _log(
+                        "message.markAllRead remote failed for "
+                        f"{aid}: {type(exc).__name__}"
+                    )
+
+        remote = False
+        for (aid, fldr), uids in groups.items():
+            creds = account_creds.get(aid)
+            if creds is None:
+                continue
+            account, password = creds
+            try:
+                for start in range(0, len(uids), 200):
+                    sync.mark_seen_remote(
+                        account, password, fldr, uids[start : start + 200], True
+                    )
+                remote = True
+            except Exception as exc:
+                _log(
+                    "message.markAllRead remote failed for "
+                    f"{aid}/{fldr}: {type(exc).__name__}"
+                )
+        return {"updated": updated, "remote": remote}
 
     def _message_move(self, params: dict) -> dict:
         """Move messages to another folder (IMAP only, per-account groups).

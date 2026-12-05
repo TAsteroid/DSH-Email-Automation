@@ -437,6 +437,15 @@ export function registerMailRoutes({
       return requireCoreResult(await callCore('message.markSeen', { ids, seen: body.seen === true }, { timeoutMs: 120_000 }))
     })
 
+    // 一键将某文件夹（默认 INBOX）及可选账户下的全部未读邮件标为已读
+    route('/messages/mark-all-read', async (body) => {
+      const params = {
+        folder: typeof body.folder === 'string' && body.folder.trim() ? body.folder.trim() : 'INBOX',
+      }
+      if (typeof body.accountId === 'string' && body.accountId.trim()) params.accountId = body.accountId.trim()
+      return requireCoreResult(await callCore('message.markAllRead', params, { timeoutMs: 120_000 }))
+    })
+
     // 批量移动邮件到指定文件夹（仅 IMAP）
     route('/messages/move', async (body) => {
       const ids = Array.isArray(body.ids) ? body.ids.filter((id) => typeof id === 'string' && id.trim()) : []
@@ -453,6 +462,7 @@ export function registerMailRoutes({
       const params = {}
       if (typeof body.accountId === 'string' && body.accountId.trim()) params.accountId = body.accountId.trim()
       if (typeof body.folder === 'string' && body.folder.trim()) params.folder = body.folder.trim()
+      if (body.unreadOnly === true) params.unreadOnly = true
       if (body.limit !== undefined) params.limit = Number(body.limit) || undefined
       if (body.offset !== undefined) params.offset = Number(body.offset) || undefined
       return requireCoreResult(await callCore('message.list', params))
