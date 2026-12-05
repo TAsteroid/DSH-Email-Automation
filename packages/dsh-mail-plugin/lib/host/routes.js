@@ -33,6 +33,8 @@ export function registerMailRoutes({
   findConfigEntry,
   mailWorkspacePath,
   mailWorkspaceId,
+  defaultModelConfig,
+  setDefaultModelConfig,
   setUiState,
   log,
   markNotReady,
@@ -226,6 +228,34 @@ export function registerMailRoutes({
         minIntervalMs,
         minIntervalSeconds: Math.round(minIntervalMs / 1000),
       }
+    })
+
+    // ---- 邮件 AI 协作默认模型（留空表示跟随 DSH 全局默认模型）--------------
+    route('/config/model', async () => (typeof defaultModelConfig === 'function' ? defaultModelConfig() : { provider: '', model: '', reasoningEffort: '' }))
+
+    route('/config/model/set', async (body) => {
+      const provider = typeof body.provider === 'string' ? body.provider.trim() : ''
+      const model = typeof body.model === 'string' ? body.model.trim() : ''
+      let reasoningEffort = typeof body.reasoningEffort === 'string' ? body.reasoningEffort.trim() : ''
+      if ((provider && !model) || (!provider && model)) {
+        throw Object.assign(new Error('provider and model must both be set or both be empty'), { code: 'BAD_REQUEST' })
+      }
+      if (!provider && !model) {
+        reasoningEffort = ''
+      }
+      const entry = findConfigEntry()
+      if (!entry) throw new Error('mail plugin config entry not found; edit cordis.patch.yml manually')
+      await ctx.configEditor.edit(entry, (current) => ({
+        ...current,
+        defaultModelProvider: provider,
+        defaultModelId: model,
+        defaultModelReasoningEffort: reasoningEffort,
+      }))
+      const saved =
+        typeof setDefaultModelConfig === 'function'
+          ? setDefaultModelConfig({ provider, model, reasoningEffort })
+          : { provider, model, reasoningEffort }
+      return saved
     })
 
     route('/accounts', async () => ({ accounts: requireCoreResult(await callCore('account.list'))?.accounts ?? [] }))

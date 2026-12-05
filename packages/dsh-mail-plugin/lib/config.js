@@ -37,4 +37,13 @@ export const Config = Schema.object({
     .min(60_000)
     .default(60_000)
     .description('自动总结投递的最小节流间隔（毫秒，最小 60000，与 DSH Schedule 单任务最小间隔对齐）'),
+  defaultModelProvider: Schema.string()
+    .default('')
+    .description('邮件 AI 协作默认模型提供方 ID；留空表示跟随 DSH 全局默认模型'),
+  defaultModelId: Schema.string()
+    .default('')
+    .description('邮件 AI 协作默认模型 ID；留空表示跟随 DSH 全局默认模型'),
+  defaultModelReasoningEffort: Schema.string()
+    .default('')
+    .description('邮件 AI 协作默认推理深度（reasoningEffort）；留空表示使用模型默认设置'),
 })

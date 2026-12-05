@@ -8,6 +8,9 @@
 
 ### 功能改进与问题修复
 
+- **新增设置页默认 AI 模型选择与 AI 协作区实时模型切换**：
+  - **设置页默认模型配置**：在 `SettingsView` 新增 `DefaultModelField`（通过 `@deepseek-ai/dsh-api-remotes` 的 `remote.session.modelCatalog()` 拉取 DSH 已配置模型目录并按提供方分组），支持选择「跟随 DSH 全局默认」或指定默认模型与推理深度（`reasoningEffort`），持久化到插件 Cordis 配置（`defaultModelProvider` / `defaultModelId` / `defaultModelReasoningEffort`，经 `POST /api/dsh-mail/config/model` 与 `/config/model/set` 读写，并同步展示在 `status.defaultModel` 与设置状态概览中），同时订阅 DSH 模型/凭据变更事件自动刷新目录。
+  - **AI 协作区模型切换下拉框**：在收件箱、待跟进与联系人共用的 `AgentMailComposer` 工具栏中新增紧凑型模型切换下拉框（支持推理模型时附带推理深度下拉框），实时读取并订阅已绑定会话的 `modelSelection` 投影；切换模型后对已绑定会话立即调用 `remote.session.selectModel` 生效，对新建会话或未绑定会话在派发消息前自动切换至所选模型或插件默认模型，并在待跟进「交给 Agent 总结」时同样遵循默认模型配置；在不支持模型目录 API 的旧版宿主上自动优雅降级。
 - **修复部分邮件不弹远程图片提示且图片裂图**：
   - **支持解析 MIME `cid:` 内嵌图片（如企业签名 Logo）**：`mail_core/mime_parse.py` 新增 `inline_cid_images`，在同步解析邮件时将安全光栅图片（PNG/JPEG/GIF/WebP/BMP/ICO，严格排除 SVG 并限制体积）内联为 `data:` URI，受 CSP `img-src data:` 直接放行且零外网请求；同时新增非阻塞 RPC `message.hydrateInline` 与路由 `POST /api/dsh-mail/message/inline`，`MessageHtml` 打开历史已同步的 `cid:` 邮件时自动按需补拉一次并回写 SQLite 缓存。
   - **修复外部远程图片检测遗漏与协议相对链接加载失败**：升级 `hasRemoteImages` 支持协议相对 `//`、属性内含 `>`（如 `title="Name <a@b.com>"`）、`srcset`、`background`、`poster` 与 Outlook VML `<v:imagedata>`；`sanitizeEmailHtml` 自动将 `src="//..."` 补全为 `https://` 以解决 `<iframe srcDoc>`（`about:srcdoc` 基准）点击「显示外部图片」仍无法加载的问题；并在图片加载完成后自动重算 iframe 高度。

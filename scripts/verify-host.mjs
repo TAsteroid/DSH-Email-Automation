@@ -1277,6 +1277,79 @@ check(
   '保存自动总结应写回 autoTriageEnabled / autoTriageScheduleId / autoTriageMinIntervalMs',
 )
 
+// ---- 插件配置（默认 AI 模型）----------------------------------------------
+const modelGetInit = await invoke('/api/dsh-mail/config/model', { method: 'POST', body: '{}' })
+check(modelGetInit && modelGetInit.status === 200, `config/model 应 200，实际 ${modelGetInit && modelGetInit.status}`)
+if (modelGetInit && modelGetInit.body) {
+  const parsed = JSON.parse(modelGetInit.body)
+  check(
+    parsed.value && parsed.value.provider === '' && parsed.value.model === '' && parsed.value.reasoningEffort === '',
+    `初始 config/model 应为空（跟随 DSH 全局默认），实际 ${modelGetInit.body}`,
+  )
+}
+
+const modelSetGet = await invoke('/api/dsh-mail/config/model/set', { method: 'GET' })
+check(modelSetGet && modelSetGet.status === 405, `config/model/set GET 应 405，实际 ${modelSetGet && modelSetGet.status}`)
+
+const modelPartial = await invoke('/api/dsh-mail/config/model/set', {
+  method: 'POST',
+  body: JSON.stringify({ provider: 'deepseek', model: '' }),
+})
+check(modelPartial && modelPartial.status === 400, `仅传 provider 缺 model 应 400，实际 ${modelPartial && modelPartial.status}`)
+
+const modelSetOk = await invoke('/api/dsh-mail/config/model/set', {
+  method: 'POST',
+  body: JSON.stringify({ provider: 'deepseek', model: 'deepseek-reasoner', reasoningEffort: 'high' }),
+})
+check(modelSetOk && modelSetOk.status === 200, `保存默认模型应 200，实际 ${modelSetOk && modelSetOk.status}`)
+check(
+  configEdits.some(
+    (entry) =>
+      entry.next &&
+      entry.next.defaultModelProvider === 'deepseek' &&
+      entry.next.defaultModelId === 'deepseek-reasoner' &&
+      entry.next.defaultModelReasoningEffort === 'high',
+  ),
+  '保存默认模型应写回 defaultModelProvider / defaultModelId / defaultModelReasoningEffort',
+)
+
+const modelAfterSet = await invoke('/api/dsh-mail/config/model', { method: 'POST', body: '{}' })
+if (modelAfterSet && modelAfterSet.body) {
+  const parsed = JSON.parse(modelAfterSet.body)
+  check(
+    parsed.value &&
+      parsed.value.provider === 'deepseek' &&
+      parsed.value.model === 'deepseek-reasoner' &&
+      parsed.value.reasoningEffort === 'high',
+    `保存后 config/model 应立即返回新值，实际 ${modelAfterSet.body}`,
+  )
+}
+
+const statusAfterModel = await invoke('/api/dsh-mail/status', { method: 'POST', body: '{}' })
+if (statusAfterModel && statusAfterModel.body) {
+  const parsed = JSON.parse(statusAfterModel.body)
+  check(
+    parsed.value &&
+      parsed.value.defaultModel &&
+      parsed.value.defaultModel.provider === 'deepseek' &&
+      parsed.value.defaultModel.model === 'deepseek-reasoner',
+    'status.defaultModel 应反映当前已保存的默认模型',
+  )
+}
+
+const modelReset = await invoke('/api/dsh-mail/config/model/set', {
+  method: 'POST',
+  body: JSON.stringify({ provider: '', model: '', reasoningEffort: 'high' }),
+})
+check(modelReset && modelReset.status === 200, `清空默认模型应 200，实际 ${modelReset && modelReset.status}`)
+if (modelReset && modelReset.body) {
+  const parsed = JSON.parse(modelReset.body)
+  check(
+    parsed.value && parsed.value.provider === '' && parsed.value.model === '' && parsed.value.reasoningEffort === '',
+    `清空默认模型应一并重置 reasoningEffort，实际 ${modelReset.body}`,
+  )
+}
+
 // ---- Schemastery Config 校验 ----------------------------------------------
 check(typeof Config === 'function', '应导出 Schemastery Config schema')
 if (typeof Config === 'function') {
@@ -1286,6 +1359,9 @@ if (typeof Config === 'function') {
   check(defaults.autoTriageEnabled === false, 'Config 默认 autoTriageEnabled 应为 false')
   check(defaults.autoTriageScheduleId === '', 'Config 默认 autoTriageScheduleId 应为空串')
   check(defaults.autoTriageMinIntervalMs === 60_000, `Config 默认 autoTriageMinIntervalMs 应为 60000，实际 ${defaults.autoTriageMinIntervalMs}`)
+  check(defaults.defaultModelProvider === '', 'Config 默认 defaultModelProvider 应为空串')
+  check(defaults.defaultModelId === '', 'Config 默认 defaultModelId 应为空串')
+  check(defaults.defaultModelReasoningEffort === '', 'Config 默认 defaultModelReasoningEffort 应为空串')
   let badRejected = false
   try {
     Config({ syncIntervalMs: -5 })
@@ -1306,6 +1382,10 @@ if (statuses && statuses.body) {
   const parsed = JSON.parse(statuses.body)
   check(parsed.value.autoTriage && parsed.value.autoTriage.enabled === false, '默认 status.autoTriage.enabled 应为 false')
   check(parsed.value.autoTriage && parsed.value.autoTriage.attached === false, '默认 status.autoTriage.attached 应为 false')
+  check(
+    parsed.value.defaultModel && parsed.value.defaultModel.provider === '' && parsed.value.defaultModel.model === '',
+    '初始 status.defaultModel 应为空对象',
+  )
 }
 
 // ---- Phase C: 自动总结 Source (ctx.schedule.submit) ------------------------
