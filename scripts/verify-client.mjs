@@ -1352,6 +1352,37 @@ function runRealReactPass() {
       h(views.MessageHtml, { t, html: '<img title="A <a@b.com>" src="//cdn.example/logo.png">' }),
     )
     check(msgWithProtoRelative.includes('t:mail.remoteImagesBlocked'), '[真实渲染] 协议相对与含 > 属性的远程图也应弹出拦截提示')
+    check(darkDoc.includes('<meta name="referrer" content="no-referrer">'), '[HTML 清洗] iframe 文档应带 no-referrer 以避免防盗链 403')
+    check(
+      views.sanitizeEmailHtml('<base href="https://www.chinabridgeenergy.com/"><img src="/images/cbe.png" alt="CBE">').includes(
+        'src="https://www.chinabridgeenergy.com/images/cbe.png"',
+      ),
+      '[HTML 清洗] 应基于 <base href> 补全相对路径图片链接',
+    )
+    check(
+      views.hasRemoteImages('<base href="https://www.chinabridgeenergy.com/"><img src="/images/cbe.png" alt="CBE">') === true,
+      '[远程图片] 应识别通过 <base href> 解析的远程图片',
+    )
+    check(
+      views.hasRemoteImages('<img src="https&#58;//cdn.example/logo.png">') === true,
+      '[远程图片] 应识别含 HTML 实体编码的远程图片链接',
+    )
+    check(
+      views.hasRemoteImages("<img alt=It's src=\"https://cdn.example/logo.png\">") === true,
+      '[远程图片] 应识别前序无引号属性含单引号的 <img> 远程图片',
+    )
+    check(
+      views.hasRemoteImages('<svg><image xlink:href="https://cdn.example/a.png"/></svg>') === true &&
+        views.hasRemoteImages('<a href="https://cdn.example/page">link</a>') === false,
+      '[远程图片] 应识别 SVG <image> 远程图且不误报普通 <a> 链接',
+    )
+    check(
+      views.hasUnresolvedInlineImages('<img src="cid:cbe@corp">') === true &&
+        views.hasUnresolvedInlineImages('<img src="image001.png" alt="CBE">') === true &&
+        views.hasUnresolvedInlineImages('<img src="data:image/png;base64,AAAA">') === false &&
+        views.hasUnresolvedInlineImages('<img src="https://cdn.example/logo.png">') === false,
+      '[内嵌图] hasUnresolvedInlineImages 应识别 cid: 与相对路径 Content-Location 引用且排除 data:/https:',
+    )
 
     const settingsAutoTriage = renderToStaticMarkup(
       h(views.SettingsView, {

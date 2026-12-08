@@ -16,6 +16,7 @@ import email
 import email.header
 import email.utils
 import hashlib
+import html as _html
 import re
 from datetime import timezone
 from html.parser import HTMLParser
@@ -24,8 +25,8 @@ from urllib.parse import unquote
 
 MAX_RAW_BYTES = 1024 * 1024
 MAX_BODY_BYTES = 512 * 1024
-MAX_INLINE_IMAGE_BYTES = 256 * 1024
-MAX_INLINE_TOTAL_BYTES = 384 * 1024
+MAX_INLINE_IMAGE_BYTES = 2 * 1024 * 1024
+MAX_INLINE_TOTAL_BYTES = 4 * 1024 * 1024
 TRUNCATION_MARKER = " [truncated]"
 SNIPPET_LENGTH = 200
 
@@ -35,15 +36,33 @@ _INLINE_IMAGE_TYPES = frozenset(
         "image/png",
         "image/jpeg",
         "image/jpg",
+        "image/pjpeg",
+        "image/x-png",
         "image/gif",
         "image/webp",
         "image/bmp",
+        "image/x-ms-bmp",
+        "image/avif",
         "image/x-icon",
         "image/vnd.microsoft.icon",
     }
 )
+_INLINE_IMAGE_ALIASES = {
+    "image/jpg": "image/jpeg",
+    "image/pjpeg": "image/jpeg",
+    "image/x-png": "image/png",
+    "image/x-ms-bmp": "image/bmp",
+}
 _CID_ATTR = re.compile(
     r"""(\b(?:src|background)\s*=\s*)(?:(?:"\s*cid:([^"]+?)")|(?:'\s*cid:([^']+?)')|(?:\s*cid:([^\s>"']+)))""",
+    re.IGNORECASE,
+)
+_ANY_SRC_ATTR = re.compile(
+    r"""(\b(?:src|background)\s*=\s*)(?:(?:"([^"]+?)")|(?:'([^']+?)')|([^\s>"']+))""",
+    re.IGNORECASE,
+)
+_IMG_TAG_SRC = re.compile(
+    r"""<\s*(?:img|v:imagedata|v:fill)\b[^>]*\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))""",
     re.IGNORECASE,
 )
 
@@ -209,35 +228,105 @@ def html_to_text(html: str) -> str:
 
 
 def _normalize_cid(value: str) -> str:
-    text = str(value or "").strip()
-    if text.startswith("<") and text.endswith(">"):
+    text = _html.unescape(str(value or ""))
+    text = _HEADER_WS.sub("", text).strip()
+    while len(text) >= 2 and (
+        (text[0] == "<" and text[-1] == ">")
+        or (text[0] == '"' and text[-1] == '"')
+        or (text[0] == "'" and text[-1] == "'")
+    ):
         text = text[1:-1].strip()
+    if text.lower().startswith("cid:"):
+        text = text[4:].strip()
+        while len(text) >= 2 and text[0] == "<" and text[-1] == ">":
+            text = text[1:-1].strip()
     return unquote(text).strip().lower()
+
+
+def _sniff_raster_image_type(raw_bytes: bytes) -> str:
+    """Identify safe raster image formats from magic bytes (never SVG)."""
+    if len(raw_bytes) < 6:
+        return ""
+    if raw_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if raw_bytes.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if raw_bytes.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if len(raw_bytes) >= 12 and raw_bytes[:4] == b"RIFF" and raw_bytes[8:12] == b"WEBP":
+        return "image/webp"
+    if len(raw_bytes) >= 12 and raw_bytes[4:8] == b"ftyp" and raw_bytes[8:12] in (b"avif", b"avis"):
+        return "image/avif"
+    if len(raw_bytes) >= 14 and raw_bytes.startswith(b"BM"):
+        return "image/bmp"
+    if raw_bytes.startswith(b"\x00\x00\x01\x00"):
+        return "image/x-icon"
+    return ""
+
+
+def _resolve_inline_image_type(part: email.message.Message, raw_bytes: bytes) -> str:
+    """Return a safe raster MIME type for a MIME part, or ``""`` if unsafe/non-image."""
+    content_type = (part.get_content_type() or "").lower()
+    if content_type == "image/svg+xml":
+        return ""
+    if content_type in _INLINE_IMAGE_TYPES:
+        return _INLINE_IMAGE_ALIASES.get(content_type, content_type)
+    # Corporate clients (AliMail / Foxmail / Outlook / Exchange) frequently label
+    # inline signature PNG/JPG parts as application/octet-stream or generic binary.
+    if content_type in (
+        "",
+        "application/octet-stream",
+        "binary/octet-stream",
+        "application/binary",
+        "image/octet-stream",
+    ) or content_type.startswith("image/"):
+        return _sniff_raster_image_type(raw_bytes)
+    return ""
+
+
+def has_unresolved_inline_images(html_text: str) -> bool:
+    """True when ``html_text`` contains ``cid:`` or relative inline image references."""
+    if not html_text:
+        return False
+    if "cid:" in html_text.lower():
+        return True
+    for match in _IMG_TAG_SRC.finditer(html_text):
+        raw_val = (match.group(1) or match.group(2) or match.group(3) or "").strip()
+        if not raw_val:
+            continue
+        low = _html.unescape(raw_val).strip().lower()
+        if not low or low.startswith(("#", "data:", "http://", "https://", "//", "mailto:", "javascript:")):
+            continue
+        return True
+    return False
 
 
 def inline_cid_images(
     message: email.message.Message, html_text: str
 ) -> tuple[str, int]:
-    """Rewrite ``cid:`` references in ``html_text`` using embedded MIME image parts.
+    """Rewrite ``cid:`` and ``Content-Location`` image references using embedded MIME parts.
 
     Only safe raster image parts within size bounds are converted into
     ``data:<mime>;base64,...`` URIs so sandboxed HTML previews (whose CSP
     allows ``img-src data:``) display embedded logos/signatures locally without
     any network request.
     """
-    if not html_text or "cid:" not in html_text.lower():
+    if not html_text:
+        return html_text, 0
+    has_cid = "cid:" in html_text.lower()
+    has_src = has_cid or ("src=" in html_text.lower() or "background=" in html_text.lower())
+    if not has_src:
         return html_text, 0
 
     by_cid: dict[str, tuple[str, bytes]] = {}
+    by_cid_local: dict[str, tuple[str, bytes]] = {}
+    by_location: dict[str, tuple[str, bytes]] = {}
     by_name: dict[str, tuple[str, bytes]] = {}
+    inline_entries: list[tuple[str, bytes]] = []
+
     for part in message.walk():
         if part.is_multipart():
             continue
-        content_type = (part.get_content_type() or "").lower()
-        if content_type not in _INLINE_IMAGE_TYPES:
-            continue
-        if content_type == "image/jpg":
-            content_type = "image/jpeg"
         try:
             raw = part.get_payload(decode=True)
         except Exception:
@@ -247,58 +336,149 @@ def inline_cid_images(
         raw_bytes = bytes(raw)
         if len(raw_bytes) > MAX_INLINE_IMAGE_BYTES:
             continue
+        content_type = _resolve_inline_image_type(part, raw_bytes)
+        if not content_type:
+            continue
+        entry = (content_type, raw_bytes)
+        disposition = _disposition(part)
         cid_header = part.get("Content-ID")
+        location = part.get("Content-Location")
+        filename = _attachment_filename(part)
         if cid_header:
             key = _normalize_cid(cid_header)
             if key:
-                by_cid.setdefault(key, (content_type, raw_bytes))
-        location = part.get("Content-Location")
+                by_cid.setdefault(key, entry)
+                if "@" in key:
+                    local = key.split("@", 1)[0]
+                    if local:
+                        by_cid_local.setdefault(local, entry)
         if location:
             loc_key = _normalize_cid(location)
             if loc_key:
-                by_name.setdefault(loc_key, (content_type, raw_bytes))
-                by_name.setdefault(loc_key.rsplit("/", 1)[-1], (content_type, raw_bytes))
-        filename = _attachment_filename(part)
+                by_location.setdefault(loc_key, entry)
+                by_name.setdefault(loc_key, entry)
+                base_name = loc_key.rsplit("/", 1)[-1]
+                if base_name:
+                    by_name.setdefault(base_name, entry)
         if filename:
-            by_name.setdefault(filename.strip().lower(), (content_type, raw_bytes))
+            fn_key = filename.strip().lower()
+            if fn_key:
+                by_name.setdefault(fn_key, entry)
+                base_fn = fn_key.rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
+                if base_fn:
+                    by_name.setdefault(base_fn, entry)
+        if cid_header or location or disposition == "inline" or disposition != "attachment":
+            inline_entries.append(entry)
 
-    if not by_cid and not by_name:
+    if not by_cid and not by_name and not by_location and not inline_entries:
         return html_text, 0
 
-    encoded_cache: dict[str, str] = {}
+    encoded_cache: dict[int, str] = {}
+    used_entry_ids: set[int] = set()
     total_raw_used = 0
     resolved = 0
 
-    def _replace(match: re.Match) -> str:
-        nonlocal total_raw_used, resolved
+    def _to_data_uri(entry: tuple[str, bytes]) -> str | None:
+        nonlocal total_raw_used
+        eid = id(entry)
+        cached = encoded_cache.get(eid)
+        if cached is not None:
+            return cached
+        content_type, raw_bytes = entry
+        if total_raw_used + len(raw_bytes) > MAX_INLINE_TOTAL_BYTES:
+            return None
+        total_raw_used += len(raw_bytes)
+        b64 = base64.b64encode(raw_bytes).decode("ascii")
+        data_uri = f"data:{content_type};base64,{b64}"
+        encoded_cache[eid] = data_uri
+        used_entry_ids.add(eid)
+        return data_uri
+
+    def _lookup_cid(key: str) -> tuple[str, bytes] | None:
+        entry = by_cid.get(key) or by_name.get(key)
+        if entry is not None:
+            return entry
+        if "@" in key:
+            local = key.split("@", 1)[0]
+            if local:
+                return by_cid.get(local) or by_cid_local.get(local) or by_name.get(local)
+        return by_cid_local.get(key)
+
+    unresolved_cid_keys: set[str] = set()
+
+    def _replace_cid(match: re.Match) -> str:
+        nonlocal resolved
         prefix = match.group(1)
         raw_ref = match.group(2) or match.group(3) or match.group(4) or ""
         key = _normalize_cid(raw_ref)
         if not key:
             return match.group(0)
-        entry = by_cid.get(key) or by_name.get(key)
-        if entry is None and "@" in key:
-            entry = by_name.get(key.split("@", 1)[0])
+        entry = _lookup_cid(key)
         if entry is None:
+            unresolved_cid_keys.add(key)
             return match.group(0)
-        content_type, raw_bytes = entry
-        data_uri = encoded_cache.get(key)
+        data_uri = _to_data_uri(entry)
         if data_uri is None:
-            if total_raw_used + len(raw_bytes) > MAX_INLINE_TOTAL_BYTES:
-                return match.group(0)
-            total_raw_used += len(raw_bytes)
-            b64 = base64.b64encode(raw_bytes).decode("ascii")
-            data_uri = f"data:{content_type};base64,{b64}"
-            encoded_cache[key] = data_uri
+            return match.group(0)
         resolved += 1
         return f'{prefix}"{data_uri}"'
 
-    updated = _CID_ATTR.sub(_replace, html_text)
+    updated = _CID_ATTR.sub(_replace_cid, html_text) if has_cid else html_text
+
+    # Single-unmatched fallback: some mail gateways rewrite a part's Content-ID
+    # without rewriting the HTML.  When there is exactly one unresolved cid: key
+    # and exactly one unused inline raster part, bind them safely.
+    if len(unresolved_cid_keys) == 1:
+        unused = [e for e in inline_entries if id(e) not in used_entry_ids]
+        if len(unused) == 1:
+            sole_entry = unused[0]
+
+            def _replace_sole(match: re.Match) -> str:
+                nonlocal resolved
+                prefix = match.group(1)
+                raw_ref = match.group(2) or match.group(3) or match.group(4) or ""
+                if _normalize_cid(raw_ref) not in unresolved_cid_keys:
+                    return match.group(0)
+                data_uri = _to_data_uri(sole_entry)
+                if data_uri is None:
+                    return match.group(0)
+                resolved += 1
+                return f'{prefix}"{data_uri}"'
+
+            updated = _CID_ATTR.sub(_replace_sole, updated)
+
+    # Pass 2: resolve RFC 2557 Content-Location / relative filename references
+    # (e.g. <img src="image001.png"> or exact Content-Location URLs embedded in MIME).
+    if by_location or by_name:
+        def _replace_rel(match: re.Match) -> str:
+            nonlocal resolved
+            prefix = match.group(1)
+            raw_ref = match.group(2) or match.group(3) or match.group(4) or ""
+            cleaned = _html.unescape(raw_ref).strip()
+            low = cleaned.lower()
+            if not low or low.startswith(("data:", "cid:", "#", "mailto:", "javascript:")):
+                return match.group(0)
+            key = _normalize_cid(cleaned)
+            if not key:
+                return match.group(0)
+            if low.startswith(("http://", "https://", "//")):
+                entry = by_location.get(key)
+            else:
+                entry = by_location.get(key) or by_name.get(key) or by_name.get(key.rsplit("/", 1)[-1])
+            if entry is None:
+                return match.group(0)
+            data_uri = _to_data_uri(entry)
+            if data_uri is None:
+                return match.group(0)
+            resolved += 1
+            return f'{prefix}"{data_uri}"'
+
+        updated = _ANY_SRC_ATTR.sub(_replace_rel, updated)
+
     return updated, resolved
 
 
-def extract_bodies(message: email.message.Message) -> tuple[str, str]:
-    """Return ``(text, html)``; text falls back to a tag-stripped HTML body."""
+def _extract_raw_bodies(message: email.message.Message) -> tuple[str, str]:
     plain: list[str] = []
     html: list[str] = []
     for part in message.walk():
@@ -313,14 +493,17 @@ def extract_bodies(message: email.message.Message) -> tuple[str, str]:
             decoded = _decode_part(part)
             if decoded.strip():
                 html.append(decoded)
+    return "\n".join(plain), "\n".join(html)
 
-    html_text = "\n".join(html)
-    if html_text and "cid:" in html_text.lower():
+
+def extract_bodies(message: email.message.Message) -> tuple[str, str]:
+    """Return ``(text, html)``; text falls back to a tag-stripped HTML body."""
+    text, html_text = _extract_raw_bodies(message)
+    if html_text:
         try:
             html_text, _ = inline_cid_images(message, html_text)
         except Exception:
             pass
-    text = "\n".join(plain)
     if not text.strip() and html_text.strip():
         text = html_to_text(html_text)
     return text, html_text
@@ -528,19 +711,28 @@ def parse_message(
         return _empty_message(total_size)
 
     text, html_text = "", ""
+    truncated = False
     try:
-        text, html_text = extract_bodies(message)
+        raw_text, raw_html = _extract_raw_bodies(message)
+        if not raw_text.strip() and raw_html.strip():
+            raw_text = html_to_text(raw_html)
+        if total_size > MAX_RAW_BYTES:
+            raw_text, text_cut = _truncate_utf8(raw_text)
+            raw_html, html_cut = _truncate_utf8(raw_html)
+            truncated = text_cut or html_cut
+        text = raw_text
+        html_text = raw_html
+        if html_text:
+            try:
+                html_text, _ = inline_cid_images(message, html_text)
+            except Exception:
+                pass
     except Exception:  # a broken MIME tree must not fail the whole sync
         pass
     try:
         attachments = extract_attachments(message)
     except Exception:
         attachments = []
-    truncated = False
-    if total_size > MAX_RAW_BYTES:
-        text, text_cut = _truncate_utf8(text)
-        html_text, html_cut = _truncate_utf8(html_text)
-        truncated = text_cut or html_cut
 
     snippet = make_snippet(text)
     if truncated:
