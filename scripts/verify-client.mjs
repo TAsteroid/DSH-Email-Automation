@@ -1726,6 +1726,151 @@ async function runInlineAgentPass() {
     check(legacyCat.ok === false && legacyCat.unavailable === true, '[HostActions] 无 remote.session 时 loadModelCatalog 应优雅降级为 unavailable')
     await legacyActions.sendInlineAgentMessage({ prompt: '旧宿主提问', email: 'alice@example.com', accountId: 'acc_1' })
     check(legacyOpened.length === 1 && legacyOpened[0] === 'sess_bound_1', '[HostActions] 无 retain 时应降级跳转到完整会话')
+
+    // 2f) DSH v0.2.3-alpha.4 回归：Cordis remote 代理读 .session/.models 抛 "without inject" 时，
+    // 必须走 ctx.get('remote.models').catalog() 与 ctx.get('remote.session').selectModel() 且零报错
+    const alpha4Selected = []
+    const throwingRemoteProxy = new Proxy(
+      {
+        $on: (event, fn) => {
+          if (!remoteListeners.has(event)) remoteListeners.set(event, new Set())
+          remoteListeners.get(event).add(fn)
+          return () => remoteListeners.get(event).delete(fn)
+        },
+      },
+      {
+        get(target, prop) {
+          if (prop === 'session' || prop === 'models') {
+            throw new Error(`cannot get property "remote.${String(prop)}" without inject`)
+          }
+          return target[prop]
+        },
+      },
+    )
+    const alpha4Services = {
+      sessions: {
+        ...sessionsService,
+        // 首包到达前 phase='pending' 且 byId={}，绝不能把已绑定会话误判为已销毁
+        list: { getSnapshot: () => ({ phase: 'pending', ids: [], byId: {} }) },
+      },
+      remote: throwingRemoteProxy,
+      'remote.models': {
+        catalog: async () => ({
+          ok: true,
+          value: {
+            default: { provider: 'deepseek', model: 'deepseek-chat' },
+            routableProviders: ['deepseek'],
+            groups: [
+              {
+                id: 'deepseek',
+                name: 'DeepSeek',
+                models: [{ id: 'deepseek-chat', name: 'DeepSeek Chat' }],
+              },
+            ],
+            failures: [],
+          },
+        }),
+      },
+      'remote.session': {
+        selectModel: async (req) => {
+          alpha4Selected.push(req)
+          return { ok: true, value: { selected: { provider: req.provider, model: req.model } } }
+        },
+      },
+    }
+    const alpha4Actions = views.createHostActions({ get: (k) => alpha4Services[k] })
+    check(alpha4Actions.canSelectModel === true, '[DSH alpha.4] ctx.get("remote.models").catalog 存在时 canSelectModel 应为 true')
+    const alpha4Cat = await alpha4Actions.loadModelCatalog()
+    check(
+      alpha4Cat.ok === true && alpha4Cat.catalog && alpha4Cat.catalog.groups[0].models[0].id === 'deepseek-chat',
+      `[DSH alpha.4] loadModelCatalog 应调用 remote.models.catalog() 且不触发 without inject 错误，实际 ${JSON.stringify(alpha4Cat)}`,
+    )
+    const alpha4Switch = await alpha4Actions.selectSessionModel('sess_bound_1', { provider: 'deepseek', model: 'deepseek-chat' })
+    check(
+      alpha4Switch.ok === true && alpha4Selected.length === 1,
+      '[DSH alpha.4] selectSessionModel 应通过 ctx.get("remote.session") 调用且不抛 without inject',
+    )
+    const pendingFound = await alpha4Actions.lookupContactSession('alice@example.com', 'acc_1')
+    check(pendingFound === 'sess_bound_1', '[DSH alpha.4] sessions.list phase=pending 时不得丢弃已绑定的会话 ID')
+
+    // 2g) 切换邮件再切回原邮件：keepWarm 留存热会话 + rememberSession/getCachedSessionState 0ms 恢复原对话
+    const prevRetains = retainedArgs.length
+    const prevReleases = releasedCount
+    const warm1 = []
+    const warmHandle1 = actions.retainSession('sess_bound_1', (st) => warm1.push(st), { keepWarm: true })
+    check(retainedArgs.length === prevRetains + 1, '[热会话] 首次 keepWarm 应调用 sessions.retain')
+    currentEvents = {
+      entries: [
+        { event: { seq: 1, type: 'user/message', data: { content: [{ type: 'text', text: '帮我分析这封邮件' }] } } },
+        { event: { seq: 2, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '这是分析结论。' }] } } } },
+      ],
+    }
+    currentSnap = { running: false, openState: 'open', pendingSubmissions: [] }
+    for (const fn of eventListeners) fn()
+    actions.rememberSession({ messageKey: 'msg_a', email: 'alice@example.com', accountId: 'acc_1', sessionId: 'sess_bound_1', sent: true })
+
+    // 切离邮件 A：release() 仅摘除当前组件监听，保留底层热连接与缓存状态
+    warmHandle1.release()
+    check(releasedCount === prevReleases, '[热会话] keepWarm 切离邮件时不应立刻销毁 DSH session retain')
+    check(actions.getRememberedSession({ messageKey: 'msg_a', email: 'alice@example.com', accountId: 'acc_1' }) === 'sess_bound_1', '[热会话] 切回原邮件应同步命中本地会话记忆')
+    check(actions.hasSentMessageContext('sess_bound_1', 'msg_a') === true, '[热会话] 切回原邮件应记住已发过首轮上下文以便直接续聊')
+    const cachedA = actions.getCachedSessionState('sess_bound_1')
+    check(cachedA && cachedA.items.length === 2 && cachedA.items[1].text === '这是分析结论。', '[热会话] 切回原邮件应立刻命中完整历史对话缓存')
+
+    // 切回邮件 A：再次 retainSession 复用现有热会话，0ms 同步回显历史，无需二次 retain
+    const warm2 = []
+    const warmHandle2 = actions.retainSession('sess_bound_1', (st) => warm2.push(st), { keepWarm: true })
+    check(retainedArgs.length === prevRetains + 1, '[热会话] 切回原邮件应复用热池连接，不重复调用 sessions.retain')
+    check(warm2.length === 1 && warm2[0].items.length === 2, '[热会话] 切回原邮件应立即收到完整历史消息')
+    warmHandle2.release()
+
+    // 渲染验证：1) 未开始对话前（sessionId=""）且默认模型为"跟随 DSH 全局默认"时，仍渲染模型切换下拉框；
+    // 2) 切回已聊过的邮件时，AgentMailComposer 首帧直接渲染历史对话（无空白闪回）
+    const h = React.createElement
+    const t = (key) => `t:mail.${key}`
+    const preChatComposer = renderToStaticMarkup(
+      h(
+        views.HostActionsContext.Provider,
+        { value: alpha4Actions },
+        h(
+          views.ModelCatalogContext.Provider,
+          {
+            value: {
+              catalog: alpha4Cat.catalog,
+              loading: false,
+              error: '',
+              unavailable: false,
+              defaultModel: { provider: '', model: '', reasoningEffort: '' },
+              reload: async () => {},
+            },
+          },
+          h(views.AgentMailComposer, {
+            t,
+            message: { id: 'msg_brand_new', subject: '新邮件', fromAddr: 'new@example.com', date: '2026-12-07' },
+          }),
+        ),
+      ),
+    )
+    check(preChatComposer.includes('data-mail-agent-model-select="true"'), '[未对话前模型切换] 未开始对话时也必须显示模型切换下拉框')
+
+    const restoredComposer = renderToStaticMarkup(
+      h(
+        views.HostActionsContext.Provider,
+        { value: actions },
+        h(views.AgentMailComposer, {
+          t,
+          message: { id: 'msg_a', accountId: 'acc_1', subject: '原邮件', fromAddr: 'Alice <alice@example.com>', date: '2026-12-07' },
+        }),
+      ),
+    )
+    check(
+      restoredComposer.includes('帮我分析这封邮件') && restoredComposer.includes('这是分析结论。') && restoredComposer.includes('t:mail.agentInlineLive'),
+      '[热会话恢复] 切回原邮件后首帧应直接恢复历史对话与实时会话态',
+    )
+
+    // 插件卸载 dispose() 时彻底释放全部热池会话与监听
+    actions.dispose()
+    check(releasedCount === prevReleases + 1 && eventListeners.size === 0, '[热会话] dispose() 应释放全部热池引用与监听')
   } finally {
     globalThis.fetch = prevFetch
   }
