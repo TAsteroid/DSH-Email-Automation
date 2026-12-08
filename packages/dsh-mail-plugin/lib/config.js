@@ -21,6 +21,9 @@ export const Config = Schema.object({
   mailWorkspaceId: Schema.string()
     .default('')
     .description('已创建的邮件工作区 ID（首次创建后自动写回）'),
+  accountWorkspaces: Schema.dict(Schema.string())
+    .default({})
+    .description('各邮箱账户对应的独立 DSH 工作区 ID 映射（键为 accountId，首次创建后自动写回）'),
   pythonPath: Schema.string()
     .default('')
     .description('自定义 Python 解释器路径；留空自动探测 DSH 内置 Python'),

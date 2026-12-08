@@ -253,16 +253,50 @@ export function apply(ctx, config) {
 
   autoTriage = createAutoTriageSource({ ctx, config, callCore, log })
 
-  /** 邮件专用工作区目录（默认 <dataDir>/workspace）。 */
-  function mailWorkspacePath() {
-    const raw = config?.mailWorkspace
-    return typeof raw === 'string' && raw.trim() ? raw.trim() : join(dataDir, 'workspace')
+  /** 邮件工作区根目录与各邮箱账户独立 DSH 工作区 ID 映射（内存即时同步，无需等待配置重载）。 */
+  let activeMailWorkspace = typeof config?.mailWorkspace === 'string' ? config.mailWorkspace.trim() : ''
+  let activeMailWorkspaceId = typeof config?.mailWorkspaceId === 'string' ? config.mailWorkspaceId.trim() : ''
+  let activeAccountWorkspaces = {}
+  if (config?.accountWorkspaces && typeof config.accountWorkspaces === 'object' && !Array.isArray(config.accountWorkspaces)) {
+    for (const [accId, wsId] of Object.entries(config.accountWorkspaces)) {
+      if (typeof accId === 'string' && accId.trim() && typeof wsId === 'string' && wsId.trim()) {
+        activeAccountWorkspaces[accId.trim()] = wsId.trim()
+      }
+    }
   }
 
-  /** 已创建的 DSH 工作区 id（首次创建后写回配置，避免重复建）。 */
+  /** 邮件专用工作区根目录（默认 <dataDir>/workspace）。 */
+  function mailWorkspacePath() {
+    return activeMailWorkspace || join(dataDir, 'workspace')
+  }
+
+  /** 已创建的邮件根工作区 id（兼容兜底）。 */
   function mailWorkspaceId() {
-    const raw = config?.mailWorkspaceId
-    return typeof raw === 'string' ? raw.trim() : ''
+    return activeMailWorkspaceId
+  }
+
+  function accountWorkspacesConfig() {
+    return { ...activeAccountWorkspaces }
+  }
+
+  function setMailWorkspaceConfig({ path, workspaceId, resetAccounts = false } = {}) {
+    if (typeof path === 'string' && path.trim()) activeMailWorkspace = path.trim()
+    if (typeof workspaceId === 'string') activeMailWorkspaceId = workspaceId.trim()
+    if (resetAccounts) activeAccountWorkspaces = {}
+    return {
+      path: mailWorkspacePath(),
+      workspaceId: activeMailWorkspaceId,
+      accountWorkspaces: { ...activeAccountWorkspaces },
+    }
+  }
+
+  function setAccountWorkspaceId(accountId, workspaceId) {
+    const id = typeof accountId === 'string' ? accountId.trim() : ''
+    const ws = typeof workspaceId === 'string' ? workspaceId.trim() : ''
+    if (!id) return { ...activeAccountWorkspaces }
+    if (ws) activeAccountWorkspaces[id] = ws
+    else delete activeAccountWorkspaces[id]
+    return { ...activeAccountWorkspaces }
   }
 
   const normalizeDefaultModel = (source) => {
@@ -423,6 +457,9 @@ export function apply(ctx, config) {
     findConfigEntry,
     mailWorkspacePath,
     mailWorkspaceId,
+    accountWorkspacesConfig,
+    setMailWorkspaceConfig,
+    setAccountWorkspaceId,
     defaultModelConfig,
     setDefaultModelConfig,
     setUiState,

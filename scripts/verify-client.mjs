@@ -604,10 +604,12 @@ function runRealReactPass() {
     check(emptySidebar.includes('t:mail.noAccount'), '[真实渲染] 统一左侧栏无账户时应显示空账户态')
     check(emptySidebar.includes('t:mail.composeNew'), '[真实渲染] 统一左侧栏应有「撰写新邮件」主按钮')
     check(
-      emptySidebar.includes('t:mail.navGroupAi') &&
+      !emptySidebar.includes('t:mail.navGroupAi') &&
+        !emptySidebar.includes('t:mail.todo') &&
         emptySidebar.includes('t:mail.navGroupMail') &&
-        emptySidebar.includes('t:mail.navGroupTools'),
-      '[真实渲染] 统一左侧栏应包含三组导航分组',
+        emptySidebar.includes('t:mail.navGroupTools') &&
+        emptySidebar.includes('t:mail.knowledge'),
+      '[真实渲染] 统一左侧栏应移除 AI 协作与待跟进，并保留邮箱文件夹与工作区（含知识库）',
     )
 
     const emptyInbox = renderToStaticMarkup(h(views.InboxView, { t, status: statusPayload }))
@@ -964,29 +966,27 @@ function runRealReactPass() {
       '[气泡] 最新一封应排在最上方',
     )
 
-    // 统一左侧栏分组顺序：AI 协作（待跟进 < 知识库）< 邮箱文件夹（收件箱 < 发件箱 < 草稿箱 < 已删除 < 垃圾邮件）< 工作区（模板 < 通讯录）< 设置
-    const todoAt = pageMarkup.indexOf('t:mail.todo')
+    // 统一左侧栏分组顺序：邮箱文件夹（收件箱 < 发件箱 < 草稿箱 < 已删除 < 垃圾邮件）< 工作区（知识库 < 模板 < 通讯录）< 设置
+    const inboxAt = pageMarkup.indexOf('t:mail.inbox')
     const sentAt = pageMarkup.indexOf('t:mail.sent')
     const draftsAt = pageMarkup.indexOf('t:mail.drafts')
     check(
-      todoAt >= 0 && sentAt > todoAt && draftsAt > sentAt,
-      '[真实渲染] 导航顺序应为 待跟进 < 发件箱 < 草稿箱',
+      inboxAt >= 0 && sentAt > inboxAt && draftsAt > sentAt,
+      '[真实渲染] 导航顺序应为 收件箱 < 发件箱 < 草稿箱',
     )
 
     const sentMarkup = renderToStaticMarkup(h(views.SentView, { t, status: statusPayload }))
     check(sentMarkup.includes('t:mail.sent'), '[真实渲染] 发件箱页应渲染')
 
-    const inboxTabAt = pageMarkup.indexOf('t:mail.inbox')
-    const todoTabAt = pageMarkup.indexOf('t:mail.todo')
-    check(todoTabAt >= 0 && inboxTabAt > todoTabAt, '[真实渲染] 待跟进应排在收件箱之前')
+    check(pageMarkup.indexOf('t:mail.todo') < 0, '[真实渲染] 侧栏待跟进页签应已移除')
     check(pageMarkup.includes('t:mail.searchPlaceholder'), '[真实渲染] 顶栏应有搜索框')
-    const orderKeys = ['t:mail.todo', 't:mail.knowledge', 't:mail.inbox', 't:mail.sent', 't:mail.drafts', 't:mail.deleted', 't:mail.junk', 't:mail.templates', 't:mail.contacts', 't:mail.settings']
+    const orderKeys = ['t:mail.inbox', 't:mail.sent', 't:mail.drafts', 't:mail.deleted', 't:mail.junk', 't:mail.knowledge', 't:mail.templates', 't:mail.contacts', 't:mail.settings']
     const positions = orderKeys.map((key) => pageMarkup.indexOf(key))
     check(pageMarkup.indexOf('t:mail.historyMail') < 0, '[真实渲染] 历史邮件页签已移除')
-    check(pageMarkup.indexOf('t:mail.ai') < 0, '[真实渲染] AI 工作台页签已并入待跟进')
+    check(pageMarkup.indexOf('t:mail.ai') < 0, '[真实渲染] AI 工作台页签已移除')
     check(
       positions.every((position, index) => position >= 0 && (index === 0 || position > positions[index - 1])),
-      '[真实渲染] 统一左侧栏分组顺序应为 待跟进 < 知识库 < 收件箱 < 发件箱 < 草稿箱 < 已删除 < 垃圾邮件 < 模板 < 通讯录 < 设置',
+      '[真实渲染] 统一左侧栏分组顺序应为 收件箱 < 发件箱 < 草稿箱 < 已删除 < 垃圾邮件 < 知识库 < 模板 < 通讯录 < 设置',
     )
 
     // 账户显示名优先（统一由 LeftSidebar 托管账户切换器）
@@ -1355,7 +1355,7 @@ function runRealReactPass() {
       check(cardMarkup.includes(`t:mail.${key}`), `[真实渲染] AI 卡片缺少 ${key}`)
     }
 
-    // 顶栏待处理红标
+    // 顶栏精简：移除待跟进后不再展示 pendingAi 红标
     const busyTopBar = renderToStaticMarkup(
       h(views.TopBar, {
         t,
@@ -1363,11 +1363,7 @@ function runRealReactPass() {
         onRefresh: () => {},
       }),
     )
-    check(busyTopBar.includes('t:mail.pendingAi 3'), '[真实渲染] 顶栏应显示待处理总数 3')
-    check(busyTopBar.includes('state-error-primary'), '[真实渲染] 有待处理时红标应使用 error 色')
-
-    const idleTopBar = renderToStaticMarkup(h(views.TopBar, { t, status: statusPayload, onRefresh: () => {} }))
-    check(idleTopBar.includes('t:mail.pendingAi 0'), '[真实渲染] 无积压时顶栏应显示 0')
+    check(!busyTopBar.includes('t:mail.pendingAi'), '[真实渲染] 删除待跟进后顶栏不应再显示 pendingAi 角标')
 
     // Phase B: DSH 0.2.3 契约（React 19、文档相对路径、侧栏角标、HTML CSP 与深浅主题）
     check(String(React.version).startsWith('19.'), `[真实渲染] 应运行在 React 19，实际 ${React.version}`)
@@ -2514,6 +2510,131 @@ async function runNativeConversationPass() {
       fallbackPaneHtml.includes('data-mail-agent-input-bar="true"') && !fallbackPaneHtml.includes('data-mail-agent-mode="native"'),
       '[原生路由] 旧版宿主缺少原生槽位时 AgentMailComposer 应自动降级为内置底栏',
     )
+
+    // 4) 按邮箱账户独立工作区（创建在邮件工作区子目录下、默认以邮箱地址命名、不同账户会话归入各自工作区）
+    {
+      const createdWs = []
+      const renamedWs = []
+      const createdSessionsByWs = []
+      const persistedWsBindings = []
+      const accountWsMap = {}
+
+      const multiById = {}
+      const multiSessions = {
+        list: { getSnapshot: () => ({ phase: 'ready', byId: multiById }) },
+        create: async (opts) => {
+          const sid = `sess_ws_${createdSessionsByWs.length + 1}`
+          multiById[sid] = { id: sid, blank: true }
+          createdSessionsByWs.push({ sid, workspaceId: (opts && opts.workspaceId) || '' })
+          return sid
+        },
+        retain: (sid, opts) => makeRef(sid, opts && opts.source, opts && opts.facets),
+      }
+      const multiWorkspaces = {
+        list: { getSnapshot: () => ({ phase: 'ready', items: createdWs.map((w) => ({ workspaceId: w.id, title: w.title })) }) },
+        create: async ({ path }) => {
+          const id = `ws_${createdWs.length + 1}`
+          const row = { id, workspaceId: id, path, title: path.split('/').pop() }
+          createdWs.push(row)
+          return row
+        },
+        rename: async (id, title) => {
+          renamedWs.push({ id, title })
+          const row = createdWs.find((w) => w.id === id)
+          if (row) row.title = title
+          return row
+        },
+      }
+      const multiCtx = {
+        get(key) {
+          if (key === 'sessions') return multiSessions
+          if (key === 'workspaces') return multiWorkspaces
+          return undefined
+        },
+      }
+      const prevInnerFetch = globalThis.fetch
+      globalThis.fetch = async (url, init) => {
+        const path = String(url)
+        const body = init && init.body ? JSON.parse(String(init.body)) : {}
+        if (path.endsWith('/config/workspace')) {
+          const accId = body.accountId || ''
+          const addr = accId === 'acc_a' ? 'alice@company.com' : accId === 'acc_b' ? 'bob@personal.org' : ''
+          return {
+            ok: true,
+            json: async () => ({
+              ok: true,
+              value: {
+                path: addr ? `/mail-ws/${addr}` : '/mail-ws',
+                rootPath: '/mail-ws',
+                accountId: accId,
+                address: addr,
+                title: addr,
+                workspaceId: accountWsMap[accId] || '',
+              },
+            }),
+          }
+        }
+        if (path.endsWith('/config/workspace/set')) {
+          if (body.accountId && body.workspaceId) {
+            accountWsMap[body.accountId] = body.workspaceId
+            persistedWsBindings.push(body)
+          }
+          return { ok: true, json: async () => ({ ok: true, value: body }) }
+        }
+        return prevInnerFetch(url, init)
+      }
+      try {
+        const multiActions = views.createHostActions(multiCtx, views.createBadgeStore(), views.createMailDockStore())
+        multiActions.markNativeReady(true)
+
+        const slotA1 = await multiActions.acquireBlankSession({ accountId: 'acc_a' })
+        const slotA2 = await multiActions.acquireBlankSession({ accountId: 'acc_a' })
+        const slotB1 = await multiActions.acquireBlankSession({ accountId: 'acc_b' })
+
+        check(
+          createdWs.length === 2 &&
+            createdWs[0].path === '/mail-ws/alice@company.com' &&
+            createdWs[1].path === '/mail-ws/bob@personal.org',
+          `[账户工作区] 每个邮箱账户应在邮件工作区根目录下创建独立子目录工作区，实际 ${JSON.stringify(createdWs)}`,
+        )
+        check(
+          persistedWsBindings.length === 2 && accountWsMap.acc_a === 'ws_1' && accountWsMap.acc_b === 'ws_2',
+          '[账户工作区] 创建后应将各账户 workspaceId 持久化回配置',
+        )
+        check(
+          slotA1 && slotA2 && slotA1.sessionId === slotA2.sessionId && slotA1.workspaceId === 'ws_1',
+          '[账户工作区] 同一邮箱账户内切换未对话邮件应复用该账户自己的隐藏空白槽位',
+        )
+        check(
+          slotB1 && slotB1.sessionId !== slotA1.sessionId && slotB1.workspaceId === 'ws_2',
+          '[账户工作区] 切换到另一邮箱账户时会话必须归入该账户自己的工作区',
+        )
+        check(
+          createdSessionsByWs.length === 2 &&
+            createdSessionsByWs[0].workspaceId === 'ws_1' &&
+            createdSessionsByWs[1].workspaceId === 'ws_2',
+          '[账户工作区] sessions.create 必须传入各账户对应的 workspaceId',
+        )
+        multiActions.dispose()
+      } finally {
+        globalThis.fetch = prevInnerFetch
+      }
+    }
+
+    // 5) 重做后的悬浮建议泡泡（总结邮件 · 生成回复 · 提取待办与时间 · 查历史往来 + 带附件动态追加解析附件要点）
+    {
+      const zhT = (k) => views.messages.zh[k] || k
+      const plainChips = views.buildMailSuggestionChips(zhT, { id: 'm1', attachments: [] })
+      check(
+        plainChips.map((c) => c.label).join('|') === '总结邮件|生成回复|提取待办与时间|查历史往来',
+        `[悬浮泡泡] 无附件邮件应展示 4 个核心建议泡泡，实际 ${plainChips.map((c) => c.label).join('|')}`,
+      )
+      const attachChips = views.buildMailSuggestionChips(zhT, { id: 'm2', attachments: [{ id: 'att_1', filename: 'quote.pdf' }] })
+      check(
+        attachChips.map((c) => c.label).join('|') === '总结邮件|生成回复|提取待办与时间|查历史往来|解析附件要点',
+        `[悬浮泡泡] 带附件邮件应自动追加「解析附件要点」泡泡，实际 ${attachChips.map((c) => c.label).join('|')}`,
+      )
+    }
 
     // dispose 释放空白槽位、清空 dockStore 并回收热池
     if (warmHandle && typeof warmHandle.release === 'function') warmHandle.release()

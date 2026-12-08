@@ -701,16 +701,23 @@ window.__ModuleLoader__.load({
         agentInlineCollapse: '收起对话',
         agentInlineStop: '停止',
         agentInlineEmpty: '直接输入问题即可在此与 Agent 多轮对话，不会跳出当前邮件。',
-        agentChipSummarize: '按 8 类总结归档',
-        agentChipDraftReply: '起草专业回复',
-        agentChipActionItems: '提取关键条款与待办',
+        agentChipSummarize: '总结邮件',
+        agentChipSummarizePrompt: '请总结这封邮件的核心结论、关键背景与需要关注的信息。',
+        agentChipDraftReply: '生成回复',
+        agentChipDraftReplyPrompt: '请结合这封邮件的上下文，为我起草一封专业、得体的回复邮件。',
+        agentChipActionItems: '提取待办与时间',
+        agentChipActionItemsPrompt: '请从这封邮件中提取所有待办事项、责任人及关键截止时间。',
+        agentChipHistory: '查历史往来',
+        agentChipHistoryPrompt: '请先查询同主题及该发件人的历史往来邮件，结合前情脉络帮我梳理当前邮件背景。',
+        agentChipAttachments: '解析附件要点',
+        agentChipAttachmentsPrompt: '请读取并解析这封邮件的附件内容，提炼关键要点和需要注意的细节。',
         settingsDefaultModel: 'AI 协作默认模型',
         defaultModelLabel: '默认模型',
         defaultModelFollowDsh: '跟随 DSH 全局默认',
         defaultModelCurrent: '当前',
         defaultModelReasoning: '推理深度',
         defaultModelReasoningAuto: '模型默认',
-        defaultModelHint: '收件箱、待跟进与联系人 AI 协作默认使用该模型；您仍可在单次对话中随时切换。',
+        defaultModelHint: '收件箱与联系人 AI 协作默认使用该模型；您仍可在单次对话中随时切换。',
         defaultModelSaved: '默认模型已保存',
         defaultModelRefresh: '刷新模型列表',
         defaultModelLoading: '正在加载可用模型…',
@@ -980,7 +987,7 @@ window.__ModuleLoader__.load({
         kbFolderDropHint: 'Drop item here to file',
         navGroupAi: 'AI Workspace',
         navGroupMail: 'Mailboxes',
-        navGroupTools: 'Tools',
+        navGroupTools: 'Workspace',
         filterAll: 'All',
         filterUnread: 'Unread',
         approvalsToggle: 'Approvals',
@@ -1107,16 +1114,23 @@ window.__ModuleLoader__.load({
         agentInlineCollapse: 'Collapse chat',
         agentInlineStop: 'Stop',
         agentInlineEmpty: 'Chat with the Agent right here without leaving this email.',
-        agentChipSummarize: 'Summarize & file (8 cats)',
-        agentChipDraftReply: 'Draft a reply',
-        agentChipActionItems: 'Extract terms & action items',
+        agentChipSummarize: 'Summarize email',
+        agentChipSummarizePrompt: 'Summarize the core conclusions, key context, and notable points of this email.',
+        agentChipDraftReply: 'Draft reply',
+        agentChipDraftReplyPrompt: 'Draft a clear, professional reply based on the context of this email.',
+        agentChipActionItems: 'Action items & dates',
+        agentChipActionItemsPrompt: 'Extract all action items, owners, and key deadlines from this email.',
+        agentChipHistory: 'Check email history',
+        agentChipHistoryPrompt: 'Look up earlier messages in this thread and from this sender to summarize the background context.',
+        agentChipAttachments: 'Analyze attachments',
+        agentChipAttachmentsPrompt: 'Read and analyze the attachments in this email, highlighting key points and details to watch.',
         settingsDefaultModel: 'Default AI model',
         defaultModelLabel: 'Default model',
         defaultModelFollowDsh: 'Follow DSH global default',
         defaultModelCurrent: 'Current',
         defaultModelReasoning: 'Reasoning effort',
         defaultModelReasoningAuto: 'Model default',
-        defaultModelHint: 'Used by default in Inbox, Follow-ups, and Contacts AI chats; you can still switch models per conversation.',
+        defaultModelHint: 'Used by default in Inbox and Contacts AI chats; you can still switch models per conversation.',
         defaultModelSaved: 'Default model saved',
         defaultModelRefresh: 'Refresh model list',
         defaultModelLoading: 'Loading available models…',
@@ -3771,6 +3785,38 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /** 规范化单条快捷建议泡泡，兼容纯字符串或 { label, prompt } 对象。 */
+    function normalizeSuggestionChip(chip) {
+      if (chip && typeof chip === 'object') {
+        const label = String(chip.label || chip.prompt || '').trim()
+        const prompt = String(chip.prompt || chip.label || '').trim()
+        return label ? { label, prompt: prompt || label } : null
+      }
+      const text = String(chip || '').trim()
+      return text ? { label: text, prompt: text } : null
+    }
+
+    /** 构造邮件 AI 协作快捷建议泡泡：总结邮件 · 生成回复 · 提取待办与时间 · 查历史往来（带附件时自动追加解析附件要点）。 */
+    function buildMailSuggestionChips(t, message, customChips) {
+      if (Array.isArray(customChips) && customChips.length > 0) {
+        return customChips.map(normalizeSuggestionChip).filter(Boolean)
+      }
+      const list = [
+        { label: t('agentChipSummarize'), prompt: t('agentChipSummarizePrompt') },
+        { label: t('agentChipDraftReply'), prompt: t('agentChipDraftReplyPrompt') },
+        { label: t('agentChipActionItems'), prompt: t('agentChipActionItemsPrompt') },
+        { label: t('agentChipHistory'), prompt: t('agentChipHistoryPrompt') },
+      ]
+      const hasAttachments = Boolean(
+        message &&
+          ((Array.isArray(message.attachments) && message.attachments.length > 0) || Number(message.attachmentCount || 0) > 0),
+      )
+      if (hasAttachments) {
+        list.push({ label: t('agentChipAttachments'), prompt: t('agentChipAttachmentsPrompt') })
+      }
+      return list
+    }
+
     /** 挂载在 DSH 原生 conversation.input.dock（session scope）：仅为未发首条消息的邮件会话在输入栏上方浮现快捷建议泡泡。 */
     function MailSuggestionDock({ sessionId, useSession, useConversation, useMailDock }) {
       const entry = typeof useMailDock === 'function' ? useMailDock((map) => (map && sessionId ? map[sessionId] || null : null)) : null
@@ -3789,25 +3835,27 @@ window.__ModuleLoader__.load({
           'data-mail-agent-bubbles': 'true',
           'data-mail-native-bubbles': 'true',
         },
-        entry.chips.map((chip) =>
-          h(
+        entry.chips.map((rawChip) => {
+          const item = normalizeSuggestionChip(rawChip)
+          if (!item) return null
+          return h(
             'button',
             {
-              key: chip,
+              key: item.label,
               type: 'button',
               className: 'dm-ai-bubble',
               disabled: Boolean(entry.busy),
               onClick: () => {
-                if (typeof entry.onPick === 'function') entry.onPick(chip)
+                if (typeof entry.onPick === 'function') entry.onPick(item.prompt)
               },
             },
-            chip,
-          ),
-        ),
+            item.label,
+          )
+        }),
       )
     }
 
-    /** DSH 原生嵌入式 AI 协作面板：复用单个隐藏空白槽位，发首条消息后晋升绑定并由宿主 systemPrompt.context 自动注入邮件上下文。 */
+    /** DSH 原生嵌入式 AI 协作面板：按邮箱账户复用隐藏空白槽位，发首条消息后晋升绑定并由宿主 systemPrompt.context 自动注入邮件上下文。 */
     function NativeMailAgentPane({
       t,
       message,
@@ -3835,12 +3883,13 @@ window.__ModuleLoader__.load({
         [modelCtx && modelCtx.defaultModel],
       )
 
+      const messageAttachmentCount =
+        message && Array.isArray(message.attachments)
+          ? message.attachments.length
+          : Number((message && message.attachmentCount) || 0)
       const chips = React.useMemo(
-        () =>
-          Array.isArray(customChips) && customChips.length > 0
-            ? customChips
-            : [t('agentChipSummarize'), t('agentChipDraftReply'), t('agentChipActionItems')],
-        [customChips, t],
+        () => buildMailSuggestionChips(t, message, customChips),
+        [customChips, t, message && message.id, messageAttachmentCount],
       )
 
       const mailContextPayload = React.useMemo(() => {
@@ -3908,7 +3957,7 @@ window.__ModuleLoader__.load({
         nativeHandleRef.current = null
       }, [])
 
-      // 切换邮件/联系人时：已有会话直连热引用（0ms），未对话邮件直接复用全局单一隐藏空白槽位
+      // 切换邮件/联系人时：已有会话直连热引用（0ms），未对话邮件复用该邮箱账户独立工作区的隐藏空白槽位
       React.useEffect(() => {
         let cancelled = false
         releaseWarmHandle()
@@ -3962,7 +4011,10 @@ window.__ModuleLoader__.load({
             return
           }
           try {
-            const blank = await hostActions.acquireBlankSession(pluginDefaultModel)
+            const blank = await hostActions.acquireBlankSession({
+              accountId: effectiveAccountId,
+              defaultModel: pluginDefaultModel,
+            })
             if (cancelled) return
             if (blank && blank.sessionId && blank.ref) {
               setNativeTarget({ sessionId: blank.sessionId, ref: blank.ref, isBlank: true })
@@ -4023,9 +4075,11 @@ window.__ModuleLoader__.load({
       )
 
       const handleChipPick = React.useCallback(
-        (chip) => {
+        (chipPrompt) => {
           const cur = nativeTargetRef.current
           if (!cur || !cur.sessionId || chipBusy) return
+          const normalized = normalizeSuggestionChip(chipPrompt)
+          if (!normalized || !normalized.prompt) return
           const sid = cur.sessionId
           setChipBusy(true)
           void (async () => {
@@ -4037,7 +4091,7 @@ window.__ModuleLoader__.load({
               if (hostActions && typeof hostActions.sendNativeChipPrompt === 'function') {
                 await hostActions.sendNativeChipPrompt({
                   sessionId: sid,
-                  prompt: chip,
+                  prompt: normalized.prompt,
                   messageId: (message && message.id) || '',
                 })
               }
@@ -4615,10 +4669,7 @@ window.__ModuleLoader__.load({
 
       const hasFeedContent =
         chatState.items.length > 0 || Boolean(chatState.liveText) || chatState.activeTools.length > 0 || chatState.running || Boolean(chatState.promptError)
-      const chips =
-        Array.isArray(customChips) && customChips.length > 0
-          ? customChips
-          : [t('agentChipSummarize'), t('agentChipDraftReply'), t('agentChipActionItems')]
+      const chips = buildMailSuggestionChips(t, message, customChips)
 
       const onStatusChangeRef = React.useRef(onStatusChange)
       onStatusChangeRef.current = onStatusChange
@@ -4855,20 +4906,22 @@ window.__ModuleLoader__.load({
       const chipsNode = h(
         'div',
         { style: { display: 'flex', gap: 6, flexWrap: 'wrap', flex: 'none' } },
-        chips.map((chip) =>
-          h(
+        chips.map((chip) => {
+          const item = normalizeSuggestionChip(chip)
+          if (!item) return null
+          return h(
             'button',
             {
-              key: chip,
+              key: item.label,
               type: 'button',
               className: 'dm-btn',
               style: { ...styles.btnSmall, borderRadius: 999 },
               disabled: sending === true,
-              onClick: () => void submit(chip),
+              onClick: () => void submit(item.prompt),
             },
-            chip,
-          ),
-        ),
+            item.label,
+          )
+        }),
       )
 
       const textareaNode = (extraStyle) =>
@@ -5025,19 +5078,21 @@ window.__ModuleLoader__.load({
                     className: 'dm-ai-bubble-dock',
                     'data-mail-agent-bubbles': 'true',
                   },
-                  chips.map((chip) =>
-                    h(
+                  chips.map((chip) => {
+                    const item = normalizeSuggestionChip(chip)
+                    if (!item) return null
+                    return h(
                       'button',
                       {
-                        key: chip,
+                        key: item.label,
                         type: 'button',
                         className: 'dm-ai-bubble',
                         disabled: sending === true,
-                        onClick: () => void submit(chip),
+                        onClick: () => void submit(item.prompt),
                       },
-                      chip,
-                    ),
-                  ),
+                      item.label,
+                    )
+                  }),
                 )
               : null,
           ),
@@ -6781,19 +6836,26 @@ window.__ModuleLoader__.load({
         }
       }
 
-      /** 全局单一可复用隐藏空白槽位（source: 'dsh-mail-blank'，不进 DSH 左侧边栏/搜索，发首条消息时才晋升绑定）。 */
-      let blankSlot = null
-      let blankSlotPromise = null
+      /** 按邮箱账户工作区隔离的可复用隐藏空白槽位（每工作区最多 1 个，source: 'dsh-mail-blank'，不进左侧边栏/搜索）。 */
+      const blankSlots = new Map()
+      const blankSlotPromises = new Map()
+      const workspacePromises = new Map()
 
-      const releaseBlankSlot = () => {
-        const slot = blankSlot
-        blankSlot = null
+      const releaseBlankSlotKey = (slotKey) => {
+        const slot = blankSlots.get(slotKey)
+        blankSlots.delete(slotKey)
         if (slot && slot.ref && typeof slot.ref.release === 'function') {
           try {
             slot.ref.release()
           } catch {
             // ignore
           }
+        }
+      }
+
+      const releaseAllBlankSlots = () => {
+        for (const key of [...blankSlots.keys()]) {
+          releaseBlankSlotKey(key)
         }
       }
 
@@ -6821,7 +6883,7 @@ window.__ModuleLoader__.load({
       }
 
       function dispose() {
-        releaseBlankSlot()
+        releaseAllBlankSlots()
         if (mailDockStore && typeof mailDockStore.clear === 'function') mailDockStore.clear()
         for (const entry of [...warmSessions.values()]) {
           teardownWarmEntry(entry)
@@ -6840,33 +6902,74 @@ window.__ModuleLoader__.load({
         }
       }
 
-      async function ensureMailWorkspace() {
-        const workspaces = getService('workspaces')
-        let workspaceId = ''
-        let workspacePath = ''
+      const isWorkspaceAlive = (workspaces, id) => {
+        if (!id) return false
+        if (!workspaces || !workspaces.list || typeof workspaces.list.getSnapshot !== 'function') return true
         try {
-          const config = await call('/config/workspace', {})
-          workspaceId = config.workspaceId || ''
-          workspacePath = config.path || ''
+          const snap = workspaces.list.getSnapshot()
+          if (!snap || snap.phase !== 'ready' || !Array.isArray(snap.items)) return true
+          return snap.items.some((item) => item && (item.workspaceId === id || item.id === id))
         } catch {
-          workspaceId = ''
+          return true
         }
-        if (!workspaceId && workspaces && workspacePath) {
+      }
+
+      /** 为指定邮箱账户确保独立 DSH 工作区（位于邮件工作区根目录下的 <email> 子目录，默认名称为邮箱地址）。 */
+      async function ensureMailWorkspace(accountId = '') {
+        const normAccountId = typeof accountId === 'string' ? accountId.trim() : ''
+        const inflightKey = normAccountId || '__root__'
+        if (workspacePromises.has(inflightKey)) {
+          return workspacePromises.get(inflightKey)
+        }
+        const task = (async () => {
+          const workspaces = getService('workspaces')
+          let workspaceId = ''
+          let workspacePath = ''
+          let workspaceTitle = ''
           try {
-            const created = await workspaces.create({ path: workspacePath })
-            workspaceId = created ? created.workspaceId || created.id || '' : ''
-            if (workspaceId) {
-              try {
-                await call('/config/workspace/set', { workspaceId })
-              } catch {
-                // 写不回去不影响本次使用
-              }
-            }
+            const config = await call('/config/workspace', normAccountId ? { accountId: normAccountId } : {})
+            workspaceId = (config && config.workspaceId) || ''
+            workspacePath = (config && config.path) || ''
+            workspaceTitle = (config && (config.title || config.address)) || ''
           } catch {
-            // 工作区建不了就退回默认会话
+            workspaceId = ''
           }
+          if (workspaceId && !isWorkspaceAlive(workspaces, workspaceId)) {
+            workspaceId = ''
+          }
+          if (!workspaceId && workspaces && typeof workspaces.create === 'function' && workspacePath) {
+            try {
+              const created = await workspaces.create({ path: workspacePath })
+              workspaceId = created ? created.workspaceId || created.id || '' : ''
+              if (workspaceId) {
+                if (workspaceTitle && typeof workspaces.rename === 'function' && created.title !== workspaceTitle) {
+                  try {
+                    await workspaces.rename(workspaceId, workspaceTitle)
+                  } catch {
+                    // 重命名失败不影响使用工作区
+                  }
+                }
+                try {
+                  await call(
+                    '/config/workspace/set',
+                    normAccountId ? { accountId: normAccountId, workspaceId } : { workspaceId },
+                  )
+                } catch {
+                  // 写不回去不影响本次使用
+                }
+              }
+            } catch {
+              // 工作区建不了就退回默认会话
+            }
+          }
+          return workspaceId
+        })()
+        workspacePromises.set(inflightKey, task)
+        try {
+          return await task
+        } finally {
+          if (workspacePromises.get(inflightKey) === task) workspacePromises.delete(inflightKey)
         }
-        return workspaceId
       }
 
       async function dispatchPromptToSession({
@@ -7003,8 +7106,8 @@ window.__ModuleLoader__.load({
             }
           }
 
-          // 2) 确保邮件专用工作区存在
-          const workspaceId = await ensureMailWorkspace()
+          // 2) 确保当前邮箱账户对应的独立 DSH 工作区存在
+          const workspaceId = await ensureMailWorkspace(accountId)
 
           // 3) 建会话后立即落库并记入本地记忆（不等 prompt 返回），确保切换邮件也能立即可见并续聊
           const sessionId = await sessions.create(workspaceId ? { workspaceId } : {})
@@ -7210,21 +7313,31 @@ window.__ModuleLoader__.load({
         return handle
       }
 
-      /** 获取或复用全局单一隐藏空白会话槽位（source: 'dsh-mail-blank'，不污染侧边栏）。 */
-      async function acquireBlankSession(defaultModel = null) {
+      /** 获取或复用当前邮箱账户工作区的单一隐藏空白会话槽位（source: 'dsh-mail-blank'，不污染侧边栏）。 */
+      async function acquireBlankSession(options = null) {
         const sessions = getService('sessions')
         if (!sessions || typeof sessions.create !== 'function' || typeof sessions.retain !== 'function') return null
-        if (isBlankSlotUsable(sessions, blankSlot)) {
-          return blankSlot
+        // 兼容旧签名 acquireBlankSession(defaultModel) 与新签名 acquireBlankSession({ accountId, defaultModel })
+        const opts =
+          options && typeof options === 'object' && ('accountId' in options || 'defaultModel' in options)
+            ? options
+            : { accountId: '', defaultModel: options }
+        const accountId = typeof opts.accountId === 'string' ? opts.accountId.trim() : ''
+        const defaultModel = opts.defaultModel || null
+        const workspaceId = await ensureMailWorkspace(accountId)
+        const slotKey = workspaceId || (accountId ? `acc:${accountId}` : '__default__')
+
+        const existing = blankSlots.get(slotKey)
+        if (isBlankSlotUsable(sessions, existing)) {
+          return existing
         }
-        if (blankSlot) {
-          releaseBlankSlot()
+        if (existing) {
+          releaseBlankSlotKey(slotKey)
         }
-        if (blankSlotPromise) {
-          return blankSlotPromise
+        if (blankSlotPromises.has(slotKey)) {
+          return blankSlotPromises.get(slotKey)
         }
         const task = (async () => {
-          const workspaceId = await ensureMailWorkspace()
           const sessionId = await sessions.create(workspaceId ? { workspaceId } : {})
           const ref = sessions.retain(sessionId, {
             source: 'dsh-mail-blank',
@@ -7236,15 +7349,15 @@ window.__ModuleLoader__.load({
             // 仅切换空白会话的预选模型，不会清除 blank: true 标记
             void selectSessionModel(sessionId, desiredModel).catch(() => {})
           }
-          const created = { sessionId, ref, workspaceId }
-          blankSlot = created
+          const created = { sessionId, ref, workspaceId, accountId, slotKey }
+          blankSlots.set(slotKey, created)
           return created
         })()
-        blankSlotPromise = task
+        blankSlotPromises.set(slotKey, task)
         try {
           return await task
         } finally {
-          if (blankSlotPromise === task) blankSlotPromise = null
+          if (blankSlotPromises.get(slotKey) === task) blankSlotPromises.delete(slotKey)
         }
       }
 
@@ -7252,9 +7365,12 @@ window.__ModuleLoader__.load({
       async function promoteBlankSession(sessionId, { messageKey = '', email = '', accountId = '', title = '' } = {}) {
         if (!sessionId) return null
         const warmHandle = acquireNativeSession(sessionId)
-        const prevWorkspaceId = blankSlot && blankSlot.sessionId === sessionId ? blankSlot.workspaceId : ''
-        if (blankSlot && blankSlot.sessionId === sessionId) {
-          releaseBlankSlot()
+        let prevWorkspaceId = ''
+        for (const [slotKey, slot] of [...blankSlots.entries()]) {
+          if (slot && slot.sessionId === sessionId) {
+            prevWorkspaceId = slot.workspaceId || ''
+            releaseBlankSlotKey(slotKey)
+          }
         }
         rememberSession({ messageKey, email, accountId, sessionId, sent: true })
         if (email && accountId) {
@@ -11520,14 +11636,6 @@ window.__ModuleLoader__.load({
     // ---- 统一左侧分组导航栏 ------------------------------------------------
     const NAV_GROUPS = [
       {
-        id: 'ai',
-        titleKey: 'navGroupAi',
-        items: [
-          { id: 'todo', key: 'todo', icon: 'sparkles' },
-          { id: 'knowledge', key: 'knowledge', icon: 'book' },
-        ],
-      },
-      {
         id: 'mail',
         titleKey: 'navGroupMail',
         items: [
@@ -11542,6 +11650,7 @@ window.__ModuleLoader__.load({
         id: 'tools',
         titleKey: 'navGroupTools',
         items: [
+          { id: 'knowledge', key: 'knowledge', icon: 'book' },
           { id: 'templates', key: 'templates', icon: 'template' },
           { id: 'contacts', key: 'contacts', icon: 'users' },
         ],
@@ -11647,7 +11756,7 @@ window.__ModuleLoader__.load({
             t('composeNew'),
           ),
         ),
-        // 分组导航（AI 协作 / 邮箱文件夹 / 工作区）
+        // 分组导航（邮箱文件夹 / 工作区）
         h(
           'nav',
           { className: 'dm-sidebar-scroll', role: 'tablist', 'aria-orientation': 'vertical', 'aria-label': t('title') },
@@ -11658,7 +11767,7 @@ window.__ModuleLoader__.load({
               h('div', { className: 'dm-nav-group-title' }, t(group.titleKey)),
               group.items.map((item) => {
                 const active = tab === item.id
-                const count = item.id === 'todo' ? pendingTodos : item.id === 'inbox' ? unreadCount : 0
+                const count = item.id === 'inbox' ? unreadCount : 0
                 return h(
                   'button',
                   {
@@ -11672,11 +11781,7 @@ window.__ModuleLoader__.load({
                   h(SvgIcon, { name: item.icon, size: 15 }),
                   h('span', { style: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, t(item.key)),
                   count > 0
-                    ? h(
-                        'span',
-                        { className: item.id === 'todo' ? 'dm-nav-badge dm-nav-badge-alert' : 'dm-nav-badge' },
-                        String(count > 99 ? '99+' : count),
-                      )
+                    ? h('span', { className: 'dm-nav-badge' }, String(count > 99 ? '99+' : count))
                     : null,
                 )
               }),
@@ -11769,7 +11874,6 @@ window.__ModuleLoader__.load({
           h('kbd', { className: 'dm-kbd', 'aria-hidden': true }, t('searchShortcutHint')),
         ),
         h('span', { style: styles.spacer }),
-        h('span', { style: styles.badge(pending > 0), title: t('pendingAi') }, `${t('pendingAi')} ${pending}`),
         h(
           'button',
           {
@@ -12043,12 +12147,11 @@ window.__ModuleLoader__.load({
         reportUiState({ tab, accountId: accountId || '', messageId: '', folder: '' })
       }, [tab, accountId])
 
-      // 同步侧栏未读/待办角标计数
+      // 同步侧栏未读角标计数
       React.useEffect(() => {
         if (!status) return
-        const pendingTodos = countPendingTodoItems(status)
         const unread = (status.counters && status.counters.unread) || 0
-        actions.setBadgeCount(pendingTodos > 0 ? pendingTodos : unread)
+        actions.setBadgeCount(unread)
       }, [status, actions])
 
       // 新邮件待办 → Windows 通知（单封一条，标题=主题，正文=发件人）
@@ -12096,7 +12199,7 @@ window.__ModuleLoader__.load({
               notification.onclick = () => {
                 try {
                   actions.selectPanel()
-                  setTab('todo')
+                  setTab('inbox')
                   window.focus()
                 } catch {
                   // 面板切换失败也不影响通知本身
@@ -12179,8 +12282,6 @@ window.__ModuleLoader__.load({
           accountId,
           onSelectAccount: setAccountId,
         })
-      else if (tab === 'todo')
-        content = h(TodoView, { t, status, accountId, onSelectAccount: setAccountId, onRefresh: refresh })
       else if (tab === 'sent')
         content = h(SentView, { t, status, onRefresh: refresh, syncTick, accountId, onSelectAccount: setAccountId })
       else if (tab === 'draftsMail')
@@ -12523,6 +12624,8 @@ window.__ModuleLoader__.load({
         MailNativeConversationPanel,
         MailSuggestionDock,
         FixedMailChatView,
+        buildMailSuggestionChips,
+        normalizeSuggestionChip,
         TodoView,
         DraftsView,
         ApprovalsRail,

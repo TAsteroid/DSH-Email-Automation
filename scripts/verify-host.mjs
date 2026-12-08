@@ -1737,6 +1737,48 @@ check(intervals[0] && intervals[0].ms === 60_000, `心跳间隔应被下限抬�
   check(provider.text({ session: { id: 'sess_mail_blank' } }) === '', '清除后 systemPrompt.context 应恢复空字符串')
 }
 
+// ---- 按邮箱账户独立工作区（邮件工作区子目录 + 邮箱地址命名 + 映射写回）--------
+{
+  const wsAcc1 = await invoke('/api/dsh-mail/config/workspace', {
+    method: 'POST',
+    body: JSON.stringify({ accountId: 'acc_1' }),
+  })
+  const wsAcc1Json = wsAcc1 && wsAcc1.body ? JSON.parse(wsAcc1.body) : null
+  const acc1Val = wsAcc1Json && wsAcc1Json.value
+  check(
+    wsAcc1.status === 200 &&
+      acc1Val &&
+      acc1Val.title === 'me@example.com' &&
+      acc1Val.address === 'me@example.com' &&
+      String(acc1Val.path || '').endsWith('me@example.com'),
+    `[账户工作区] 应返回以邮箱地址命名的子目录与默认标题，实际 ${JSON.stringify(acc1Val)}`,
+  )
+  check(
+    acc1Val && acc1Val.rootPath && String(acc1Val.path || '').startsWith(String(acc1Val.rootPath)),
+    '[账户工作区] 账户工作区文件夹必须创建在邮件工作区根目录内',
+  )
+
+  const bindWs = await invoke('/api/dsh-mail/config/workspace/set', {
+    method: 'POST',
+    body: JSON.stringify({ accountId: 'acc_1', workspaceId: 'ws_acc_1' }),
+  })
+  const bindWsJson = bindWs && bindWs.body ? JSON.parse(bindWs.body) : null
+  check(
+    bindWs.status === 200 && bindWsJson?.value?.workspaceId === 'ws_acc_1' && bindWsJson?.value?.accountWorkspaces?.acc_1 === 'ws_acc_1',
+    '[账户工作区] /config/workspace/set 应写回该账户的 workspaceId 映射',
+  )
+
+  const wsAcc1Again = await invoke('/api/dsh-mail/config/workspace', {
+    method: 'POST',
+    body: JSON.stringify({ accountId: 'acc_1' }),
+  })
+  const wsAcc1AgainJson = wsAcc1Again && wsAcc1Again.body ? JSON.parse(wsAcc1Again.body) : null
+  check(
+    wsAcc1AgainJson?.value?.workspaceId === 'ws_acc_1',
+    '[账户工作区] 再次查询该账户工作区应立即命中内存中的 workspaceId',
+  )
+}
+
 // ---- 报告 -----------------------------------------------------------------
 if (failures.length > 0) {
   console.error('FAIL')
