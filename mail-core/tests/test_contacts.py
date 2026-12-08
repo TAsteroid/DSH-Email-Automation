@@ -18,6 +18,7 @@ CONTACT_KEYS = {
     "company",
     "title",
     "notes",
+    "groupId",
     "createdAt",
     "updatedAt",
 }

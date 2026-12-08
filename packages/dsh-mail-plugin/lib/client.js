@@ -63,6 +63,9 @@ window.__ModuleLoader__.load({
       },
       canPickDirectory: false,
       pickDirectory: async () => null,
+      attachFilesToNativeInput: async () => ({ ok: false, count: 0 }),
+      renderOfficePreview: async () => ({ ok: false, error: 'office preview unavailable' }),
+      openDesktopFile: async () => ({ ok: false, error: 'desktop files unavailable' }),
       selectPanel: () => {},
       setBadgeCount: () => {},
     }
@@ -70,6 +73,12 @@ window.__ModuleLoader__.load({
     const HostActionsContext = React.createContext(defaultHostActions)
     const NativeSlotContext = React.createContext({ renderAgentHost: null })
     const MailNativeViewContext = React.createContext({ isBlank: false, emptyHint: '' })
+    const MailActionsContext = React.createContext({
+      openComposeTo: null,
+      searchCorrespondence: null,
+      openContacts: null,
+      refreshStatus: null,
+    })
     const ThemeModeContext = React.createContext('dark')
     const ModelCatalogContext = React.createContext({
       catalog: null,
@@ -731,6 +740,101 @@ window.__ModuleLoader__.load({
         agentPaneExpand: '展开 AI 协作区',
         agentPaneCollapse: '收起 AI 协作区',
         agentSendHint: 'Enter 发送 · Shift+Enter 换行',
+        // 知识库文件管理器重构
+        kbAllTypes: '全部文件',
+        kbSelectAll: '全选',
+        kbClearSelection: '取消选择',
+        kbMoveTo: '移动至',
+        kbMoveApply: '移动',
+        kbMoveRoot: '根目录（未归类）',
+        kbAiCollab: 'AI 协作',
+        kbAiCollabNeedSelect: '请先勾选至少 1 个文件或摘要',
+        kbAiAttachedNotice: '已将所选文件带入 DSH 对话框',
+        kbViewDetails: '详细信息',
+        kbViewLarge: '大图标',
+        kbViewMedium: '中图标',
+        kbViewSmall: '小图标',
+        kbColName: '名称',
+        kbColType: '类型 / 大小',
+        kbColSource: '来源 / 文件夹',
+        kbColDate: '时间',
+        kbPreviewTitle: '文件预览',
+        kbPreviewClose: '关闭预览',
+        kbPreviewOpenSystem: '系统打开',
+        kbPreviewReveal: '定位文件',
+        kbPreviewAskAi: '转入 AI 协作',
+        kbPreviewOfficeLoading: '正在通过 DSH 转换预览…',
+        kbPreviewUnsupported: '当前文件格式暂不支持直接内嵌预览，可点击「系统打开」或转入 AI 协作解析。',
+        kbPreviewZoomIn: '放大',
+        kbPreviewZoomOut: '缩小',
+        kbPreviewZoomReset: '100%',
+        kbNewSubfolder: '新建子文件夹',
+        kbDoubleClickHint: '双击文件可在右侧分栏预览；勾选文件后点「AI 协作」将自动带入对话框。',
+        kbChipKeyPoints: '提炼核心要点',
+        kbChipKeyPointsPrompt: '请通读所选知识库文件，提炼核心要点、关键结论与重要数据。',
+        kbChipCompare: '对比多份文件',
+        kbChipComparePrompt: '请对比所选多份文件的内容异同、关键条款变化与潜在冲突。',
+        kbChipDraftReport: '起草汇报/邮件',
+        kbChipDraftReportPrompt: '请基于所选资料，帮我起草一封结构清晰的对外回复邮件或汇报摘要。',
+        kbChipOrganize: '整理归档建议',
+        kbChipOrganizePrompt: '请根据所选文件内容，给出清晰的命名规范、文件夹归档与标签整理建议。',
+        // 模板 AI 协作与导出
+        templateAiTitle: '模板 AI 协作',
+        templateExport: '导出',
+        templateExportMd: '导出 Markdown',
+        templateExportJson: '导出 JSON',
+        templateExported: '模板已导出',
+        templateUpdated: '模板已更新',
+        tplChipCreate: '新建邮件模板',
+        tplChipCreatePrompt: '请帮我设计并创建一个专业的邮件模板，并直接保存到模板库。',
+        tplChipPolish: '优化当前模板',
+        tplChipPolishPrompt: '请润色并优化当前正在编辑的邮件模板，使语气更得体、结构更清晰，然后直接更新保存。',
+        tplChipSend: '用此模板发信',
+        tplChipSendPrompt: '请帮我用当前模板起草一封待发送草稿并提交发送审批。',
+        tplChipExport: '导出模板文件',
+        tplChipExportPrompt: '请将当前邮件模板导出为 Markdown 文件保存到邮件工作区目录。',
+        // 新建邮件直发
+        composeSentDirect: '邮件已发送',
+        // 发件人名片浮窗
+        cardCopy: '复制',
+        cardCopied: '已复制',
+        cardExternalWarning: '外部邮箱，请注意信息安全',
+        cardBlockedBadge: '已拉黑',
+        cardViewHistory: '查看往来邮件',
+        cardCompose: '写信',
+        cardBlock: '拉黑',
+        cardUnblock: '取消拉黑',
+        cardAddContact: '添加为联系人',
+        cardInContacts: '已在通讯录',
+        cardContactAdded: '已添加到通讯录（未分类）',
+        cardBlockedDone: '已拉黑并移入黑名单',
+        cardUnblockedDone: '已取消拉黑',
+        // 通讯录分类与 AI 名片建档
+        contactGroupLabel: '分类',
+        contactGroupUncategorized: '未分类',
+        contactGroupBlacklist: '黑名单',
+        contactGroupNew: '新建分类',
+        contactGroupPlaceholder: '输入分类名称',
+        contactGroupDeleteConfirm: '删除该分类？分类下的联系人将自动移回「未分类」，不会被删除。',
+        contactNewAiHint: '可将联系人的名片图片、截图或图文信息直接拖入右侧 DSH 对话框，让 Agent 自动识别并建档；未具体说明分类时固定加入「未分类」。',
+        contactNewChipCard: '识别名片创建联系人',
+        contactNewChipCardPrompt: '请识别我拖入或粘贴的名片/图文信息，提取姓名、邮箱、电话、公司、职位和备注，并调用工具自动创建联系人（如未说明分类则固定加入未分类）。',
+        contactNewChipText: '从图文提取并建档',
+        contactNewChipTextPrompt: '请从我提供的图文/签名信息中整理联系人资料并自动保存到通讯录（未指定分类时归入未分类）。',
+        contactNewChipFromMail: '从最近邮件添加发件人',
+        contactNewChipFromMailPrompt: '请查看最近的收件箱发件人，帮我整理还未建档的重要联系人并询问是否创建。',
+        contactAiCreated: 'Agent 已自动创建联系人',
+        // 设置 5 分类精简
+        settingsCatGeneral: '通用',
+        settingsCatAccounts: '账户',
+        settingsCatAi: 'AI 模型',
+        settingsCatStorage: '数据与存储',
+        settingsCatStatus: '系统状态',
+        settingsAddAccountToggle: '＋ 添加邮箱账户',
+        settingsAddAccountClose: '收起表单',
+        // 侧栏折叠
+        sidebarCollapse: '收起侧栏',
+        sidebarExpand: '展开侧栏',
       },
       en: {
         nav: 'Mail',
@@ -1144,6 +1248,101 @@ window.__ModuleLoader__.load({
         agentPaneExpand: 'Expand AI panel',
         agentPaneCollapse: 'Collapse AI panel',
         agentSendHint: 'Enter to send · Shift+Enter for newline',
+        // Knowledge Base Explorer redesign
+        kbAllTypes: 'All files',
+        kbSelectAll: 'Select all',
+        kbClearSelection: 'Deselect',
+        kbMoveTo: 'Move to',
+        kbMoveApply: 'Move',
+        kbMoveRoot: 'Root (Unfiled)',
+        kbAiCollab: 'AI Assist',
+        kbAiCollabNeedSelect: 'Select at least 1 file or summary first',
+        kbAiAttachedNotice: 'Selected files attached to DSH input',
+        kbViewDetails: 'Details',
+        kbViewLarge: 'Large icons',
+        kbViewMedium: 'Medium icons',
+        kbViewSmall: 'Small icons',
+        kbColName: 'Name',
+        kbColType: 'Type / Size',
+        kbColSource: 'Source / Folder',
+        kbColDate: 'Date',
+        kbPreviewTitle: 'Preview',
+        kbPreviewClose: 'Close preview',
+        kbPreviewOpenSystem: 'Open in system app',
+        kbPreviewReveal: 'Reveal in folder',
+        kbPreviewAskAi: 'Send to AI Assist',
+        kbPreviewOfficeLoading: 'Rendering preview via DSH…',
+        kbPreviewUnsupported: 'Inline preview is unavailable for this format. Use "Open in system app" or send to AI Assist.',
+        kbPreviewZoomIn: 'Zoom in',
+        kbPreviewZoomOut: 'Zoom out',
+        kbPreviewZoomReset: '100%',
+        kbNewSubfolder: 'New subfolder',
+        kbDoubleClickHint: 'Double-click a file to preview in split pane; select files and click "AI Assist" to drop them into chat.',
+        kbChipKeyPoints: 'Extract key points',
+        kbChipKeyPointsPrompt: 'Review the selected Knowledge Base files and extract key points, conclusions, and important figures.',
+        kbChipCompare: 'Compare files',
+        kbChipComparePrompt: 'Compare the selected files and highlight differences, clause changes, and potential conflicts.',
+        kbChipDraftReport: 'Draft email / brief',
+        kbChipDraftReportPrompt: 'Draft a clear client email or summary brief based on the selected Knowledge Base files.',
+        kbChipOrganize: 'Suggest organization',
+        kbChipOrganizePrompt: 'Recommend naming conventions, folder placement, and tagging for the selected files.',
+        // Templates AI & export
+        templateAiTitle: 'Template AI Assist',
+        templateExport: 'Export',
+        templateExportMd: 'Export Markdown',
+        templateExportJson: 'Export JSON',
+        templateExported: 'Template exported',
+        templateUpdated: 'Template updated',
+        tplChipCreate: 'Create new template',
+        tplChipCreatePrompt: 'Design and create a professional email template and save it directly to the template library.',
+        tplChipPolish: 'Polish current template',
+        tplChipPolishPrompt: 'Refine the tone and structure of the current email template and save the updated version.',
+        tplChipSend: 'Send with template',
+        tplChipSendPrompt: 'Draft an email using the current template and request send approval.',
+        tplChipExport: 'Export template file',
+        tplChipExportPrompt: 'Export the current email template as a Markdown file to the mail workspace.',
+        // Direct human send
+        composeSentDirect: 'Email sent',
+        // Sender Contact Card popover
+        cardCopy: 'Copy',
+        cardCopied: 'Copied',
+        cardExternalWarning: 'External email — verify sender before sharing info',
+        cardBlockedBadge: 'Blocked',
+        cardViewHistory: 'View correspondence',
+        cardCompose: 'Write email',
+        cardBlock: 'Block',
+        cardUnblock: 'Unblock',
+        cardAddContact: 'Add contact',
+        cardInContacts: 'In contacts',
+        cardContactAdded: 'Added to Contacts (Uncategorized)',
+        cardBlockedDone: 'Blocked and moved to Blacklist',
+        cardUnblockedDone: 'Unblocked sender',
+        // Contacts categories & AI business card import
+        contactGroupLabel: 'Category',
+        contactGroupUncategorized: 'Uncategorized',
+        contactGroupBlacklist: 'Blacklist',
+        contactGroupNew: 'New category',
+        contactGroupPlaceholder: 'Category name',
+        contactGroupDeleteConfirm: 'Delete this category? Contacts inside will move back to Uncategorized and will not be deleted.',
+        contactNewAiHint: 'Drag a business card image, screenshot, or contact text into the DSH chat on the right to create a contact automatically (defaults to Uncategorized unless you specify a category).',
+        contactNewChipCard: 'Scan card & create contact',
+        contactNewChipCardPrompt: 'Extract name, email, phone, company, title, and notes from the business card / text I drop in, and save the contact (place in Uncategorized unless I specify a category).',
+        contactNewChipText: 'Extract from text',
+        contactNewChipTextPrompt: 'Parse the contact details I provide and save them to Contacts (Uncategorized unless specified).',
+        contactNewChipFromMail: 'Add from recent emails',
+        contactNewChipFromMailPrompt: 'Review recent inbox senders and suggest important contacts not yet saved.',
+        contactAiCreated: 'Contact created by Agent',
+        // 5-category Settings redesign
+        settingsCatGeneral: 'General',
+        settingsCatAccounts: 'Accounts',
+        settingsCatAi: 'AI Model',
+        settingsCatStorage: 'Data & Storage',
+        settingsCatStatus: 'System Status',
+        settingsAddAccountToggle: '+ Add email account',
+        settingsAddAccountClose: 'Hide form',
+        // Collapsible sidebar
+        sidebarCollapse: 'Collapse sidebar',
+        sidebarExpand: 'Expand sidebar',
       },
     }
 
@@ -1966,19 +2165,50 @@ window.__ModuleLoader__.load({
       '.dm-switch[aria-checked="true"] .dm-switch-thumb{transform:translateX(16px);}',
       '.dm-kbd{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:5px;border:0.5px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-tertiary);font-size:10px;font-family:inherit;}',
       '.dm-mobile-menu{display:none;}',
+      '.dm-desktop-sidebar-toggle{display:inline-flex;}',
+      '.dm-sidebar{transition:width 160ms ease,padding 160ms ease;}',
+      '.dm-sidebar.dm-sidebar-collapsed{width:58px;padding:12px 6px;align-items:center;}',
+      '.dm-sidebar.dm-sidebar-collapsed .dm-sidebar-scroll{width:100%;align-items:center;gap:6px;}',
+      '.dm-sidebar.dm-sidebar-collapsed .dm-sidebar-footer{width:100%;align-items:center;}',
+      '.dm-sidebar-rail-btn{position:relative;display:inline-flex;align-items:center;justify-content:center;width:40px;height:38px;border-radius:10px;border:none;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;transition:background 150ms ease,color 150ms ease;}',
+      '.dm-sidebar-rail-btn[aria-selected="true"]{background:color-mix(in srgb, var(--dsw-alias-state-business-primary) 14%, transparent);color:var(--dsw-alias-state-business-primary);}',
+      '.dm-sidebar-rail-compose{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:50%;corner-shape:round;border:none;background:var(--dsw-alias-state-business-primary);color:var(--dsw-alias-label-primary-inverted);cursor:pointer;box-shadow:var(--dsw-elevation-soft,0 4px 12px -4px rgba(0,0,0,0.22));transition:opacity 150ms ease,transform 150ms ease;flex:none;}',
+      '.dm-sidebar-rail-badge{position:absolute;top:2px;right:2px;min-width:16px;height:16px;padding:0 4px;border-radius:999px;corner-shape:round;background:var(--dsw-alias-state-business-primary);color:var(--dsw-alias-label-primary-inverted);font-size:10px;font-weight:600;line-height:16px;text-align:center;}',
+      '.dm-sidebar-rail-divider{width:24px;height:1px;background:var(--dsw-alias-border-l1);margin:2px 0;flex:none;}',
+      '.dm-kb-grid-large{display:grid;grid-template-columns:repeat(auto-fill,minmax(156px,1fr));gap:12px;padding:12px;}',
+      '.dm-kb-grid-medium{display:grid;grid-template-columns:repeat(auto-fill,minmax(122px,1fr));gap:10px;padding:12px;}',
+      '.dm-kb-grid-small{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:6px;padding:10px;}',
+      '.dm-kb-tile{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 10px;border-radius:12px;border:0.5px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);cursor:pointer;user-select:none;transition:border-color 140ms ease,background 140ms ease;}',
+      '.dm-kb-tile-small{flex-direction:row;align-items:center;padding:7px 10px;gap:8px;border-radius:8px;}',
+      '.dm-kb-tile-selected{border-color:color-mix(in srgb, var(--dsw-alias-state-business-primary) 55%, transparent);background:color-mix(in srgb, var(--dsw-alias-state-business-primary) 10%, var(--dsw-alias-bg-layer-1));}',
+      '.dm-kb-table{width:100%;border-collapse:collapse;font-size:12px;}',
+      '.dm-kb-table th{position:sticky;top:0;text-align:left;padding:8px 10px;font-size:11px;font-weight:600;color:var(--dsw-alias-label-tertiary);background:var(--dsw-alias-bg-layer-1);border-bottom:0.5px solid var(--dsw-alias-border-l1);z-index:1;}',
+      '.dm-kb-table td{padding:7px 10px;border-bottom:0.5px solid var(--dsw-alias-border-l1);vertical-align:middle;}',
+      '.dm-kb-table tr{cursor:pointer;transition:background 130ms ease;}',
+      '.dm-kb-table tr.dm-kb-row-selected{background:color-mix(in srgb, var(--dsw-alias-state-business-primary) 10%, transparent);}',
+      '.dm-contact-card-trigger{display:inline-flex;align-items:center;gap:6px;border:none;background:transparent;padding:2px 4px;margin:-2px -4px;border-radius:6px;cursor:pointer;color:inherit;font:inherit;text-align:left;transition:background 130ms ease;}',
+      '.dm-contact-card-pop{position:fixed;z-index:120;width:316px;max-width:calc(100vw - 24px);border-radius:14px;border:0.5px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);box-shadow:var(--dsw-elevation-prominent,0 14px 36px rgba(0,0,0,0.28));overflow:hidden;color:var(--dsw-alias-label-primary);}',
+      '.dm-contact-card-actions{display:grid;grid-template-columns:repeat(3,1fr);border-top:0.5px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base);}',
+      '.dm-contact-card-act{display:flex;align-items:center;justify-content:center;gap:4px;padding:10px 6px;border:none;background:transparent;color:var(--dsw-alias-label-primary);font-size:12px;font-weight:500;cursor:pointer;transition:background 130ms ease;}',
+      '.dm-contact-card-act + .dm-contact-card-act{border-left:0.5px solid var(--dsw-alias-border-l1);}',
+      '.dm-settings-layout{display:flex;flex:1;min-height:0;min-width:0;overflow:hidden;background:var(--dsw-alias-bg-base);}',
+      '.dm-settings-nav{width:204px;flex:none;display:flex;flex-direction:column;gap:4px;padding:14px 10px;border-right:0.5px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);overflow-y:auto;}',
+      '.dm-settings-nav-item{display:flex;align-items:center;gap:9px;width:100%;padding:8px 10px;border-radius:9px;border:none;background:transparent;color:var(--dsw-alias-label-secondary);font-size:13px;font-weight:500;cursor:pointer;text-align:left;transition:background 140ms ease,color 140ms ease;}',
+      '.dm-settings-nav-item[aria-selected="true"]{background:color-mix(in srgb, var(--dsw-alias-state-business-primary) 14%, transparent);color:var(--dsw-alias-state-business-primary);font-weight:600;}',
+      '.dm-settings-body{flex:1;min-width:0;min-height:0;overflow-y:auto;padding:18px 22px;}',
       '.dm-sidebar-backdrop{display:none;}',
       '@keyframes dm-spin{from{transform:rotate(0deg);}to{transform:rotate(360deg);}}',
       '.dm-spin{animation:dm-spin 900ms linear infinite;}',
-      '@media (hover: hover){.dm-nav-item:hover{background:var(--dsw-alias-interactive-bg-hover);}.dm-nav-item[aria-selected="true"]:hover{background:color-mix(in srgb, var(--dsw-alias-state-business-primary) 18%, transparent);}.dm-btn-primary:hover{opacity:0.92;}.dm-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);}.dm-ai-toggle[aria-expanded="true"]:hover{background:color-mix(in srgb, var(--dsw-alias-state-business-primary) 18%, transparent);}.dm-ai-bubble:hover:not(:disabled){transform:translateY(-1px);border-color:color-mix(in srgb, var(--dsw-alias-state-business-primary) 45%, var(--dsw-alias-border-l2));background:var(--dsw-alias-bg-layer-2);}.dm-msg-row:hover{background:var(--dsw-alias-interactive-bg-hover);}}',
-      '@media (max-width: 768px){.dm-mobile-menu{display:inline-flex;}.dm-sidebar{position:fixed;top:0;left:0;bottom:0;transform:translateX(-100%);transition:transform 200ms ease;box-shadow:var(--dsw-elevation-prominent,0 14px 40px rgba(0,0,0,0.3));border-right:0;}.dm-sidebar.dm-sidebar-open{transform:translateX(0);}.dm-sidebar-backdrop{position:fixed;inset:0;background:rgba(0,0,0,0.38);z-index:15;display:block;}.dm-agent-split{flex-direction:column;}.dm-agent-split-handle{display:none !important;}.dm-agent-split-side{width:100% !important;height:48%;border-left:none;border-top:0.5px solid var(--dsw-alias-border-l2);}}',
+      '@media (hover: hover){.dm-nav-item:hover,.dm-sidebar-rail-btn:hover,.dm-settings-nav-item:hover,.dm-contact-card-trigger:hover,.dm-contact-card-act:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);}.dm-nav-item[aria-selected="true"]:hover,.dm-sidebar-rail-btn[aria-selected="true"]:hover,.dm-settings-nav-item[aria-selected="true"]:hover{background:color-mix(in srgb, var(--dsw-alias-state-business-primary) 18%, transparent);}.dm-btn-primary:hover,.dm-sidebar-rail-compose:hover{opacity:0.92;}.dm-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);}.dm-ai-toggle[aria-expanded="true"]:hover{background:color-mix(in srgb, var(--dsw-alias-state-business-primary) 18%, transparent);}.dm-ai-bubble:hover:not(:disabled){transform:translateY(-1px);border-color:color-mix(in srgb, var(--dsw-alias-state-business-primary) 45%, var(--dsw-alias-border-l2));background:var(--dsw-alias-bg-layer-2);}.dm-msg-row:hover,.dm-kb-table tr:hover,.dm-kb-tile:hover{background:var(--dsw-alias-interactive-bg-hover);}}',
+      '@media (max-width: 768px){.dm-mobile-menu{display:inline-flex;}.dm-desktop-sidebar-toggle{display:none;}.dm-sidebar{position:fixed;top:0;left:0;bottom:0;width:232px !important;padding:12px 10px !important;align-items:stretch !important;transform:translateX(-100%);transition:transform 200ms ease;box-shadow:var(--dsw-elevation-prominent,0 14px 40px rgba(0,0,0,0.3));border-right:0;}.dm-sidebar.dm-sidebar-open{transform:translateX(0);}.dm-sidebar-backdrop{position:fixed;inset:0;background:rgba(0,0,0,0.38);z-index:15;display:block;}.dm-agent-split{flex-direction:column;}.dm-agent-split-handle{display:none !important;}.dm-agent-split-side{width:100% !important;height:48%;border-left:none;border-top:0.5px solid var(--dsw-alias-border-l2);}.dm-settings-layout{flex-direction:column;}.dm-settings-nav{width:100%;flex-direction:row;overflow-x:auto;border-right:none;border-bottom:0.5px solid var(--dsw-alias-border-l1);}}',
       '@media (prefers-reduced-motion: reduce){.dm-root *,.dm-spin{animation:none !important;transition:none !important;}}',
     ].join('')
 
     // ---- 数据通道 ----------------------------------------------------------
-    async function call(path, body, signal) {
+    async function call(path, body, signal, extraHeaders) {
       const res = await fetch(API + path, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', ...(extraHeaders || {}) },
         body: JSON.stringify(body ?? {}),
         signal,
       })
@@ -2135,6 +2365,44 @@ window.__ModuleLoader__.load({
           return h('svg', props, h('path', { d: 'M9.5 2.5h4v4' }), h('path', { d: 'M13.3 2.7L7.5 8.5' }), h('path', { d: 'M12.5 9.2v3.3a1 1 0 0 1-1 1h-8a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3.3' }))
         case 'panelRight':
           return h('svg', props, h('rect', { x: 2, y: 2.5, width: 12, height: 11, rx: 1.8 }), h('path', { d: 'M10 2.5v11' }))
+        case 'sidebarCollapse':
+          return h('svg', props, h('path', { d: 'M2.5 4.2h6.5M2.5 8h5M2.5 11.8h6.5' }), h('path', { d: 'M12.5 5.4L9.8 8l2.7 2.6' }))
+        case 'sidebarExpand':
+          return h('svg', props, h('path', { d: 'M2.5 4.2h6.5M2.5 8h5M2.5 11.8h6.5' }), h('path', { d: 'M10.2 5.4L12.9 8l-2.7 2.6' }))
+        case 'plus':
+          return h('svg', props, h('path', { d: 'M8 3.2v9.6M3.2 8h9.6' }))
+        case 'listView':
+          return h('svg', props, h('path', { d: 'M5.5 4.2h8M5.5 8h8M5.5 11.8h8' }), h('circle', { cx: 3, cy: 4.2, r: 0.7 }), h('circle', { cx: 3, cy: 8, r: 0.7 }), h('circle', { cx: 3, cy: 11.8, r: 0.7 }))
+        case 'gridLarge':
+          return h('svg', props, h('rect', { x: 2.2, y: 2.2, width: 4.8, height: 4.8, rx: 1 }), h('rect', { x: 9, y: 2.2, width: 4.8, height: 4.8, rx: 1 }), h('rect', { x: 2.2, y: 9, width: 4.8, height: 4.8, rx: 1 }), h('rect', { x: 9, y: 9, width: 4.8, height: 4.8, rx: 1 }))
+        case 'gridMedium':
+          return h('svg', props, h('rect', { x: 2, y: 2, width: 3.1, height: 3.1, rx: 0.7 }), h('rect', { x: 6.45, y: 2, width: 3.1, height: 3.1, rx: 0.7 }), h('rect', { x: 10.9, y: 2, width: 3.1, height: 3.1, rx: 0.7 }), h('rect', { x: 2, y: 6.45, width: 3.1, height: 3.1, rx: 0.7 }), h('rect', { x: 6.45, y: 6.45, width: 3.1, height: 3.1, rx: 0.7 }), h('rect', { x: 10.9, y: 6.45, width: 3.1, height: 3.1, rx: 0.7 }), h('rect', { x: 2, y: 10.9, width: 3.1, height: 3.1, rx: 0.7 }), h('rect', { x: 6.45, y: 10.9, width: 3.1, height: 3.1, rx: 0.7 }), h('rect', { x: 10.9, y: 10.9, width: 3.1, height: 3.1, rx: 0.7 }))
+        case 'gridSmall':
+          return h('svg', props, h('rect', { x: 2.2, y: 3, width: 3, height: 3, rx: 0.7 }), h('path', { d: 'M7 4.5h6.8' }), h('rect', { x: 2.2, y: 10, width: 3, height: 3, rx: 0.7 }), h('path', { d: 'M7 11.5h6.8' }))
+        case 'file':
+          return h('svg', props, h('path', { d: 'M4 2h5.5L13 5.5V13a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1Z' }), h('path', { d: 'M9.5 2v3.5H13' }))
+        case 'image':
+          return h('svg', props, h('rect', { x: 2.2, y: 2.8, width: 11.6, height: 10.4, rx: 1.5 }), h('circle', { cx: 5.5, cy: 6, r: 1.1 }), h('path', { d: 'M3 11.8l3.2-3.2 2.4 2.4 2-2 2.4 2.8' }))
+        case 'table':
+          return h('svg', props, h('rect', { x: 2.2, y: 2.5, width: 11.6, height: 11, rx: 1.5 }), h('path', { d: 'M2.2 6.2h11.6M2.2 9.8h11.6M6.5 6.2v7.3' }))
+        case 'calendar':
+          return h('svg', props, h('rect', { x: 2.2, y: 3.2, width: 11.6, height: 10.5, rx: 1.5 }), h('path', { d: 'M5.2 2v2.4M10.8 2v2.4M2.2 6.6h11.6' }))
+        case 'archive':
+          return h('svg', props, h('rect', { x: 2, y: 2.6, width: 12, height: 3, rx: 0.8 }), h('path', { d: 'M3 5.6v7a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-7' }), h('path', { d: 'M6.5 8.8h3' }))
+        case 'video':
+          return h('svg', props, h('rect', { x: 2, y: 3.4, width: 8.6, height: 9.2, rx: 1.4 }), h('path', { d: 'M10.6 6.4l3.4-2v7.2l-3.4-2' }))
+        case 'ban':
+          return h('svg', props, h('circle', { cx: 8, cy: 8, r: 5.8 }), h('path', { d: 'M3.9 3.9l8.2 8.2' }))
+        case 'userPlus':
+          return h('svg', props, h('circle', { cx: 6.4, cy: 5.4, r: 2.4 }), h('path', { d: 'M2.2 13.4a4.2 4.2 0 0 1 8.4 0' }), h('path', { d: 'M12.2 5.4v4M10.2 7.4h4' }))
+        case 'download':
+          return h('svg', props, h('path', { d: 'M8 2.5v7.5M5 7.4L8 10.4l3-3' }), h('path', { d: 'M2.8 12.8h10.4' }))
+        case 'sliders':
+          return h('svg', props, h('path', { d: 'M2.5 4.2h11M2.5 8h11M2.5 11.8h11' }), h('circle', { cx: 5.5, cy: 4.2, r: 1.3, fill: 'var(--dsw-alias-bg-layer-1)' }), h('circle', { cx: 10.5, cy: 8, r: 1.3, fill: 'var(--dsw-alias-bg-layer-1)' }), h('circle', { cx: 6.5, cy: 11.8, r: 1.3, fill: 'var(--dsw-alias-bg-layer-1)' }))
+        case 'database':
+          return h('svg', props, h('ellipse', { cx: 8, cy: 4, rx: 5, ry: 1.8 }), h('path', { d: 'M3 4v8c0 1 2.2 1.8 5 1.8s5-.8 5-1.8V4' }), h('path', { d: 'M3 8c0 1 2.2 1.8 5 1.8s5-.8 5-1.8' }))
+        case 'activity':
+          return h('svg', props, h('path', { d: 'M2 8.5h2.8l1.7-4.5 2.6 8 1.8-3.5H14' }))
         default:
           return h(MailIcon, { size })
       }
@@ -3102,8 +3370,8 @@ window.__ModuleLoader__.load({
             bodyHtml,
           })
           setSavedDraftId(saved.id)
-          await call('/approvals/request', { draftId: saved.id })
-          setNote(t('composePendingHint'))
+          await call('/drafts/send', { draftId: saved.id, accountId }, undefined, { 'X-DSH-Mail-UI': '1' })
+          setNote(t('composeSentDirect'))
           if (onSubmitted) onSubmitted()
         } catch (error) {
           setNote(error.message)
@@ -3112,7 +3380,7 @@ window.__ModuleLoader__.load({
         }
       }
 
-      /** 只存草稿，不提交审批。 */
+      /** 只存草稿，不直接发送。 */
       const saveDraft = async () => {
         if (busy) return
         if (!accountId) {
@@ -3272,7 +3540,6 @@ window.__ModuleLoader__.load({
                   style: styles.composeEditor,
                 }),
           ),
-          h('p', { style: { ...styles.muted, margin: 0 } }, t('composeSendBlocked')),
           note ? h('p', { style: { ...styles.muted, margin: 0 } }, note) : null,
           h(
             'div',
@@ -3855,13 +4122,20 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /** DSH 原生嵌入式 AI 协作面板：按邮箱账户复用隐藏空白槽位，发首条消息后晋升绑定并由宿主 systemPrompt.context 自动注入邮件上下文。 */
+    /** DSH 原生嵌入式 AI 协作面板：按邮箱账户复用隐藏空白槽位，发首条消息后晋升绑定并由宿主 systemPrompt.context 自动注入邮件/知识库/模板/联系人上下文。 */
     function NativeMailAgentPane({
       t,
       message,
       contactEmail = '',
       contactName = '',
       contactNotes = '',
+      contactGroup = '',
+      isNewContact = false,
+      contextKind = '',
+      kbItems = null,
+      kbAttachNonce = 0,
+      onFilesAttached = null,
+      templateContext = null,
       contextKey = '',
       accountId = '',
       sessionId: externalSessionId = '',
@@ -3893,6 +4167,24 @@ window.__ModuleLoader__.load({
       )
 
       const mailContextPayload = React.useMemo(() => {
+        if (contextKind === 'knowledge') {
+          return {
+            kind: 'knowledge',
+            accountId: effectiveAccountId,
+            kbItems: Array.isArray(kbItems) ? kbItems : [],
+          }
+        }
+        if (contextKind === 'template') {
+          const tpl = templateContext || {}
+          return {
+            kind: 'template',
+            accountId: effectiveAccountId,
+            templateId: tpl.id || '',
+            templateName: tpl.name || '',
+            templateSubject: tpl.subject || '',
+            templateBody: String(tpl.body || '').slice(0, 3000),
+          }
+        }
         if (message && (message.id || message.subject || message.fromAddr)) {
           return {
             kind: 'message',
@@ -3907,12 +4199,22 @@ window.__ModuleLoader__.load({
         }
         return {
           kind: 'contact',
+          isNew: Boolean(isNewContact),
           contactEmail: senderEmail || contactEmail || '',
           contactName: contactName || '',
+          contactGroup: contactGroup || '',
           accountId: effectiveAccountId,
           snippet: String(contactNotes || '').slice(0, 2000),
         }
       }, [
+        contextKind,
+        kbItems,
+        templateContext && templateContext.id,
+        templateContext && templateContext.name,
+        templateContext && templateContext.subject,
+        templateContext && templateContext.body,
+        isNewContact,
+        contactGroup,
         message && message.id,
         message && message.subject,
         message && message.fromAddr,
@@ -3927,10 +4229,16 @@ window.__ModuleLoader__.load({
       ])
 
       const sessionTitle = React.useMemo(() => {
+        if (contextKind === 'knowledge') return '知识库协作'
+        if (contextKind === 'template') {
+          const tplName = templateContext && templateContext.name ? `模板：${templateContext.name}` : '模板协作'
+          return tplName.slice(0, 80)
+        }
         if (message && message.subject) return `邮件：${message.subject}`.slice(0, 80)
+        if (isNewContact) return '新建联系人'
         if (contactName || senderEmail) return `联系人：${contactName || senderEmail}`.slice(0, 80)
         return '邮件协作'
-      }, [message && message.subject, contactName, senderEmail])
+      }, [contextKind, templateContext && templateContext.name, message && message.subject, isNewContact, contactName, senderEmail])
 
       const [nativeTarget, setNativeTarget] = React.useState({ sessionId: '', ref: null, isBlank: false })
       const [nativeStatus, setNativeStatus] = React.useState({ hasSession: false, hasContent: false, running: false })
@@ -3945,6 +4253,7 @@ window.__ModuleLoader__.load({
       const dockOwnerTokenRef = React.useRef(Symbol('mail-dock'))
       const mailContextRef = React.useRef(mailContextPayload)
       mailContextRef.current = mailContextPayload
+      const lastAttachedNonceRef = React.useRef(0)
 
       const releaseWarmHandle = React.useCallback(() => {
         if (nativeHandleRef.current && typeof nativeHandleRef.current.release === 'function') {
@@ -4043,6 +4352,25 @@ window.__ModuleLoader__.load({
         if (!nativeTarget.sessionId || !hostActions || typeof hostActions.syncSessionContext !== 'function') return
         void hostActions.syncSessionContext(nativeTarget.sessionId, mailContextPayload)
       }, [nativeTarget.sessionId, mailContextPayload, hostActions])
+
+      // 知识库选中文件后点「AI 协作」：会话就绪后立即将选中文件写入 DSH 原生输入框
+      React.useEffect(() => {
+        if (contextKind !== 'knowledge' || !nativeTarget.sessionId || !kbAttachNonce) return
+        if (lastAttachedNonceRef.current === kbAttachNonce) return
+        if (!Array.isArray(kbItems) || kbItems.length === 0) return
+        if (!hostActions || typeof hostActions.attachFilesToNativeInput !== 'function') return
+        lastAttachedNonceRef.current = kbAttachNonce
+        const sid = nativeTarget.sessionId
+        const timer = setTimeout(() => {
+          void hostActions
+            .attachFilesToNativeInput(sid, kbItems)
+            .then((res) => {
+              if (typeof onFilesAttached === 'function') onFilesAttached(res)
+            })
+            .catch(() => {})
+        }, 60)
+        return () => clearTimeout(timer)
+      }, [contextKind, nativeTarget.sessionId, kbAttachNonce, kbItems, hostActions, onFilesAttached])
 
       // 空白槽位收到首条消息（无论来自原生输入框还是快捷泡泡）→ 晋升为永久绑定会话
       const handleSessionEngaged = React.useCallback(
@@ -5794,10 +6122,305 @@ window.__ModuleLoader__.load({
     }
 
     /** 右栏：选中邮件的正文（带发件人头像、分段 HTML/纯文本切换器、图标操作条与可展开/收起的右侧 AI 协作分屏）。 */
+    /** 发件人/收件人快捷名片浮窗（对标参考图：头像/姓名/邮箱复制/外部提示/往来邮件 + 底部写信/拉黑/添加联系人）。 */
+    function ContactCardPopover({ t, rawAddress, accountAddress = '', accountId = '', anchorRect, onClose }) {
+      const mailActions = React.useContext(MailActionsContext)
+      const email = extractEmail(rawAddress)
+      const displayName = extractSenderName(rawAddress) || email || '?'
+      const [copied, setCopied] = React.useState(false)
+      const [contact, setContact] = React.useState(null)
+      const [blocked, setBlocked] = React.useState(false)
+      const [busy, setBusy] = React.useState(false)
+      const [feedback, setFeedback] = React.useState('')
+      const popRef = React.useRef(null)
+
+      const senderDomain = email && email.includes('@') ? email.split('@').pop().toLowerCase() : ''
+      const myEmail = extractEmail(accountAddress)
+      const myDomain = myEmail && myEmail.includes('@') ? myEmail.split('@').pop().toLowerCase() : ''
+      const isExternal = Boolean(senderDomain && myDomain && senderDomain !== myDomain)
+
+      React.useEffect(() => {
+        if (!email) return undefined
+        let cancelled = false
+        void Promise.all([
+          call('/contacts', {}).catch(() => null),
+          call('/blocklist', {}).catch(() => null),
+        ]).then(([cVal, bVal]) => {
+          if (cancelled) return
+          const contacts = (cVal && cVal.contacts) || []
+          const found = contacts.find((c) => extractEmail(c && c.email) === email) || null
+          setContact(found)
+          const blkList = (bVal && bVal.blocked) || []
+          const isBlk =
+            blkList.some((b) => String((b && b.email) || '').toLowerCase() === email) ||
+            Boolean(found && found.groupId === '__blacklist__')
+          setBlocked(isBlk)
+        })
+        return () => {
+          cancelled = true
+        }
+      }, [email])
+
+      React.useEffect(() => {
+        if (typeof document === 'undefined') return undefined
+        const onDocDown = (event) => {
+          if (popRef.current && typeof popRef.current.contains === 'function' && popRef.current.contains(event.target)) return
+          if (typeof onClose === 'function') onClose()
+        }
+        const onKey = (event) => {
+          if (event.key === 'Escape' && typeof onClose === 'function') onClose()
+        }
+        document.addEventListener('mousedown', onDocDown)
+        document.addEventListener('keydown', onKey)
+        return () => {
+          document.removeEventListener('mousedown', onDocDown)
+          document.removeEventListener('keydown', onKey)
+        }
+      }, [onClose])
+
+      const vw = typeof window !== 'undefined' ? window.innerWidth : 1024
+      const vh = typeof window !== 'undefined' ? window.innerHeight : 768
+      const rawLeft = anchorRect ? anchorRect.left : 80
+      const rawTop = anchorRect ? anchorRect.bottom + 8 : 80
+      const left = Math.max(12, Math.min(rawLeft, vw - 332))
+      const top = Math.max(12, Math.min(rawTop, vh - 240))
+
+      const doCopy = async () => {
+        const text = email || displayName
+        try {
+          if (typeof navigator !== 'undefined' && navigator.clipboard) await navigator.clipboard.writeText(text)
+          setCopied(true)
+          setTimeout(() => setCopied(false), 1600)
+        } catch {
+          setCopied(false)
+        }
+      }
+
+      const doToggleBlock = async () => {
+        if (!email || busy) return
+        setBusy(true)
+        setFeedback('')
+        try {
+          if (blocked) {
+            await call('/blocklist/remove', { email })
+            setBlocked(false)
+            setContact((prev) => (prev ? { ...prev, groupId: '' } : prev))
+            setFeedback(t('cardUnblockedDone'))
+          } else {
+            const res = await call('/blocklist/add', { email, name: displayName, accountId })
+            setBlocked(true)
+            setContact((prev) => prev || { id: (res && res.contactId) || '', name: displayName, email, groupId: '__blacklist__' })
+            setFeedback(t('cardBlockedDone'))
+          }
+          if (mailActions && typeof mailActions.refreshStatus === 'function') mailActions.refreshStatus()
+        } catch (error) {
+          setFeedback(error.message)
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      const doAddContact = async () => {
+        if (!email || busy) return
+        if (contact && contact.id) {
+          if (mailActions && typeof mailActions.openContacts === 'function') mailActions.openContacts(contact.id)
+          if (typeof onClose === 'function') onClose()
+          return
+        }
+        setBusy(true)
+        setFeedback('')
+        try {
+          const res = await call('/contacts/add', { name: displayName || email.split('@')[0], email, groupId: '' })
+          setContact({ id: (res && res.id) || '', name: displayName, email, groupId: '' })
+          setFeedback(t('cardContactAdded'))
+        } catch (error) {
+          setFeedback(error.message)
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      return h(
+        'div',
+        {
+          ref: popRef,
+          className: 'dm-contact-card-pop',
+          role: 'dialog',
+          'aria-label': displayName,
+          'data-contact-card-popover': 'true',
+          style: { top, left },
+        },
+        h(
+          'div',
+          { style: { padding: '16px 16px 12px', display: 'flex', flexDirection: 'column', gap: 10 } },
+          h(
+            'div',
+            { style: { display: 'flex', alignItems: 'center', gap: 12 } },
+            h(AvatarBadge, { label: rawAddress || displayName, size: 42 }),
+            h(
+              'div',
+              { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 } },
+              h(
+                'div',
+                { style: { display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 } },
+                h(
+                  'span',
+                  {
+                    style: {
+                      fontSize: 15,
+                      fontWeight: 600,
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    },
+                    title: displayName,
+                  },
+                  displayName,
+                ),
+                blocked
+                  ? h(
+                      'span',
+                      {
+                        style: {
+                          fontSize: 10,
+                          padding: '1px 6px',
+                          borderRadius: 999,
+                          cornerShape: 'round',
+                          background: 'color-mix(in srgb, var(--dsw-alias-state-error-primary) 16%, transparent)',
+                          color: 'var(--dsw-alias-state-error-primary)',
+                          flex: 'none',
+                        },
+                      },
+                      t('cardBlockedBadge'),
+                    )
+                  : null,
+              ),
+              h(
+                'div',
+                { style: { display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 } },
+                h(
+                  'span',
+                  {
+                    style: {
+                      fontSize: 12,
+                      color: 'var(--dsw-alias-label-secondary)',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    },
+                    title: email || rawAddress,
+                  },
+                  email || rawAddress,
+                ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    onClick: doCopy,
+                    style: {
+                      border: 'none',
+                      background: 'transparent',
+                      color: 'var(--dsw-alias-state-business-primary)',
+                      fontSize: 12,
+                      cursor: 'pointer',
+                      padding: '1px 4px',
+                      flex: 'none',
+                    },
+                  },
+                  copied ? t('cardCopied') : t('cardCopy'),
+                ),
+              ),
+            ),
+          ),
+          isExternal
+            ? h(
+                'div',
+                {
+                  style: {
+                    fontSize: 12,
+                    color: 'var(--dsw-alias-state-warning-primary, var(--dsw-alias-state-business-primary))',
+                    lineHeight: 1.4,
+                  },
+                },
+                t('cardExternalWarning'),
+              )
+            : null,
+          email
+            ? h(
+                'button',
+                {
+                  type: 'button',
+                  onClick: () => {
+                    if (mailActions && typeof mailActions.searchCorrespondence === 'function') {
+                      mailActions.searchCorrespondence(email)
+                    }
+                    if (typeof onClose === 'function') onClose()
+                  },
+                  style: {
+                    alignSelf: 'flex-start',
+                    border: 'none',
+                    background: 'transparent',
+                    padding: 0,
+                    color: 'var(--dsw-alias-state-business-primary)',
+                    fontSize: 12,
+                    fontWeight: 500,
+                    cursor: 'pointer',
+                  },
+                },
+                t('cardViewHistory'),
+              )
+            : null,
+          feedback ? h('div', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)' } }, feedback) : null,
+        ),
+        h(
+          'div',
+          { className: 'dm-contact-card-actions' },
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'dm-contact-card-act',
+              disabled: !email,
+              onClick: () => {
+                if (mailActions && typeof mailActions.openComposeTo === 'function') mailActions.openComposeTo(email)
+                if (typeof onClose === 'function') onClose()
+              },
+            },
+            h(SvgIcon, { name: 'pen', size: 12 }),
+            t('cardCompose'),
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'dm-contact-card-act',
+              disabled: !email || busy,
+              style: blocked ? { color: 'var(--dsw-alias-state-error-primary)' } : undefined,
+              onClick: doToggleBlock,
+            },
+            h(SvgIcon, { name: 'ban', size: 12 }),
+            blocked ? t('cardUnblock') : t('cardBlock'),
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'dm-contact-card-act',
+              disabled: !email || busy,
+              onClick: doAddContact,
+            },
+            h(SvgIcon, { name: contact ? 'check' : 'userPlus', size: 12 }),
+            contact ? t('cardInContacts') : t('cardAddContact'),
+          ),
+        ),
+      )
+    }
+
     function MessageDetail({ t, message, accountAddress, accountId = '', actions, agentChat, onAgentSend, agentBusy }) {
       const hasHtml = Boolean(message && message.html && String(message.html).trim())
       const [agentOpen, setAgentOpen, toggleAgentOpen] = useAgentPaneOpen()
       const [agentStatus, setAgentStatus] = React.useState({ hasSession: false, hasContent: false, running: false })
+      const [cardAnchor, setCardAnchor] = React.useState(null)
       const [bodyView, setBodyView] = React.useState(() => {
         try {
           return localStorage.getItem('dsh-mail:bodyView') === 'text' ? 'text' : 'html'
@@ -5805,6 +6428,9 @@ window.__ModuleLoader__.load({
           return 'html'
         }
       })
+      React.useEffect(() => {
+        setCardAnchor(null)
+      }, [message && message.id])
       const switchBodyView = (next) => {
         setBodyView(next)
         try {
@@ -5812,6 +6438,14 @@ window.__ModuleLoader__.load({
         } catch {
           // 存不下也不影响本次切换
         }
+      }
+      const openContactCard = (rawAddress, event) => {
+        const email = extractEmail(rawAddress)
+        if (!email && !rawAddress) return
+        const rect = event && event.currentTarget && typeof event.currentTarget.getBoundingClientRect === 'function'
+          ? event.currentTarget.getBoundingClientRect()
+          : { left: 100, bottom: 100 }
+        setCardAnchor({ rawAddress, rect })
       }
       if (!message) {
         return h(
@@ -5837,6 +6471,10 @@ window.__ModuleLoader__.load({
         if (key === 'delete' || key === 'deletePermanent') return 'trash'
         return null
       }
+      const toList = String(message.toAddr || '')
+        .split(',')
+        .map((part) => part.trim())
+        .filter(Boolean)
       const readingNode = h(
         'div',
         { style: styles.readingScroll, 'data-mail-scroll': 'true' },
@@ -5897,13 +6535,38 @@ window.__ModuleLoader__.load({
           h(
             'div',
             { style: { display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' } },
-            h(AvatarBadge, { label: message.fromAddr || '?', size: 32 }),
             h(
-              'div',
-              { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 } },
-              h('span', { style: { fontSize: 13, fontWeight: 500, color: 'var(--dsw-alias-label-primary)' } }, message.fromAddr || '?'),
-              h('span', { style: { ...styles.muted, margin: 0 } }, message.date || '?'),
+              'button',
+              {
+                type: 'button',
+                className: 'dm-contact-card-trigger',
+                'data-sender-card-trigger': 'true',
+                onClick: (event) => openContactCard(message.fromAddr || '', event),
+                title: message.fromAddr || '?',
+                style: { flex: '0 1 auto', minWidth: 0, maxWidth: '100%' },
+              },
+              h(AvatarBadge, { label: message.fromAddr || '?', size: 32 }),
+              h(
+                'div',
+                { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 } },
+                h(
+                  'span',
+                  {
+                    style: {
+                      fontSize: 13,
+                      fontWeight: 500,
+                      color: 'var(--dsw-alias-label-primary)',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    },
+                  },
+                  message.fromAddr || '?',
+                ),
+                h('span', { style: { ...styles.muted, margin: 0 } }, message.date || '?'),
+              ),
             ),
+            h('span', { style: styles.spacer }),
             actions && actions.length > 0
               ? h(
                   'div',
@@ -5927,10 +6590,40 @@ window.__ModuleLoader__.load({
                 )
               : null,
           ),
+          toList.length > 0
+            ? h(
+                'div',
+                { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' } },
+                h('span', null, `${t('to')}:`),
+                toList.slice(0, 6).map((addr, idx) =>
+                  h(
+                    'button',
+                    {
+                      key: `${addr}-${idx}`,
+                      type: 'button',
+                      className: 'dm-contact-card-trigger',
+                      style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)', padding: '1px 5px', margin: 0 },
+                      onClick: (event) => openContactCard(addr, event),
+                    },
+                    addr,
+                  ),
+                ),
+              )
+            : null,
         ),
         hasHtml && bodyView === 'html'
           ? h(MessageHtml, { t, html: message.html, messageId: message.id })
           : h(ThreadBubbles, { t, message, accountAddress }),
+        cardAnchor
+          ? h(ContactCardPopover, {
+              t,
+              rawAddress: cardAnchor.rawAddress,
+              accountAddress,
+              accountId: accountId || message.accountId || '',
+              anchorRect: cardAnchor.rect,
+              onClose: () => setCardAnchor(null),
+            })
+          : null,
       )
       if (!agentChat) {
         return h('div', { style: styles.detailShell }, readingNode)
@@ -7471,6 +8164,152 @@ window.__ModuleLoader__.load({
         return { opened, message: error && error.message ? `: ${error.message}` : '' }
       }
 
+      /** 将知识库选中的本地文件/摘要自动注入 DSH 原生输入框（对齐 DSH 拖入芯片行为）。 */
+      async function attachFilesToNativeInput(sessionId, items) {
+        if (!sessionId || !Array.isArray(items) || items.length === 0) return { ok: false, count: 0 }
+        const sessions = getService('sessions')
+        const conversation = getService('conversation')
+        if (!sessions || !conversation || typeof sessions.scope !== 'function') {
+          return { ok: false, count: 0, error: 'native conversation input unavailable' }
+        }
+        let actx = null
+        try {
+          actx = sessions.scope(sessionId)
+        } catch {
+          actx = null
+        }
+        const input = actx && conversation.input && typeof conversation.input.for === 'function' ? conversation.input.for(actx) : null
+        if (!input) return { ok: false, count: 0, error: 'session input handle unavailable' }
+
+        const formatMention = (rawPath) => {
+          const clean = String(rawPath || '').trim()
+          if (!clean) return ''
+          return /\s/.test(clean) ? `@"${clean.replace(/"/g, '\\"')}"` : `@${clean}`
+        }
+
+        const references = []
+        const webOnlyFiles = []
+        const summaryQuotes = []
+        for (const item of items) {
+          if (!item || typeof item !== 'object') continue
+          if (item.kind === 'summary') {
+            const label = String(item.name || item.subject || item.id || '').trim()
+            const snippet = String(item.summary || '').trim().slice(0, 280)
+            if (label || snippet) summaryQuotes.push(`[AI 摘要] ${label}${snippet ? `: ${snippet}` : ''}`)
+            continue
+          }
+          const path = String(item.path || '').trim()
+          const label = String(item.name || item.filename || path.split(/[\\/]/).pop() || item.id || 'file').trim()
+          if (path && typeof input.addReferences === 'function') {
+            const ref = formatMention(path)
+            references.push({
+              source: 'reference',
+              ref,
+              label,
+              appearance: 'file',
+              clipboardText: ref,
+            })
+          } else if (item.id) {
+            webOnlyFiles.push({ id: item.id, name: label, mime: item.mime || 'application/octet-stream' })
+          }
+        }
+
+        let attachedCount = 0
+        if (references.length > 0 && typeof input.addReferences === 'function') {
+          try {
+            input.addReferences(references)
+            attachedCount += references.length
+          } catch {
+            // fallback below if needed
+          }
+        }
+        if (
+          webOnlyFiles.length > 0 &&
+          typeof conversation.createDrafts === 'function' &&
+          typeof input.addAttachments === 'function' &&
+          typeof fetch === 'function' &&
+          typeof File !== 'undefined'
+        ) {
+          const fetched = []
+          for (const entry of webOnlyFiles) {
+            try {
+              const res = await fetch(`${API}/attachments/raw?id=${encodeURIComponent(entry.id)}`)
+              if (!res.ok) continue
+              const blob = await res.blob()
+              fetched.push(new File([blob], entry.name, { type: entry.mime || blob.type || 'application/octet-stream' }))
+            } catch {
+              // ignore single fetch failure
+            }
+          }
+          if (fetched.length > 0) {
+            try {
+              const drafts = await conversation.createDrafts(actx, fetched)
+              if (Array.isArray(drafts) && drafts.length > 0) {
+                input.addAttachments(drafts)
+                attachedCount += drafts.length
+              }
+            } catch {
+              // ignore draft error
+            }
+          }
+        }
+        if (summaryQuotes.length > 0 && typeof input.insertQuote === 'function') {
+          try {
+            input.insertQuote(summaryQuotes.join('\n'))
+            attachedCount += summaryQuotes.length
+          } catch {
+            // ignore
+          }
+        }
+        if (attachedCount > 0 && typeof input.focus === 'function') {
+          try {
+            input.focus()
+          } catch {
+            // ignore
+          }
+        }
+        return { ok: attachedCount > 0, count: attachedCount }
+      }
+
+      /** 通过 DSH 宿主 remote.officeKit 将 Office 文档转为 PDF 字节流供右侧分栏预览。 */
+      async function renderOfficePreview(sessionId, filePath) {
+        const cleanPath = String(filePath || '').trim()
+        if (!cleanPath) return { ok: false, error: 'missing file path' }
+        const officeKit = getService('remote.officeKit') || (getService('remote') && getService('remote').officeKit) || null
+        if (!officeKit || typeof officeKit.render !== 'function') {
+          return { ok: false, unavailable: true, error: 'officeKit unavailable' }
+        }
+        try {
+          const res = await officeKit.render(sessionId || '', cleanPath)
+          if (res && typeof res === 'object' && 'ok' in res) {
+            if (!res.ok) return { ok: false, error: (res.error && (res.error.message || String(res.error))) || 'render failed' }
+            return { ok: true, data: res.value }
+          }
+          return { ok: true, data: res }
+        } catch (error) {
+          return { ok: false, error: error && error.message ? error.message : String(error) }
+        }
+      }
+
+      /** 通过 DSH 宿主 remote.desktopFiles 用系统默认应用打开文件或在文件夹中定位。 */
+      async function openDesktopFile(filePath, action = 'open') {
+        const cleanPath = String(filePath || '').trim()
+        if (!cleanPath) return { ok: false, error: 'missing file path' }
+        const desktopFiles = getService('remote.desktopFiles') || (getService('remote') && getService('remote').desktopFiles) || null
+        if (!desktopFiles || typeof desktopFiles.open !== 'function') {
+          return { ok: false, unavailable: true, error: 'desktopFiles unavailable' }
+        }
+        try {
+          const res = await desktopFiles.open({ path: cleanPath, action: action === 'reveal' ? 'reveal' : 'open' })
+          if (res && typeof res === 'object' && 'ok' in res && !res.ok) {
+            return { ok: false, error: (res.error && (res.error.message || String(res.error))) || 'open failed' }
+          }
+          return { ok: true }
+        } catch (error) {
+          return { ok: false, error: error && error.message ? error.message : String(error) }
+        }
+      }
+
       return {
         openAgentSession,
         sendInlineAgentMessage,
@@ -7485,6 +8324,9 @@ window.__ModuleLoader__.load({
         promoteBlankSession,
         syncSessionContext,
         sendNativeChipPrompt,
+        attachFilesToNativeInput,
+        renderOfficePreview,
+        openDesktopFile,
         setMailDockEntry,
         clearMailDockEntry,
         markNativeReady,
@@ -8601,8 +9443,8 @@ window.__ModuleLoader__.load({
     /** 模板：纯本地保存，不和邮箱同步。 */
     function TemplatesView({ t, status, onRefresh, accountId, onSelectAccount }) {
       const accounts = (status && status.accounts) || []
-      const senderAccountId =
-        accountId || (accounts.length > 0 ? accounts[0].id : undefined)
+      const senderAccountId = accountId || (accounts.length > 0 ? accounts[0].id : '')
+      const hostActions = React.useContext(HostActionsContext)
       const [templates, setTemplates] = React.useState([])
       const [selectedId, setSelectedId] = React.useState(null)
       const [draft, setDraft] = React.useState({ name: '', subject: '', body: '' })
@@ -8610,6 +9452,9 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = React.useState(false)
       const [compose, setCompose] = React.useState(null)
       const [bulkBusy, setBulkBusy] = React.useState(false)
+      const [agentOpen, setAgentOpen, toggleAgentOpen] = useAgentPaneOpen()
+      const [agentStatus, setAgentStatus] = React.useState({ hasSession: false, hasContent: false, running: false })
+      const [agentBusy, setAgentBusy] = React.useState(false)
       const selection = useSelection()
 
       const bulkDelete = async () => {
@@ -8635,15 +9480,45 @@ window.__ModuleLoader__.load({
       const load = React.useCallback(async () => {
         try {
           const value = await call('/templates', {})
-          setTemplates((value && value.templates) || [])
+          const list = (value && value.templates) || []
+          setTemplates(list)
+          return list
         } catch (error) {
           setNote(error.message)
+          return []
         }
       }, [])
 
       React.useEffect(() => {
         void load()
       }, [load])
+
+      // 监听宿主 SSE 广播的模板变更（Agent 创建/更新/删除模板后实时刷新列表与当前编辑项）
+      React.useEffect(() => {
+        if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined
+        const onChanged = (event) => {
+          const detail = (event && event.detail) || {}
+          void load().then((list) => {
+            if (detail.action === 'created' && detail.id) {
+              const created = list.find((item) => item.id === detail.id)
+              if (created) {
+                setSelectedId(created.id)
+                setDraft({ name: created.name || '', subject: created.subject || '', body: created.body || '' })
+              }
+            } else if (detail.action === 'updated' && detail.id && detail.id === selectedId) {
+              const updated = list.find((item) => item.id === detail.id)
+              if (updated) {
+                setDraft({ name: updated.name || '', subject: updated.subject || '', body: updated.body || '' })
+              }
+            } else if (detail.action === 'deleted' && detail.id && detail.id === selectedId) {
+              setSelectedId(null)
+              setDraft({ name: '', subject: '', body: '' })
+            }
+          })
+        }
+        window.addEventListener('dsh-mail:template-changed', onChanged)
+        return () => window.removeEventListener('dsh-mail:template-changed', onChanged)
+      }, [load, selectedId])
 
       const select = (id) => {
         const found = templates.find((item) => item.id === id)
@@ -8663,11 +9538,12 @@ window.__ModuleLoader__.load({
         if (busy) return
         setBusy(true)
         try {
-          await call('/templates/add', draft)
+          const payload = selectedId ? { ...draft, id: selectedId } : draft
+          const res = await call('/templates/add', payload)
+          const savedId = (res && res.id) || selectedId || null
           await load()
-          setNote(t('templateSaved'))
-          setDraft({ name: '', subject: '', body: '' })
-          setSelectedId(null)
+          if (savedId) setSelectedId(savedId)
+          setNote(selectedId ? t('templateUpdated') : t('templateSaved'))
         } catch (error) {
           setNote(error.message)
         } finally {
@@ -8690,6 +9566,90 @@ window.__ModuleLoader__.load({
         }
       }
 
+      const exportTemplate = async (format) => {
+        if (busy) return
+        setBusy(true)
+        setNote(null)
+        try {
+          const res = await call('/templates/export', {
+            id: selectedId || '',
+            format: format === 'json' ? 'json' : 'md',
+            accountId: senderAccountId || '',
+            saveToWorkspace: false,
+          })
+          if (res && typeof res.content === 'string' && typeof Blob !== 'undefined' && typeof URL !== 'undefined' && typeof document !== 'undefined') {
+            const mime = format === 'json' ? 'application/json;charset=utf-8' : 'text/markdown;charset=utf-8'
+            const blob = new Blob([res.content], { type: mime })
+            const url = URL.createObjectURL(blob)
+            const a = document.createElement('a')
+            a.href = url
+            a.download = res.filename || (format === 'json' ? 'mail-templates.json' : 'mail-templates.md')
+            document.body.appendChild(a)
+            a.click()
+            document.body.removeChild(a)
+            setTimeout(() => URL.revokeObjectURL(url), 1000)
+          }
+          setNote(`${t('templateExported')}: ${(res && res.filename) || ''}`)
+        } catch (error) {
+          setNote(error.message)
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      const discussWithAgent = async (custom, options) => {
+        if (agentBusy) return { ok: false }
+        setAgentBusy(true)
+        try {
+          const isFollowUp = Boolean(options && options.isFollowUp && custom)
+          const textToSend = isFollowUp
+            ? custom
+            : [
+                draft.name ? `当前模板：${draft.name}` : '当前操作：邮件模板协作',
+                draft.subject ? `主题：${draft.subject}` : '',
+                draft.body ? `正文：\n${draft.body}` : '',
+                '',
+                (custom && String(custom).trim()) || t('tplChipPolishPrompt'),
+              ]
+                .filter(Boolean)
+                .join('\n')
+          const send =
+            typeof hostActions.sendInlineAgentMessage === 'function'
+              ? hostActions.sendInlineAgentMessage
+              : hostActions.openAgentSession
+          const result = await send({
+            prompt: textToSend,
+            title: draft.name ? `模板：${draft.name}` : t('templateAiTitle'),
+            contextKey: selectedId ? `tpl:${selectedId}` : 'tpl:new',
+            sessionId: options && options.sessionId ? options.sessionId : '',
+            accountId: senderAccountId,
+            model: options && options.model ? options.model : null,
+          })
+          if (!result.ok) {
+            const fallback = await hostActions.fallbackToDraft(textToSend, result.error)
+            setNote(`${fallback.opened ? t('todoSessionDraftOpened') : t('todoSessionFailed')}${fallback.message}`)
+          }
+          return result
+        } finally {
+          setAgentBusy(false)
+        }
+      }
+
+      const templateChips = React.useMemo(
+        () => [
+          { label: t('tplChipCreate'), prompt: t('tplChipCreatePrompt') },
+          { label: t('tplChipPolish'), prompt: t('tplChipPolishPrompt') },
+          { label: t('tplChipSend'), prompt: t('tplChipSendPrompt') },
+          { label: t('tplChipExport'), prompt: t('tplChipExportPrompt') },
+        ],
+        [t],
+      )
+
+      const templateContext = React.useMemo(
+        () => ({ id: selectedId || '', name: draft.name || '', subject: draft.subject || '', body: draft.body || '' }),
+        [selectedId, draft.name, draft.subject, draft.body],
+      )
+
       const groups = [
         {
           id: 'templates',
@@ -8697,6 +9657,96 @@ window.__ModuleLoader__.load({
           items: templates.map((item) => ({ id: item.id, title: item.name, meta: item.subject || '' })),
         },
       ]
+
+      const editorNode = h(
+        'form',
+        { style: { ...styles.detail, flex: 1, minHeight: 0, overflowY: 'auto' }, onSubmit: save },
+        h(
+          'div',
+          { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginBottom: 4 } },
+          h('p', { style: { ...styles.sectionTitle, margin: 0 } }, selectedId ? draft.name || t('templates') : t('templateNew')),
+          h(AgentPaneToggleButton, {
+            t,
+            open: agentOpen,
+            onToggle: toggleAgentOpen,
+            active: agentStatus.hasSession || agentStatus.hasContent,
+            running: agentStatus.running,
+          }),
+        ),
+        h(
+          'label',
+          { style: styles.formRow },
+          h('span', { style: styles.label }, t('templateName')),
+          h('input', {
+            style: styles.textInput,
+            value: draft.name,
+            onChange: (event) => setDraft((prev) => ({ ...prev, name: event.target.value })),
+          }),
+        ),
+        h(
+          'label',
+          { style: styles.formRow },
+          h('span', { style: styles.label }, t('templateSubject')),
+          h('input', {
+            style: styles.textInput,
+            value: draft.subject,
+            onChange: (event) => setDraft((prev) => ({ ...prev, subject: event.target.value })),
+          }),
+        ),
+        h(
+          'label',
+          { style: styles.formRow },
+          h('span', { style: styles.label }, t('templateBody')),
+          h('textarea', {
+            style: { ...styles.textArea, minHeight: 200 },
+            value: draft.body,
+            onChange: (event) => setDraft((prev) => ({ ...prev, body: event.target.value })),
+          }),
+        ),
+        h(
+          'div',
+          { style: styles.formActions },
+          h('button', { type: 'submit', className: 'dm-btn-primary', style: styles.btnPrimary, disabled: busy }, t('templateSave')),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'dm-btn',
+              style: styles.btnSmall,
+              onClick: () =>
+                setCompose({ mode: 'send', to: '', cc: '', subject: draft.subject || '', body: draft.body || '' }),
+            },
+            h(SvgIcon, { name: 'send', size: 12 }),
+            t('send'),
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'dm-btn',
+              style: styles.btnSmall,
+              disabled: busy,
+              onClick: () => exportTemplate('md'),
+            },
+            h(SvgIcon, { name: 'download', size: 12 }),
+            t('templateExportMd'),
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'dm-btn',
+              style: styles.btnSmall,
+              disabled: busy,
+              onClick: () => exportTemplate('json'),
+            },
+            t('templateExportJson'),
+          ),
+          selectedId ? h('button', { type: 'button', className: 'dm-btn', style: styles.dangerBtn, onClick: remove, disabled: busy }, t('templateDelete')) : null,
+          note ? h('span', { style: styles.muted }, note) : null,
+        ),
+        templates.length === 0 ? h('p', { style: styles.muted }, t('templatesEmpty')) : null,
+      )
 
       const content = h(SplitPane, {
         storageKey: 'templates',
@@ -8727,65 +9777,32 @@ window.__ModuleLoader__.load({
             '＋',
           ),
         }),
-        right: h(
-          'form',
-          { style: styles.detail, onSubmit: save },
-          h('p', { style: styles.sectionTitle }, selectedId ? draft.name || t('templates') : t('templateNew')),
-          h(
-            'label',
-            { style: styles.formRow },
-            h('span', { style: styles.label }, t('templateName')),
-            h('input', {
-              style: styles.textInput,
-              value: draft.name,
-              onChange: (event) => setDraft((prev) => ({ ...prev, name: event.target.value })),
-            }),
-          ),
-          h(
-            'label',
-            { style: styles.formRow },
-            h('span', { style: styles.label }, t('templateSubject')),
-            h('input', {
-              style: styles.textInput,
-              value: draft.subject,
-              onChange: (event) => setDraft((prev) => ({ ...prev, subject: event.target.value })),
-            }),
-          ),
-          h(
-            'label',
-            { style: styles.formRow },
-            h('span', { style: styles.label }, t('templateBody')),
-            h('textarea', {
-              style: styles.textArea,
-              value: draft.body,
-              onChange: (event) => setDraft((prev) => ({ ...prev, body: event.target.value })),
-            }),
-          ),
-          h(
-            'div',
-            { style: styles.formActions },
-            h('button', { type: 'submit', style: styles.btn, disabled: busy }, t('templateSave')),
-            h(
-              'button',
-              {
-                type: 'button',
-                style: styles.btnSmall,
-                onClick: () =>
-                  setCompose({ mode: 'send', to: '', cc: '', subject: draft.subject || '', body: draft.body || '' }),
-              },
-              t('send'),
-            ),
-            selectedId ? h('button', { type: 'button', style: styles.dangerBtn, onClick: remove, disabled: busy }, t('templateDelete')) : null,
-            note ? h('span', { style: styles.muted }, note) : null,
-          ),
-          templates.length === 0 ? h('p', { style: styles.muted }, t('templatesEmpty')) : null,
-        ),
+        right: h(AgentSplitPane, {
+          t,
+          open: agentOpen,
+          storageKey: 'agentSideTemplates',
+          main: editorNode,
+          agent: h(AgentMailComposer, {
+            t,
+            contextKind: 'template',
+            templateContext,
+            contextKey: selectedId ? `tpl:${selectedId}` : 'tpl:new',
+            accountId: senderAccountId,
+            onSend: discussWithAgent,
+            sending: agentBusy,
+            layout: 'side',
+            onCollapse: () => setAgentOpen(false),
+            onStatusChange: setAgentStatus,
+            title: t('templateAiTitle'),
+            chips: templateChips,
+          }),
+        }),
       })
       const composeModal = compose
         ? h(ComposeModal, {
             t,
             initial: compose,
-            accountId: senderAccountId,
+            accountId: senderAccountId || undefined,
             onSubmitted: () => {
               setCompose(null)
               if (onRefresh) onRefresh()
@@ -8801,19 +9818,112 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /** 通讯录：左列表 / 右详情 + 可展开/收起的右侧内联实时 AI 协作分屏。 */
-    function ContactsView({ t, status, accountId, onSelectAccount }) {
+    /** 通讯录：左侧可折叠分类（内置不可删「未分类」「黑名单」+ 自定义分类），右侧表单与 DSH 原生 AI 协作（支持拖入名片/图文自动建档）。 */
+    function ContactsView({ t, status, accountId, onSelectAccount, focusContactId = '', initialContacts = null, initialGroups = null, initialSelectedId = null }) {
       const accounts = (status && status.accounts) || []
-      const blank = { name: '', email: '', phone: '', company: '', title: '', notes: '' }
-      const [contacts, setContacts] = React.useState([])
-      const [selectedId, setSelectedId] = React.useState(null)
-      const [draft, setDraft] = React.useState(blank)
+      const blank = { name: '', email: '', phone: '', company: '', title: '', notes: '', groupId: '' }
+      const [contacts, setContacts] = React.useState(() => (Array.isArray(initialContacts) ? initialContacts : []))
+      const [customGroups, setCustomGroups] = React.useState(() => (Array.isArray(initialGroups) ? initialGroups : []))
+      const [selectedId, setSelectedId] = React.useState(() => initialSelectedId || null)
+      const [draft, setDraft] = React.useState(() => {
+        if (initialSelectedId && Array.isArray(initialContacts)) {
+          const found = initialContacts.find((item) => item.id === initialSelectedId)
+          if (found) {
+            return {
+              name: found.name || '',
+              email: found.email || '',
+              phone: found.phone || '',
+              company: found.company || '',
+              title: found.title || '',
+              notes: found.notes || '',
+              groupId: found.groupId || '',
+            }
+          }
+        }
+        return blank
+      })
+      const [collapsedGroups, setCollapsedGroups] = React.useState({})
+      const [newGroupOpen, setNewGroupOpen] = React.useState(false)
+      const [newGroupName, setNewGroupName] = React.useState('')
+      const [pendingDeleteGroup, setPendingDeleteGroup] = React.useState(null)
       const [note, setNote] = React.useState(null)
       const [busy, setBusy] = React.useState(false)
       const [bulkBusy, setBulkBusy] = React.useState(false)
       const [agentOpen, setAgentOpen, toggleAgentOpen] = useAgentPaneOpen()
       const [agentStatus, setAgentStatus] = React.useState({ hasSession: false, hasContent: false, running: false })
       const selection = useSelection()
+
+      const load = React.useCallback(async () => {
+        try {
+          const [cVal, gVal] = await Promise.all([
+            call('/contacts', {}),
+            call('/contacts/groups', {}).catch(() => null),
+          ])
+          const list = (cVal && cVal.contacts) || []
+          setContacts(list)
+          if (gVal && Array.isArray(gVal.groups)) {
+            setCustomGroups(gVal.groups)
+          }
+          return list
+        } catch (error) {
+          setNote(error.message)
+          return []
+        }
+      }, [])
+
+      React.useEffect(() => {
+        if (Array.isArray(initialContacts) || Array.isArray(initialGroups)) return
+        void load()
+      }, [load])
+
+      const fillContact = React.useCallback((found) => {
+        if (!found) {
+          setSelectedId(null)
+          setDraft({ name: '', email: '', phone: '', company: '', title: '', notes: '', groupId: '' })
+          return
+        }
+        setSelectedId(found.id)
+        setDraft({
+          name: found.name || '',
+          email: found.email || '',
+          phone: found.phone || '',
+          company: found.company || '',
+          title: found.title || '',
+          notes: found.notes || '',
+          groupId: typeof found.groupId === 'string' ? found.groupId : '',
+        })
+      }, [])
+
+      React.useEffect(() => {
+        if (!focusContactId) return
+        const found = contacts.find((item) => item.id === focusContactId)
+        if (found) {
+          fillContact(found)
+          setNote(null)
+        }
+      }, [focusContactId, contacts, fillContact])
+
+      // 监听宿主 SSE 广播的通讯录变更（Agent 名片建档或名片浮窗拉黑/添加后实时刷新）
+      React.useEffect(() => {
+        if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined
+        const onChanged = (event) => {
+          const detail = (event && event.detail) || {}
+          void load().then((list) => {
+            if (detail.action === 'created' && detail.contactId) {
+              const created = list.find((item) => item.id === detail.contactId)
+              if (created) {
+                fillContact(created)
+                setNote(t('contactAiCreated'))
+              }
+            } else if (detail.action === 'updated' && detail.contactId && detail.contactId === selectedId) {
+              const updated = list.find((item) => item.id === detail.contactId)
+              if (updated) fillContact(updated)
+            }
+          })
+        }
+        window.addEventListener('dsh-mail:contacts-changed', onChanged)
+        return () => window.removeEventListener('dsh-mail:contacts-changed', onChanged)
+      }, [load, selectedId, fillContact, t])
 
       const bulkDelete = async () => {
         if (selection.count === 0 || bulkBusy) return
@@ -8826,6 +9936,9 @@ window.__ModuleLoader__.load({
               // 单条失败继续
             }
           }
+          if (selectedId && selection.has(selectedId)) {
+            fillContact(null)
+          }
           selection.clear()
           await load()
         } catch (error) {
@@ -8835,35 +9948,52 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const load = React.useCallback(async () => {
-        try {
-          const value = await call('/contacts', {})
-          setContacts((value && value.contacts) || [])
-        } catch (error) {
-          setNote(error.message)
-        }
-      }, [])
-
-      React.useEffect(() => {
-        void load()
-      }, [load])
-
       const select = (id) => {
         const found = contacts.find((item) => item.id === id)
-        setSelectedId(id)
-        setDraft(
-          found
-            ? {
-                name: found.name || '',
-                email: found.email || '',
-                phone: found.phone || '',
-                company: found.company || '',
-                title: found.title || '',
-                notes: found.notes || '',
-              }
-            : blank,
-        )
+        fillContact(found || null)
         setNote(null)
+      }
+
+      const startNewContact = () => {
+        fillContact(null)
+        setNote(null)
+        setAgentOpen(true)
+      }
+
+      const createGroup = async (event) => {
+        if (event && typeof event.preventDefault === 'function') event.preventDefault()
+        const name = newGroupName.trim()
+        if (!name || busy) return
+        setBusy(true)
+        setNote(null)
+        try {
+          await call('/contacts/groups/create', { name })
+          setNewGroupName('')
+          setNewGroupOpen(false)
+          await load()
+        } catch (error) {
+          setNote(error.message)
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      const confirmDeleteGroup = async () => {
+        if (!pendingDeleteGroup || busy) return
+        setBusy(true)
+        setNote(null)
+        try {
+          await call('/contacts/groups/delete', { id: pendingDeleteGroup.id })
+          if (draft.groupId === pendingDeleteGroup.id) {
+            setDraft((prev) => ({ ...prev, groupId: '' }))
+          }
+          setPendingDeleteGroup(null)
+          await load()
+        } catch (error) {
+          setNote(error.message)
+        } finally {
+          setBusy(false)
+        }
       }
 
       const field = (labelKey, key, extra) =>
@@ -8884,11 +10014,16 @@ window.__ModuleLoader__.load({
         if (busy) return
         setBusy(true)
         try {
-          await call('/contacts/add', draft)
-          setDraft(blank)
-          setSelectedId(null)
+          const payload = selectedId ? { ...draft, id: selectedId } : draft
+          const res = await call('/contacts/add', payload)
+          const savedId = (res && res.id) || selectedId || null
+          const list = await load()
+          if (savedId) {
+            const saved = list.find((c) => c.id === savedId)
+            if (saved) fillContact(saved)
+            else setSelectedId(savedId)
+          }
           setNote(t('contactSaved'))
-          await load()
         } catch (error) {
           setNote(error.message)
         } finally {
@@ -8901,8 +10036,7 @@ window.__ModuleLoader__.load({
         setBusy(true)
         try {
           await call('/contacts/remove', { id: selectedId })
-          setSelectedId(null)
-          setDraft(blank)
+          fillContact(null)
           await load()
         } catch (error) {
           setNote(error.message)
@@ -8911,9 +10045,26 @@ window.__ModuleLoader__.load({
         }
       }
 
+      const isNewContact = !selectedId
+      const groupNameById = React.useMemo(() => {
+        const map = new Map([
+          ['', t('contactGroupUncategorized')],
+          ['__blacklist__', t('contactGroupBlacklist')],
+        ])
+        for (const g of customGroups) {
+          if (g && g.id) map.set(g.id, g.name || g.id)
+        }
+        return map
+      }, [customGroups, t])
+
+      const activeGroupName = groupNameById.get(draft.groupId || '') || t('contactGroupUncategorized')
+
       const composePrompt = (custom) => {
+        if (isNewContact && !draft.name && !draft.email) {
+          return (custom && String(custom).trim()) || t('contactNewChipCardPrompt')
+        }
         const who = [draft.name, draft.company, draft.title].filter(Boolean).join(' / ')
-        const lines = [`联系人：${who || draft.email || '(未命名)'}`]
+        const lines = [`联系人：${who || draft.email || '(未命名)'}`, `分类：${activeGroupName}`]
         if (draft.email) lines.push(`邮箱：${draft.email}`)
         if (draft.phone) lines.push(`电话：${draft.phone}`)
         if (draft.notes) lines.push(`备注：${draft.notes}`)
@@ -8936,7 +10087,7 @@ window.__ModuleLoader__.load({
           const isFollowUp = Boolean(options && options.isFollowUp && custom)
           const textToSend = isFollowUp ? custom : composePrompt(custom)
           const email = extractEmail(draft.email)
-          const title = draft.name || draft.email || '联系人'
+          const title = draft.name || draft.email || t('contactNew')
           const send =
             typeof hostActions.sendInlineAgentMessage === 'function'
               ? hostActions.sendInlineAgentMessage
@@ -8960,56 +10111,302 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const groups = [
+      const validCustomIds = new Set(customGroups.map((g) => g.id))
+      const bucketed = (gid) =>
+        contacts.filter((c) => {
+          const cid = typeof c.groupId === 'string' ? c.groupId : ''
+          if (gid === '') return !cid || (cid !== '__blacklist__' && !validCustomIds.has(cid))
+          return cid === gid
+        })
+
+      // 分类顺序：自定义分类（按名称） → 未分类（内置不可删） → 黑名单（内置不可删）
+      const categorySections = [
+        ...customGroups.map((g) => ({
+          id: g.id,
+          name: g.name,
+          builtin: false,
+          isBlacklist: false,
+          items: bucketed(g.id),
+        })),
         {
-          id: 'contacts',
-          title: t('contacts'),
-          items: contacts.map((item) => ({
-            id: item.id,
-            title: item.name || item.email || '(未命名)',
-            meta: [item.company, item.email].filter(Boolean).join(' · '),
-          })),
+          id: '',
+          name: t('contactGroupUncategorized'),
+          builtin: true,
+          isBlacklist: false,
+          items: bucketed(''),
+        },
+        {
+          id: '__blacklist__',
+          name: t('contactGroupBlacklist'),
+          builtin: true,
+          isBlacklist: true,
+          items: bucketed('__blacklist__'),
         },
       ]
+
+      const toggleGroupCollapse = (gid) => {
+        const key = gid || '__uncategorized__'
+        setCollapsedGroups((prev) => ({ ...prev, [key]: !prev[key] }))
+      }
+
+      const leftPane = h(
+        'div',
+        {
+          'data-contacts-categories': 'true',
+          style: {
+            display: 'flex',
+            flexDirection: 'column',
+            flex: 1,
+            minHeight: 0,
+            background: 'var(--dsw-alias-bg-layer-1)',
+          },
+        },
+        h(
+          'div',
+          {
+            style: {
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              padding: '10px 10px 8px',
+              borderBottom: '0.5px solid var(--dsw-alias-border-l1)',
+              flex: 'none',
+            },
+          },
+          h('span', { style: { ...styles.sectionTitle, margin: 0, flex: 1 } }, t('contacts')),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'dm-btn',
+              style: styles.btnSmall,
+              'data-contact-new-group': 'true',
+              title: t('contactGroupNew'),
+              onClick: () => setNewGroupOpen((v) => !v),
+            },
+            `＋ ${t('contactGroupNew')}`,
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'dm-btn',
+              style: styles.iconBtn,
+              'data-contact-new-btn': 'true',
+              title: t('contactNew'),
+              onClick: startNewContact,
+            },
+            '＋',
+          ),
+        ),
+        newGroupOpen
+          ? h(
+              'form',
+              {
+                onSubmit: createGroup,
+                style: {
+                  display: 'flex',
+                  gap: 6,
+                  padding: '8px 10px',
+                  borderBottom: '0.5px solid var(--dsw-alias-border-l1)',
+                  flex: 'none',
+                },
+              },
+              h('input', {
+                style: { ...styles.textInput, flex: 1, minWidth: 0, padding: '5px 8px', fontSize: 12 },
+                value: newGroupName,
+                placeholder: t('contactGroupPlaceholder'),
+                onChange: (event) => setNewGroupName(event.target.value),
+              }),
+              h('button', { type: 'submit', className: 'dm-btn-primary', style: { ...styles.btnSmall, padding: '4px 10px' }, disabled: busy || !newGroupName.trim() }, t('save')),
+            )
+          : null,
+        selection.count > 0
+          ? h(
+              'div',
+              {
+                style: {
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  padding: '6px 10px',
+                  borderBottom: '0.5px solid var(--dsw-alias-border-l1)',
+                  flex: 'none',
+                },
+              },
+              h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)', flex: 1 } }, `${selection.count}`),
+              h('button', { type: 'button', className: 'dm-btn', style: styles.dangerBtn, disabled: bulkBusy, onClick: bulkDelete }, t('deleteMail')),
+              h('button', { type: 'button', className: 'dm-btn', style: styles.btnSmall, onClick: () => selection.clear() }, t('kbClearSelection')),
+            )
+          : null,
+        pendingDeleteGroup
+          ? h(
+              'div',
+              {
+                style: {
+                  padding: '8px 10px',
+                  background: 'color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, transparent)',
+                  borderBottom: '0.5px solid var(--dsw-alias-border-l1)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6,
+                  fontSize: 12,
+                  flex: 'none',
+                },
+              },
+              h('span', null, `${pendingDeleteGroup.name}: ${t('contactGroupDeleteConfirm')}`),
+              h(
+                'div',
+                { style: { display: 'flex', gap: 6 } },
+                h('button', { type: 'button', className: 'dm-btn', style: styles.dangerBtn, disabled: busy, onClick: confirmDeleteGroup }, t('confirmDelete')),
+                h('button', { type: 'button', className: 'dm-btn', style: styles.btnSmall, onClick: () => setPendingDeleteGroup(null) }, t('cancel')),
+              ),
+            )
+          : null,
+        h(
+          'div',
+          { style: { flex: 1, minHeight: 0, overflowY: 'auto', padding: '6px 6px 12px', display: 'flex', flexDirection: 'column', gap: 4 } },
+          categorySections.map((sec) => {
+            const key = sec.id || '__uncategorized__'
+            const isCollapsed = Boolean(collapsedGroups[key])
+            return h(
+              'div',
+              { key, 'data-contact-group-id': key, 'data-contact-group-builtin': sec.builtin ? 'true' : 'false' },
+              h(
+                'div',
+                {
+                  style: {
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    padding: '6px 6px',
+                    borderRadius: 8,
+                    fontSize: 12,
+                    fontWeight: 600,
+                    color: sec.isBlacklist ? 'var(--dsw-alias-state-error-primary)' : 'var(--dsw-alias-label-secondary)',
+                  },
+                },
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    onClick: () => toggleGroupCollapse(sec.id),
+                    'aria-expanded': !isCollapsed,
+                    style: {
+                      flex: 1,
+                      minWidth: 0,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 5,
+                      border: 'none',
+                      background: 'transparent',
+                      color: 'inherit',
+                      font: 'inherit',
+                      cursor: 'pointer',
+                      padding: 0,
+                      textAlign: 'left',
+                    },
+                  },
+                  h(SvgIcon, { name: isCollapsed ? 'chevronRight' : 'chevronDown', size: 12 }),
+                  sec.isBlacklist ? h(SvgIcon, { name: 'ban', size: 12 }) : null,
+                  h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, sec.name),
+                  h('span', { style: { fontSize: 11, opacity: 0.7, marginLeft: 'auto' } }, String(sec.items.length)),
+                ),
+                !sec.builtin
+                  ? h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'dm-btn',
+                        'data-contact-group-delete': sec.id,
+                        title: t('deleteMail'),
+                        onClick: (event) => {
+                          event.stopPropagation()
+                          setPendingDeleteGroup(sec)
+                        },
+                        style: {
+                          border: 'none',
+                          background: 'transparent',
+                          color: 'var(--dsw-alias-label-tertiary)',
+                          cursor: 'pointer',
+                          padding: '2px 4px',
+                          borderRadius: 5,
+                          display: 'inline-flex',
+                        },
+                      },
+                      h(SvgIcon, { name: 'trash', size: 12 }),
+                    )
+                  : null,
+              ),
+              !isCollapsed
+                ? h(
+                    'div',
+                    { style: { display: 'flex', flexDirection: 'column', gap: 2, paddingLeft: 10, marginTop: 2 } },
+                    sec.items.map((item) => {
+                      const active = selectedId === item.id
+                      const checked = selection.has(item.id)
+                      return h(
+                        'div',
+                        {
+                          key: item.id,
+                          className: active ? 'dm-msg-row dm-msg-row-active' : 'dm-msg-row',
+                          onClick: () => select(item.id),
+                          style: {
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 8,
+                            padding: '6px 8px',
+                            borderRadius: 8,
+                            cursor: 'pointer',
+                          },
+                        },
+                        h('input', {
+                          type: 'checkbox',
+                          checked,
+                          onClick: (event) => event.stopPropagation(),
+                          onChange: () => selection.toggle(item.id),
+                        }),
+                        h(
+                          'div',
+                          { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 } },
+                          h(
+                            'span',
+                            { style: { fontSize: 12, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
+                            item.name || item.email || '(未命名)',
+                          ),
+                          h(
+                            'span',
+                            { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
+                            [item.company, item.email].filter(Boolean).join(' · ') || '—',
+                          ),
+                        ),
+                      )
+                    }),
+                  )
+                : null,
+            )
+          }),
+        ),
+      )
+
+      const newContactChips = React.useMemo(
+        () => [
+          { label: t('contactNewChipCard'), prompt: t('contactNewChipCardPrompt') },
+          { label: t('contactNewChipText'), prompt: t('contactNewChipTextPrompt') },
+          { label: t('contactNewChipFromMail'), prompt: t('contactNewChipFromMailPrompt') },
+        ],
+        [t],
+      )
+      const existingContactChips = React.useMemo(
+        () => [t('contactChipHistory'), t('contactChipDraftEmail'), t('contactChipFollowUp')],
+        [t],
+      )
 
       const content = h(SplitPane, {
         storageKey: 'contacts',
         spec: PANE_SPEC,
         label: t('resize'),
-        left: h(GroupList, {
-          t,
-          groups,
-          selectedId,
-          onSelect: select,
-          selection,
-          toolbar: [
-            h(
-              'button',
-              {
-                key: 'delete',
-                type: 'button',
-                style: styles.dangerBtn,
-                disabled: bulkBusy || selection.count === 0,
-                onClick: bulkDelete,
-              },
-              t('deleteMail'),
-            ),
-          ],
-          headerActions: h(
-            'button',
-            {
-              type: 'button',
-              style: styles.iconBtn,
-              title: t('contactNew'),
-              onClick: () => {
-                setSelectedId(null)
-                setDraft(blank)
-                setNote(null)
-              },
-            },
-            '＋',
-          ),
-        }),
+        left: leftPane,
         right: h(AgentSplitPane, {
           t,
           open: agentOpen,
@@ -9029,9 +10426,54 @@ window.__ModuleLoader__.load({
                 running: agentStatus.running,
               }),
             ),
+            isNewContact
+              ? h(
+                  'div',
+                  {
+                    'data-contact-new-ai-hint': 'true',
+                    style: {
+                      padding: '8px 11px',
+                      borderRadius: 10,
+                      marginBottom: 8,
+                      fontSize: 12,
+                      lineHeight: 1.5,
+                      color: 'var(--dsw-alias-label-secondary)',
+                      background: 'color-mix(in srgb, var(--dsw-alias-state-business-primary) 8%, var(--dsw-alias-bg-layer-1))',
+                      border: '0.5px solid color-mix(in srgb, var(--dsw-alias-state-business-primary) 26%, var(--dsw-alias-border-l1))',
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      gap: 7,
+                    },
+                  },
+                  h(SvgIcon, { name: 'sparkles', size: 14 }),
+                  h('span', null, t('contactNewAiHint')),
+                )
+              : null,
             h('div', { style: styles.formGrid }, field('contactName', 'name'), field('contactEmail', 'email', { type: 'email' })),
             h('div', { style: styles.formGrid }, field('contactPhone', 'phone'), field('contactCompany', 'company')),
-            h('div', { style: styles.formGrid }, field('contactTitle', 'title')),
+            h(
+              'div',
+              { style: styles.formGrid },
+              field('contactTitle', 'title'),
+              h(
+                'label',
+                { style: styles.formRow },
+                h('span', { style: styles.label }, t('contactGroupLabel')),
+                h(
+                  'select',
+                  {
+                    className: 'dsh-mail-select',
+                    'data-contact-group-select': 'true',
+                    style: styles.textInput,
+                    value: draft.groupId || '',
+                    onChange: (event) => setDraft((prev) => ({ ...prev, groupId: event.target.value })),
+                  },
+                  h('option', { value: '' }, t('contactGroupUncategorized')),
+                  customGroups.map((g) => h('option', { key: g.id, value: g.id }, g.name)),
+                  h('option', { value: '__blacklist__' }, t('contactGroupBlacklist')),
+                ),
+              ),
+            ),
             h(
               'label',
               { style: styles.formRow },
@@ -9045,14 +10487,17 @@ window.__ModuleLoader__.load({
             h(
               'div',
               { style: styles.formActions },
-              h('button', { type: 'submit', style: styles.btn, disabled: busy }, t('contactSave')),
-              selectedId ? h('button', { type: 'button', style: styles.dangerBtn, onClick: remove, disabled: busy }, t('contactDelete')) : null,
+              h('button', { type: 'submit', className: 'dm-btn-primary', style: styles.btnPrimary, disabled: busy }, t('contactSave')),
+              selectedId ? h('button', { type: 'button', className: 'dm-btn', style: styles.dangerBtn, onClick: remove, disabled: busy }, t('contactDelete')) : null,
               note ? h('span', { style: styles.muted }, note) : null,
             ),
             contacts.length === 0 ? h('p', { style: styles.muted }, t('contactsEmpty')) : null,
           ),
           agent: h(AgentMailComposer, {
             t,
+            contextKind: 'contact',
+            isNewContact,
+            contactGroup: activeGroupName,
             contactEmail: draft.email,
             contactName: [draft.name, draft.company, draft.title].filter(Boolean).join(' / '),
             contactNotes: [draft.phone ? `电话：${draft.phone}` : '', draft.notes ? `备注：${draft.notes}` : ''].filter(Boolean).join('\n'),
@@ -9063,10 +10508,10 @@ window.__ModuleLoader__.load({
             layout: 'side',
             onCollapse: () => setAgentOpen(false),
             onStatusChange: setAgentStatus,
-            title: t('contactChatTitle'),
+            title: isNewContact ? t('contactNew') : t('contactChatTitle'),
             placeholder: t('contactChatPlaceholder'),
             copyLabel: t('contactChatCopy'),
-            chips: [t('contactChipHistory'), t('contactChipDraftEmail'), t('contactChipFollowUp')],
+            chips: isNewContact ? newContactChips : existingContactChips,
             buildCopyPrompt: composePrompt,
           }),
         }),
@@ -9434,7 +10879,328 @@ window.__ModuleLoader__.load({
     }
 
 
-    /** 知识库：支持「按类型分类」与「文件夹视图」并行切换，右侧展示详情与所属文件夹归类。 */
+    /** 根据文件名推断图标，用于知识库 4 种视图及预览。 */
+    function kbIconForItem(item) {
+      if (!item) return 'file'
+      if (item.itemKind === 'summary') return 'sparkles'
+      if (item.itemKind === 'folder') return 'folder'
+      const kind = fileKind(item.title || item.filename || '')
+      if (kind === 'images') return 'image'
+      if (kind === 'sheets') return 'table'
+      if (kind === 'calendar') return 'calendar'
+      if (kind === 'archives') return 'archive'
+      if (kind === 'videos') return 'video'
+      if (kind === 'docs') return 'draft'
+      return 'file'
+    }
+
+    function kbFileExt(name) {
+      const clean = String(name || '').trim().toLowerCase()
+      const idx = clean.lastIndexOf('.')
+      return idx >= 0 ? clean.slice(idx + 1) : ''
+    }
+
+    /** 知识库右侧分栏预览器：复用 DSH remote.officeKit / remote.desktopFiles，支持 PDF / Office / 图片缩放 / 表格 / 文本与 AI 摘要预览。 */
+    function KbFilePreviewPane({ t, item, onClose, onAskAi }) {
+      const hostActions = React.useContext(HostActionsContext)
+      const [loading, setLoading] = React.useState(false)
+      const [blobUrl, setBlobUrl] = React.useState('')
+      const [previewMode, setPreviewMode] = React.useState('text')
+      const [textContent, setTextContent] = React.useState('')
+      const [tableRows, setTableRows] = React.useState([])
+      const [zoom, setZoom] = React.useState(1)
+      const [errorMsg, setErrorMsg] = React.useState('')
+
+      React.useEffect(() => {
+        let cancelled = false
+        let createdUrl = ''
+        setZoom(1)
+        setErrorMsg('')
+        setTextContent('')
+        setTableRows([])
+        setBlobUrl('')
+
+        if (!item) return undefined
+        if (item.itemKind === 'summary') {
+          setPreviewMode('summary')
+          setLoading(false)
+          return undefined
+        }
+
+        const ext = kbFileExt(item.title || item.filename)
+        const rawUrl = `${API}/attachments/raw?id=${encodeURIComponent(item.rawId)}`
+        const isImage = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp'].includes(ext)
+        const isPdf = ext === 'pdf'
+        const isOffice = ['doc', 'docx', 'ppt', 'pptx', 'xls', 'xlsx'].includes(ext)
+        const isCsv = ext === 'csv' || ext === 'tsv'
+        const isPlain = ['txt', 'md', 'markdown', 'json', 'xml', 'yaml', 'yml', 'html', 'htm', 'css', 'js', 'ts', 'py', 'log', 'ics'].includes(ext)
+
+        setLoading(true)
+        void (async () => {
+          try {
+            if (isImage) {
+              setPreviewMode('image')
+              setBlobUrl(rawUrl)
+              return
+            }
+            if (isPdf && typeof fetch === 'function' && typeof URL !== 'undefined') {
+              const res = await fetch(rawUrl)
+              if (!cancelled && res.ok) {
+                const blob = await res.blob()
+                createdUrl = URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }))
+                setBlobUrl(createdUrl)
+                setPreviewMode('pdf')
+                return
+              }
+            }
+            if (isOffice && item.path && hostActions && typeof hostActions.renderOfficePreview === 'function') {
+              const rendered = await hostActions.renderOfficePreview('', item.path)
+              if (!cancelled && rendered && rendered.ok && rendered.data && typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
+                const bytes =
+                  rendered.data instanceof Uint8Array || rendered.data instanceof ArrayBuffer
+                    ? rendered.data
+                    : typeof rendered.data === 'string' && typeof atob === 'function'
+                      ? Uint8Array.from(atob(rendered.data), (c) => c.charCodeAt(0))
+                      : rendered.data.bytes || rendered.data.pdf || null
+                if (bytes) {
+                  createdUrl = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }))
+                  setBlobUrl(createdUrl)
+                  setPreviewMode('pdf')
+                  return
+                }
+              }
+            }
+            if (isCsv && typeof fetch === 'function') {
+              const res = await fetch(rawUrl)
+              if (!cancelled && res.ok) {
+                const rawText = await res.text()
+                const delim = ext === 'tsv' ? '\t' : ','
+                const rows = rawText
+                  .split(/\r?\n/)
+                  .filter((line) => line.trim())
+                  .slice(0, 200)
+                  .map((line) => line.split(delim).map((cell) => cell.replace(/^"|"$/g, '')))
+                setTableRows(rows)
+                setPreviewMode('table')
+                return
+              }
+            }
+            const extracted = await call('/attachments/text', { id: item.rawId, maxChars: 24000 })
+            if (!cancelled) {
+              const txt = (extracted && extracted.text) || ''
+              if (txt) {
+                setTextContent(txt)
+                setPreviewMode('text')
+              } else if (isPlain && typeof fetch === 'function') {
+                const res = await fetch(rawUrl)
+                if (!cancelled && res.ok) {
+                  setTextContent(await res.text())
+                  setPreviewMode('text')
+                } else {
+                  setPreviewMode('unsupported')
+                }
+              } else {
+                setPreviewMode('unsupported')
+              }
+            }
+          } catch (error) {
+            if (!cancelled) {
+              setErrorMsg(error && error.message ? error.message : String(error))
+              setPreviewMode('unsupported')
+            }
+          } finally {
+            if (!cancelled) setLoading(false)
+          }
+        })()
+
+        return () => {
+          cancelled = true
+          if (createdUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+            try {
+              URL.revokeObjectURL(createdUrl)
+            } catch {
+              // ignore
+            }
+          }
+        }
+      }, [item && item.id, item && item.path, hostActions])
+
+      if (!item) return null
+      const summaryObj = item.rawSummary || null
+
+      return h(
+        'div',
+        {
+          'data-kb-preview-pane': 'true',
+          style: {
+            flex: 1,
+            minWidth: 0,
+            minHeight: 0,
+            display: 'flex',
+            flexDirection: 'column',
+            background: 'var(--dsw-alias-bg-base)',
+          },
+        },
+        h(
+          'div',
+          {
+            style: {
+              flex: 'none',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              padding: '8px 12px',
+              borderBottom: '0.5px solid var(--dsw-alias-border-l1)',
+              background: 'var(--dsw-alias-bg-layer-1)',
+              flexWrap: 'wrap',
+            },
+          },
+          h(SvgIcon, { name: kbIconForItem(item), size: 15 }),
+          h(
+            'span',
+            {
+              style: {
+                flex: 1,
+                minWidth: 0,
+                fontSize: 13,
+                fontWeight: 600,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              },
+              title: item.title,
+            },
+            item.title,
+          ),
+          item.path
+            ? h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'dm-btn',
+                  style: styles.btnSmall,
+                  onClick: () => hostActions && hostActions.openDesktopFile && void hostActions.openDesktopFile(item.path, 'open'),
+                },
+                h(SvgIcon, { name: 'external', size: 12 }),
+                t('kbPreviewOpenSystem'),
+              )
+            : null,
+          item.path
+            ? h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'dm-btn',
+                  style: styles.btnSmall,
+                  onClick: () => hostActions && hostActions.openDesktopFile && void hostActions.openDesktopFile(item.path, 'reveal'),
+                },
+                h(SvgIcon, { name: 'folder', size: 12 }),
+                t('kbPreviewReveal'),
+              )
+            : null,
+          typeof onAskAi === 'function'
+            ? h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'dm-btn-primary',
+                  style: { ...styles.btnSmall, padding: '4px 10px' },
+                  onClick: () => onAskAi(item),
+                },
+                h(SvgIcon, { name: 'sparkles', size: 12 }),
+                t('kbPreviewAskAi'),
+              )
+            : null,
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'dm-btn',
+              style: { ...styles.iconBtn, width: 26, height: 26 },
+              title: t('kbPreviewClose'),
+              'aria-label': t('kbPreviewClose'),
+              onClick: onClose,
+            },
+            h(SvgIcon, { name: 'close', size: 13 }),
+          ),
+        ),
+        h(
+          'div',
+          { style: { flex: 1, minHeight: 0, overflow: 'auto', padding: previewMode === 'pdf' ? 0 : 14, display: 'flex', flexDirection: 'column', gap: 10 } },
+          loading
+            ? h('p', { style: styles.muted }, t('kbPreviewOfficeLoading'))
+            : previewMode === 'summary' && summaryObj
+              ? h(
+                  'div',
+                  { className: 'dm-card', style: { ...styles.card, display: 'flex', flexDirection: 'column', gap: 10 } },
+                  h('p', { style: { ...styles.sectionTitle, margin: 0 } }, summaryObj.category || t('kbSummaries')),
+                  h('h3', { style: { ...styles.msgSubject, margin: 0 } }, summaryObj.subject || t('noSubject')),
+                  h('p', { style: { ...styles.muted, margin: 0 } }, `${summaryObj.fromAddr || ''} · ${summaryObj.createdAt || ''}`),
+                  h('div', { style: { fontSize: 13, lineHeight: 1.65, whiteSpace: 'pre-wrap' } }, summaryObj.summary || ''),
+                  Array.isArray(summaryObj.keyPoints) && summaryObj.keyPoints.length > 0
+                    ? h(
+                        'ul',
+                        { style: { margin: 0, paddingLeft: 18, fontSize: 12, lineHeight: 1.6, color: 'var(--dsw-alias-label-secondary)' } },
+                        summaryObj.keyPoints.map((pt, idx) => h('li', { key: idx }, String(pt))),
+                      )
+                    : null,
+                )
+              : previewMode === 'pdf' && blobUrl
+                ? h('iframe', {
+                    src: blobUrl,
+                    title: item.title,
+                    style: { width: '100%', height: '100%', flex: 1, border: 'none', minHeight: 360 },
+                  })
+                : previewMode === 'image' && blobUrl
+                  ? h(
+                      'div',
+                      { style: { display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'center', flex: 1 } },
+                      h(
+                        'div',
+                        { style: { display: 'flex', gap: 6 } },
+                        h('button', { type: 'button', className: 'dm-btn', style: styles.btnSmall, onClick: () => setZoom((z) => Math.max(0.25, +(z - 0.25).toFixed(2))) }, t('kbPreviewZoomOut')),
+                        h('button', { type: 'button', className: 'dm-btn', style: styles.btnSmall, onClick: () => setZoom(1) }, t('kbPreviewZoomReset')),
+                        h('button', { type: 'button', className: 'dm-btn', style: styles.btnSmall, onClick: () => setZoom((z) => Math.min(3, +(z + 0.25).toFixed(2))) }, t('kbPreviewZoomIn')),
+                      ),
+                      h(
+                        'div',
+                        { style: { flex: 1, width: '100%', overflow: 'auto', textAlign: 'center' } },
+                        h('img', {
+                          src: blobUrl,
+                          alt: item.title,
+                          style: { maxWidth: zoom === 1 ? '100%' : 'none', width: zoom === 1 ? 'auto' : `${Math.round(zoom * 100)}%`, borderRadius: 8 },
+                        }),
+                      ),
+                    )
+                  : previewMode === 'table' && tableRows.length > 0
+                    ? h(
+                        'div',
+                        { style: { overflow: 'auto', border: '0.5px solid var(--dsw-alias-border-l1)', borderRadius: 10 } },
+                        h(
+                          'table',
+                          { className: 'dm-kb-table' },
+                          h('thead', null, h('tr', null, tableRows[0].map((cell, idx) => h('th', { key: idx }, cell)))),
+                          h(
+                            'tbody',
+                            null,
+                            tableRows.slice(1).map((row, rIdx) =>
+                              h('tr', { key: rIdx }, row.map((cell, cIdx) => h('td', { key: cIdx }, cell))),
+                            ),
+                          ),
+                        ),
+                      )
+                    : previewMode === 'text' && textContent
+                      ? h('pre', { style: { ...styles.textBlock, margin: 0, flex: 1, whiteSpace: 'pre-wrap', wordBreak: 'break-word' } }, textContent)
+                      : h(
+                          'div',
+                          { className: 'dm-card', style: styles.card },
+                          h('p', { style: { ...styles.muted, margin: 0 } }, errorMsg ? `${t('kbPreviewUnsupported')} (${errorMsg})` : t('kbPreviewUnsupported')),
+                        ),
+        ),
+      )
+    }
+
+    /** 知识库：现代文件管理器风格（左侧类型切换按钮 / 可展开文件夹 Tree，右侧顶部操作栏 + 4 种视图 + 双击分栏预览 / 选中文件 AI 协作）。 */
     function KnowledgeView({
       t,
       status,
@@ -9442,16 +11208,21 @@ window.__ModuleLoader__.load({
       onSelectAccount,
       query,
       initialViewMode,
+      initialDisplayMode,
       initialFolders,
       initialFolderLinks,
       initialSummaries,
       initialAttachments,
     }) {
       const accounts = (status && status.accounts) || []
+      const targetAccountId = accountId || (accounts[0] && accounts[0].id) || ''
+      const hostActions = React.useContext(HostActionsContext)
+
       const [summaries, setSummaries] = React.useState(() => (Array.isArray(initialSummaries) ? initialSummaries : []))
       const [attachments, setAttachments] = React.useState(() => (Array.isArray(initialAttachments) ? initialAttachments : []))
       const [folders, setFolders] = React.useState(() => (Array.isArray(initialFolders) ? initialFolders : []))
       const [folderLinks, setFolderLinks] = React.useState(() => (Array.isArray(initialFolderLinks) ? initialFolderLinks : []))
+
       const [viewMode, setViewMode] = React.useState(() => {
         if (initialViewMode === 'folder' || initialViewMode === 'type') return initialViewMode
         try {
@@ -9460,19 +11231,37 @@ window.__ModuleLoader__.load({
           return 'type'
         }
       })
+      const [displayMode, setDisplayMode] = React.useState(() => {
+        if (['details', 'large', 'medium', 'small'].includes(initialDisplayMode)) return initialDisplayMode
+        try {
+          const saved = localStorage.getItem('dsh-mail:kbDisplayMode')
+          return ['details', 'large', 'medium', 'small'].includes(saved) ? saved : 'details'
+        } catch {
+          return 'details'
+        }
+      })
+
+      const [activeType, setActiveType] = React.useState('all')
       const [activeFolderId, setActiveFolderId] = React.useState('all')
+      const [expandedTree, setExpandedTree] = React.useState({})
       const [newFolderName, setNewFolderName] = React.useState('')
+      const [newFolderParentId, setNewFolderParentId] = React.useState('')
       const [renamingId, setRenamingId] = React.useState('')
       const [renameValue, setRenameValue] = React.useState('')
-      const [pendingFolderDelete, setPendingFolderDelete] = React.useState(null)
       const [dragOverFolderId, setDragOverFolderId] = React.useState('')
-      const [assignTargetId, setAssignTargetId] = React.useState('')
-      const [batchFolderId, setBatchFolderId] = React.useState('')
-      const [selected, setSelected] = React.useState('')
-      const [preview, setPreview] = React.useState(null)
+
+      const [moveMode, setMoveMode] = React.useState(false)
+      const [moveTargetId, setMoveTargetId] = React.useState('')
+
+      const [rightSplitMode, setRightSplitMode] = React.useState(null)
+      const [previewItem, setPreviewItem] = React.useState(null)
+      const [aiItems, setAiItems] = React.useState([])
+      const [kbAttachNonce, setKbAttachNonce] = React.useState(0)
+      const [agentBusy, setAgentBusy] = React.useState(false)
+
       const [busy, setBusy] = React.useState(false)
-      const [collapsed, setCollapsed] = React.useState({})
-      const [pendingDelete, setPendingDelete] = React.useState(null)
+      const [pendingDeleteItems, setPendingDeleteItems] = React.useState(null)
+      const [pendingFolderDelete, setPendingFolderDelete] = React.useState(null)
       const [note, setNote] = React.useState(null)
       const dragItemRef = React.useRef(null)
       const selection = useSelection()
@@ -9480,10 +11269,20 @@ window.__ModuleLoader__.load({
       const switchViewMode = (next) => {
         setViewMode(next)
         selection.clear()
+        setMoveMode(false)
         try {
           localStorage.setItem('dsh-mail:kbViewMode', next)
         } catch {
-          // 存不下不影响当前切换
+          // ignore
+        }
+      }
+
+      const switchDisplayMode = (next) => {
+        setDisplayMode(next)
+        try {
+          localStorage.setItem('dsh-mail:kbDisplayMode', next)
+        } catch {
+          // ignore
         }
       }
 
@@ -9512,10 +11311,17 @@ window.__ModuleLoader__.load({
       }, [accountId])
 
       React.useEffect(() => {
+        if (
+          Array.isArray(initialSummaries) ||
+          Array.isArray(initialAttachments) ||
+          Array.isArray(initialFolders) ||
+          Array.isArray(initialFolderLinks)
+        ) {
+          return
+        }
         void load()
       }, [load])
 
-      // 顶栏搜索在知识库页只过滤这里的条目
       const needle = String(query || '').trim().toLowerCase()
       const hit = (...values) => values.some((value) => String(value || '').toLowerCase().includes(needle))
       const filteredSummaries = needle
@@ -9526,28 +11332,51 @@ window.__ModuleLoader__.load({
         : attachments
       const byKind = (kind) => filteredFiles.filter((item) => fileKind(item.filename) === kind)
 
-      const folderById = new Map()
-      for (const f of folders) folderById.set(f.id, f)
+      const folderById = React.useMemo(() => {
+        const m = new Map()
+        for (const f of folders) if (f && f.id) m.set(f.id, f)
+        return m
+      }, [folders])
 
-      // 建立条目 -> 文件夹 ID 列表的映射（支持单条归入多个自定义文件夹）
-      const foldersByItemKey = new Map()
-      for (const link of folderLinks) {
-        if (!link || !link.folderId || !link.itemKind || !link.itemId) continue
-        if (!folderById.has(link.folderId)) continue
-        const key = `${link.itemKind}:${link.itemId}`
-        const list = foldersByItemKey.get(key) || []
-        if (!list.includes(link.folderId)) list.push(link.folderId)
-        foldersByItemKey.set(key, list)
-      }
+      const childrenByParent = React.useMemo(() => {
+        const m = new Map()
+        for (const f of folders) {
+          if (!f || !f.id) continue
+          const pid = f.parentId && folderById.has(f.parentId) ? f.parentId : ''
+          const list = m.get(pid) || []
+          list.push(f)
+          m.set(pid, list)
+        }
+        return m
+      }, [folders, folderById])
+
+      const foldersByItemKey = React.useMemo(() => {
+        const m = new Map()
+        for (const link of folderLinks) {
+          if (!link || !link.folderId || !link.itemKind || !link.itemId) continue
+          if (!folderById.has(link.folderId)) continue
+          const key = `${link.itemKind}:${link.itemId}`
+          const list = m.get(key) || []
+          if (!list.includes(link.folderId)) list.push(link.folderId)
+          m.set(key, list)
+        }
+        return m
+      }, [folderLinks, folderById])
 
       const toSummaryItem = (item) => ({
         id: `sum:${item.id}`,
         rawId: item.id,
         itemKind: 'summary',
         title: item.subject || t('noSubject'),
-        meta: [item.category, item.createdAt].filter(Boolean).join(' · '),
-        deletable: true,
-        kind: 'summary',
+        typeLabel: item.category || t('kbSummaries'),
+        sizeLabel: item.category || t('kbSummaries'),
+        sourceLabel: item.fromAddr || t('kbSummaries'),
+        dateLabel: item.createdAt || '',
+        path: '',
+        mime: 'text/markdown',
+        size: 0,
+        summary: item.summary || '',
+        rawSummary: item,
         folderIds: foldersByItemKey.get(`summary:${item.id}`) || [],
       })
 
@@ -9555,74 +11384,128 @@ window.__ModuleLoader__.load({
         id: `att:${item.id}`,
         rawId: item.id,
         itemKind: 'attachment',
-        title: item.filename,
-        meta: `${formatBytes(item.size)} · ${item.fetchedAt}`,
-        deletable: true,
-        kind: 'attachment',
+        title: item.filename || item.id,
+        typeLabel: kbFileExt(item.filename).toUpperCase() || t('kbOther'),
+        sizeLabel: formatBytes(item.size),
+        sourceLabel: item.subject || item.fromAddr || '',
+        dateLabel: item.fetchedAt || '',
+        path: item.path || '',
+        mime: item.contentType || '',
+        size: Number(item.size) || 0,
+        summary: '',
+        rawAttachment: item,
         folderIds: foldersByItemKey.get(`attachment:${item.id}`) || [],
       })
 
-      const fileItems = (items) => items.map(toFileItem)
+      const allSummaryItems = filteredSummaries.map(toSummaryItem)
+      const allFileItems = filteredFiles.map(toFileItem)
+      const allUnifiedItems = [...allSummaryItems, ...allFileItems]
+      const unfiledItems = allUnifiedItems.filter((item) => item.folderIds.length === 0)
 
-      const groups = [
-        {
-          id: 'summaries',
-          title: `${t('kbSummaries')} · ${filteredSummaries.length}`,
-          items: filteredSummaries.map(toSummaryItem),
-        },
-        { id: 'docs', title: `${t('kbDocs')} · ${byKind('docs').length}`, items: fileItems(byKind('docs')) },
-        { id: 'sheets', title: `${t('kbSheets')} · ${byKind('sheets').length}`, items: fileItems(byKind('sheets')) },
-        { id: 'images', title: `${t('kbImages')} · ${byKind('images').length}`, items: fileItems(byKind('images')) },
-        { id: 'calendar', title: `${t('kbCalendar')} · ${byKind('calendar').length}`, items: fileItems(byKind('calendar')) },
-        { id: 'archives', title: `${t('kbArchives')} · ${byKind('archives').length}`, items: fileItems(byKind('archives')) },
-        { id: 'videos', title: `${t('kbVideos')} · ${byKind('videos').length}`, items: fileItems(byKind('videos')) },
-        { id: 'other', title: `${t('kbOther')} · ${byKind('other').length}`, items: fileItems(byKind('other')) },
+      const typeBuckets = [
+        { id: 'all', icon: 'book', label: t('kbAllTypes'), items: allUnifiedItems },
+        { id: 'summaries', icon: 'sparkles', label: t('kbSummaries'), items: allSummaryItems },
+        { id: 'docs', icon: 'draft', label: t('kbDocs'), items: byKind('docs').map(toFileItem) },
+        { id: 'sheets', icon: 'table', label: t('kbSheets'), items: byKind('sheets').map(toFileItem) },
+        { id: 'images', icon: 'image', label: t('kbImages'), items: byKind('images').map(toFileItem) },
+        { id: 'calendar', icon: 'calendar', label: t('kbCalendar'), items: byKind('calendar').map(toFileItem) },
+        { id: 'archives', icon: 'archive', label: t('kbArchives'), items: byKind('archives').map(toFileItem) },
+        { id: 'videos', icon: 'video', label: t('kbVideos'), items: byKind('videos').map(toFileItem) },
+        { id: 'other', icon: 'file', label: t('kbOther'), items: byKind('other').map(toFileItem) },
       ]
 
-      const allUnifiedItems = [...filteredSummaries.map(toSummaryItem), ...filteredFiles.map(toFileItem)]
-      const unfiledItems = allUnifiedItems.filter((item) => item.folderIds.length === 0)
-      const folderItemsFor = (folderId) => {
-        if (folderId === 'all') return allUnifiedItems
-        if (folderId === 'unfiled') return unfiledItems
-        return allUnifiedItems.filter((item) => item.folderIds.includes(folderId))
+      const folderItemsFor = (fid) => {
+        if (fid === 'all') return allUnifiedItems
+        if (fid === 'unfiled') return unfiledItems
+        return allUnifiedItems.filter((item) => item.folderIds.includes(fid))
       }
-      const activeFolderItems = folderItemsFor(activeFolderId)
 
-      const selectedSummary = selected.startsWith('sum:') ? summaries.find((item) => `sum:${item.id}` === selected) : null
-      const selectedAttachment = selected.startsWith('att:')
-        ? attachments.find((item) => `att:${item.id}` === selected)
-        : null
-      const selectedEntryMeta = selectedSummary
-        ? { itemKind: 'summary', itemId: selectedSummary.id }
-        : selectedAttachment
-          ? { itemKind: 'attachment', itemId: selectedAttachment.id }
-          : null
+      const activeTypeBucket = typeBuckets.find((b) => b.id === activeType) || typeBuckets[0]
+      const visibleFiles = viewMode === 'type' ? activeTypeBucket.items : folderItemsFor(activeFolderId)
+      const visibleSubfolders =
+        viewMode === 'folder'
+          ? activeFolderId === 'all'
+            ? childrenByParent.get('') || []
+            : activeFolderId === 'unfiled'
+              ? []
+              : childrenByParent.get(activeFolderId) || []
+          : []
 
-      const selectItem = async (id) => {
-        setSelected(id)
-        setPreview(null)
-        if (id.startsWith('att:')) {
-          const attachment = attachments.find((item) => `att:${item.id}` === id)
-          if (!attachment) return
-          setBusy(true)
-          try {
-            const value = await call('/attachments/text', { id: attachment.id, maxChars: 4000 })
-            setPreview(value && value.text ? value.text : '')
-          } catch (error) {
-            setPreview(`${t('kbNoText')}: ${error.message}`)
-          } finally {
-            setBusy(false)
-          }
+      const visibleFolderEntries = visibleSubfolders.map((f) => ({
+        id: `fld:${f.id}`,
+        rawId: f.id,
+        itemKind: 'folder',
+        title: f.name,
+        typeLabel: t('kbViewByFolder'),
+        sizeLabel: `${folderItemsFor(f.id).length}`,
+        sourceLabel: t('kbViewByFolder'),
+        dateLabel: f.updatedAt || f.createdAt || '',
+        folderObj: f,
+      }))
+
+      const allVisibleEntries = [...visibleFolderEntries, ...visibleFiles]
+      const entryById = new Map()
+      for (const e of allVisibleEntries) entryById.set(e.id, e)
+      for (const e of allUnifiedItems) if (!entryById.has(e.id)) entryById.set(e.id, e)
+
+      const selectedEntries = selection.selected.map((id) => entryById.get(id)).filter(Boolean)
+      const selectedFileEntries = selectedEntries.filter((e) => e.itemKind === 'attachment' || e.itemKind === 'summary')
+      const selectedFolderEntries = selectedEntries.filter((e) => e.itemKind === 'folder')
+
+      const isSelfOrDescendant = (folderId, candidateId) => {
+        if (!folderId || !candidateId) return false
+        let cur = candidateId
+        const seen = new Set()
+        while (cur) {
+          if (cur === folderId) return true
+          if (seen.has(cur)) break
+          seen.add(cur)
+          const node = folderById.get(cur)
+          cur = node && node.parentId ? node.parentId : ''
         }
+        return false
       }
 
-      const createFolder = async () => {
+      const validMoveTargets = folders.filter((f) =>
+        selectedFolderEntries.every((sf) => !isSelfOrDescendant(sf.rawId, f.id)),
+      )
+
+      const breadcrumbs = React.useMemo(() => {
+        if (viewMode !== 'folder') return []
+        const crumbs = [{ id: 'all', name: t('kbFolderAll') }]
+        if (activeFolderId === 'unfiled') {
+          crumbs.push({ id: 'unfiled', name: t('kbFolderUnfiled') })
+          return crumbs
+        }
+        if (activeFolderId !== 'all') {
+          const chain = []
+          let cur = activeFolderId
+          const seen = new Set()
+          while (cur && folderById.has(cur) && !seen.has(cur)) {
+            seen.add(cur)
+            const node = folderById.get(cur)
+            chain.unshift({ id: node.id, name: node.name })
+            cur = node.parentId || ''
+          }
+          crumbs.push(...chain)
+        }
+        return crumbs
+      }, [viewMode, activeFolderId, folderById, t])
+
+      const createFolder = async (parentOverride) => {
         const name = newFolderName.trim()
         if (!name || busy) return
+        const parentId =
+          typeof parentOverride === 'string'
+            ? parentOverride
+            : newFolderParentId || (activeFolderId !== 'all' && activeFolderId !== 'unfiled' ? activeFolderId : '')
         setBusy(true)
+        setNote(null)
         try {
-          const res = await call('/kb/folders/create', { name })
+          const res = await call('/kb/folders/create', { name, parentId })
           setNewFolderName('')
+          setNewFolderParentId('')
+          if (parentId) setExpandedTree((prev) => ({ ...prev, [parentId]: true }))
           setNote(t('kbFolderCreated'))
           await load()
           if (res && res.folder && res.folder.id) setActiveFolderId(res.folder.id)
@@ -9633,14 +11516,17 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const submitRename = async (folderId) => {
+      const commitRenameFolder = async (folderId) => {
         const name = renameValue.trim()
-        if (!folderId || !name || busy) return
+        if (!name || busy) {
+          setRenamingId('')
+          return
+        }
         setBusy(true)
+        setNote(null)
         try {
           await call('/kb/folders/rename', { id: folderId, name })
           setRenamingId('')
-          setRenameValue('')
           setNote(t('kbFolderRenamed'))
           await load()
         } catch (error) {
@@ -9653,11 +11539,11 @@ window.__ModuleLoader__.load({
       const confirmDeleteFolder = async () => {
         if (!pendingFolderDelete || busy) return
         setBusy(true)
+        setNote(null)
         try {
-          const targetId = pendingFolderDelete.id
-          await call('/kb/folders/delete', { id: targetId })
+          await call('/kb/folders/delete', { id: pendingFolderDelete.id })
+          if (activeFolderId === pendingFolderDelete.id) setActiveFolderId('all')
           setPendingFolderDelete(null)
-          if (activeFolderId === targetId) setActiveFolderId('all')
           setNote(t('kbFolderDeleted'))
           await load()
         } catch (error) {
@@ -9667,11 +11553,31 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const assignItemsToFolder = async (folderId, items, replace = false) => {
-        if (!folderId || !items || items.length === 0 || busy) return
+      const confirmDeleteSelected = async () => {
+        if (!pendingDeleteItems || pendingDeleteItems.length === 0 || busy) return
         setBusy(true)
+        setNote(null)
         try {
-          await call('/kb/folders/assign', { folderId, items, replace })
+          for (const entry of pendingDeleteItems) {
+            try {
+              if (entry.itemKind === 'folder') {
+                await call('/kb/folders/delete', { id: entry.rawId })
+                if (activeFolderId === entry.rawId) setActiveFolderId('all')
+              } else if (entry.itemKind === 'summary') {
+                await call('/summary/delete', { id: entry.rawId })
+              } else if (entry.itemKind === 'attachment') {
+                await call('/attachments/delete', { id: entry.rawId })
+              }
+              if (previewItem && previewItem.id === entry.id) {
+                setPreviewItem(null)
+                if (rightSplitMode === 'preview') setRightSplitMode(null)
+              }
+            } catch {
+              // 单条失败继续
+            }
+          }
+          selection.clear()
+          setPendingDeleteItems(null)
           await load()
         } catch (error) {
           setNote(error.message)
@@ -9680,11 +11586,24 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const unassignItemFromFolder = async (folderId, itemKind, itemId) => {
-        if (!folderId || !itemKind || !itemId || busy) return
+      const applyMoveSelected = async () => {
+        if (selectedEntries.length === 0 || busy) return
         setBusy(true)
+        setNote(null)
         try {
-          await call('/kb/folders/unassign', { folderId, itemKind, itemId })
+          if (selectedFileEntries.length > 0) {
+            await call('/kb/folders/assign', {
+              folderId: moveTargetId || '',
+              items: selectedFileEntries.map((e) => ({ itemKind: e.itemKind, itemId: e.rawId })),
+              replace: true,
+            })
+          }
+          for (const fld of selectedFolderEntries) {
+            await call('/kb/folders/move', { id: fld.rawId, parentId: moveTargetId || '' })
+          }
+          selection.clear()
+          setMoveMode(false)
+          setMoveTargetId('')
           await load()
         } catch (error) {
           setNote(error.message)
@@ -9693,541 +11612,603 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const batchAssign = async (replace) => {
-        if (!batchFolderId || selection.count === 0) return
-        const items = selection.selected
-          .map((id) => {
-            if (id.startsWith('sum:')) return { itemKind: 'summary', itemId: id.slice(4) }
-            if (id.startsWith('att:')) return { itemKind: 'attachment', itemId: id.slice(4) }
-            return null
+      const openPreview = (entry) => {
+        if (!entry) return
+        if (entry.itemKind === 'folder') {
+          setActiveFolderId(entry.rawId)
+          selection.clear()
+          return
+        }
+        setPreviewItem(entry)
+        setRightSplitMode('preview')
+      }
+
+      const startAiCollabWithItems = (entries) => {
+        const list = (entries || []).filter((e) => e && (e.itemKind === 'attachment' || e.itemKind === 'summary'))
+        if (list.length === 0) {
+          setNote(t('kbAiCollabNeedSelect'))
+          return
+        }
+        const payload = list.map((e) => ({
+          kind: e.itemKind,
+          id: e.rawId,
+          name: e.title,
+          path: e.path || '',
+          mime: e.mime || '',
+          size: e.size || 0,
+          summary: e.summary || '',
+        }))
+        setAiItems(payload)
+        setRightSplitMode('ai')
+        setKbAttachNonce((n) => n + 1)
+        setNote(null)
+      }
+
+      const kbChips = React.useMemo(() => {
+        const list = [{ label: t('kbChipKeyPoints'), prompt: t('kbChipKeyPointsPrompt') }]
+        if (aiItems.length >= 2) {
+          list.push({ label: t('kbChipCompare'), prompt: t('kbChipComparePrompt') })
+        }
+        list.push(
+          { label: t('kbChipDraftReport'), prompt: t('kbChipDraftReportPrompt') },
+          { label: t('kbChipOrganize'), prompt: t('kbChipOrganizePrompt') },
+        )
+        return list
+      }, [t, aiItems.length])
+
+      const fallbackKbSend = async (custom, options) => {
+        if (agentBusy) return { ok: false }
+        setAgentBusy(true)
+        try {
+          const isFollowUp = Boolean(options && options.isFollowUp && custom)
+          const fileDesc = aiItems.map((it) => `- ${it.name}${it.path ? ` (${it.path})` : ''}`).join('\n')
+          const textToSend = isFollowUp
+            ? custom
+            : `已选知识库资料：\n${fileDesc}\n\n${(custom && String(custom).trim()) || t('kbChipKeyPointsPrompt')}`
+          const send =
+            typeof hostActions.sendInlineAgentMessage === 'function'
+              ? hostActions.sendInlineAgentMessage
+              : hostActions.openAgentSession
+          return await send({
+            prompt: textToSend,
+            title: t('kbAiCollab'),
+            contextKey: `kb:${aiItems.map((i) => i.id).join(',') || 'default'}`,
+            sessionId: options && options.sessionId ? options.sessionId : '',
+            accountId: targetAccountId,
+            model: options && options.model ? options.model : null,
           })
-          .filter(Boolean)
-        if (items.length === 0) return
-        await assignItemsToFolder(batchFolderId, items, replace)
-        selection.clear()
+        } finally {
+          setAgentBusy(false)
+        }
       }
 
-      const renderFolderAssignBar = (entry) => {
-        if (!entry) return null
-        const assignedIds = foldersByItemKey.get(`${entry.itemKind}:${entry.itemId}`) || []
-        const available = folders.filter((f) => !assignedIds.includes(f.id))
-        const picked = available.some((f) => f.id === assignTargetId) ? assignTargetId : available[0] ? available[0].id : ''
-        return h(
-          'div',
-          {
-            'data-kb-folder-assign': 'true',
-            style: {
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 6,
-              padding: '8px 10px',
-              marginBottom: 12,
-              borderRadius: 'var(--dsw-radius-sm)',
-              border: '1px solid var(--dsw-alias-border-l1)',
-              background: 'var(--dsw-alias-bg-layer-2)',
-            },
-          },
-          h(
+      const handleDropOnFolder = async (folderId, event) => {
+        event.preventDefault()
+        setDragOverFolderId('')
+        const dragged = dragItemRef.current
+        dragItemRef.current = null
+        if (!dragged) return
+        setBusy(true)
+        try {
+          if (dragged.itemKind === 'folder') {
+            if (!isSelfOrDescendant(dragged.rawId, folderId)) {
+              await call('/kb/folders/move', { id: dragged.rawId, parentId: folderId === 'all' || folderId === 'unfiled' ? '' : folderId })
+            }
+          } else {
+            await call('/kb/folders/assign', {
+              folderId: folderId === 'all' || folderId === 'unfiled' ? '' : folderId,
+              items: [{ itemKind: dragged.itemKind, itemId: dragged.rawId }],
+              replace: true,
+            })
+          }
+          await load()
+        } catch (error) {
+          setNote(error.message)
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      // 递归渲染左侧文件夹 Tree
+      const renderTreeNodes = (parentId, depth) => {
+        const list = childrenByParent.get(parentId) || []
+        return list.map((folder) => {
+          const children = childrenByParent.get(folder.id) || []
+          const hasChildren = children.length > 0
+          const isExpanded = Boolean(expandedTree[folder.id])
+          const isActive = activeFolderId === folder.id
+          const isDragOver = dragOverFolderId === folder.id
+          const count = folderItemsFor(folder.id).length
+          return h(
             'div',
-            { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
-            h('span', { style: { ...styles.sectionTitle, margin: 0, fontSize: 12 } }, t('kbFolderAssignTitle')),
-            assignedIds.length === 0
-              ? h('span', { style: { ...styles.muted, margin: 0 } }, t('kbFolderNone'))
-              : assignedIds.map((fid) => {
-                  const f = folderById.get(fid)
-                  if (!f) return null
-                  return h(
+            { key: folder.id, 'data-kb-tree-node': folder.id },
+            h(
+              'div',
+              {
+                onDragOver: (event) => {
+                  event.preventDefault()
+                  setDragOverFolderId(folder.id)
+                },
+                onDragLeave: () => setDragOverFolderId((cur) => (cur === folder.id ? '' : cur)),
+                onDrop: (event) => void handleDropOnFolder(folder.id, event),
+                style: {
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  padding: `5px 6px 5px ${8 + depth * 14}px`,
+                  borderRadius: 8,
+                  cursor: 'pointer',
+                  background: isDragOver
+                    ? 'color-mix(in srgb, var(--dsw-alias-state-business-primary) 18%, transparent)'
+                    : isActive
+                      ? 'color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, transparent)'
+                      : 'transparent',
+                  color: isActive ? 'var(--dsw-alias-state-business-primary)' : 'var(--dsw-alias-label-primary)',
+                },
+              },
+              h(
+                'button',
+                {
+                  type: 'button',
+                  'aria-label': isExpanded ? t('clickToCollapse') : t('clickToExpand'),
+                  onClick: (event) => {
+                    event.stopPropagation()
+                    if (hasChildren) setExpandedTree((prev) => ({ ...prev, [folder.id]: !prev[folder.id] }))
+                  },
+                  style: {
+                    width: 16,
+                    height: 16,
+                    border: 'none',
+                    background: 'transparent',
+                    color: 'inherit',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    cursor: hasChildren ? 'pointer' : 'default',
+                    opacity: hasChildren ? 0.85 : 0.2,
+                    padding: 0,
+                    flex: 'none',
+                  },
+                },
+                h(SvgIcon, { name: isExpanded ? 'chevronDown' : 'chevronRight', size: 11 }),
+              ),
+              h(SvgIcon, { name: 'folder', size: 14 }),
+              renamingId === folder.id
+                ? h('input', {
+                    style: { ...styles.textInput, flex: 1, minWidth: 0, padding: '2px 6px', fontSize: 12 },
+                    value: renameValue,
+                    autoFocus: true,
+                    onClick: (event) => event.stopPropagation(),
+                    onChange: (event) => setRenameValue(event.target.value),
+                    onBlur: () => void commitRenameFolder(folder.id),
+                    onKeyDown: (event) => {
+                      if (event.key === 'Enter') void commitRenameFolder(folder.id)
+                      if (event.key === 'Escape') setRenamingId('')
+                    },
+                  })
+                : h(
                     'span',
                     {
-                      key: fid,
-                      style: {
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 4,
-                        padding: '1px 8px',
-                        borderRadius: 999,
-                        fontSize: 12,
-                        background: 'var(--dsw-alias-bg-base)',
-                        border: '1px solid var(--dsw-alias-border-l1)',
-                        color: 'var(--dsw-alias-label-primary)',
+                      onClick: () => {
+                        setActiveFolderId(folder.id)
+                        selection.clear()
                       },
+                      style: {
+                        flex: 1,
+                        minWidth: 0,
+                        fontSize: 12,
+                        fontWeight: isActive ? 600 : 500,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      },
+                      title: folder.name,
                     },
-                    f.name,
+                    folder.name,
+                  ),
+              h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)', flex: 'none' } }, String(count)),
+              isActive
+                ? h(
+                    'div',
+                    { style: { display: 'inline-flex', gap: 2, flex: 'none' } },
                     h(
                       'button',
                       {
                         type: 'button',
-                        title: t('kbFolderRemoveItem'),
-                        'aria-label': `${t('kbFolderRemoveItem')} ${f.name}`,
-                        disabled: busy,
-                        onClick: () => void unassignItemFromFolder(fid, entry.itemKind, entry.itemId),
-                        style: {
-                          border: 'none',
-                          background: 'transparent',
-                          color: 'var(--dsw-alias-label-secondary)',
-                          cursor: 'pointer',
-                          padding: 0,
-                          fontSize: 12,
-                          lineHeight: 1,
+                        title: t('kbNewSubfolder'),
+                        onClick: (event) => {
+                          event.stopPropagation()
+                          setNewFolderParentId(folder.id)
+                          setExpandedTree((prev) => ({ ...prev, [folder.id]: true }))
                         },
+                        style: { border: 'none', background: 'transparent', color: 'inherit', cursor: 'pointer', padding: '1px 3px', fontSize: 12 },
                       },
-                      '×',
+                      '＋',
+                    ),
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        title: t('kbFolderRename'),
+                        onClick: (event) => {
+                          event.stopPropagation()
+                          setRenamingId(folder.id)
+                          setRenameValue(folder.name)
+                        },
+                        style: { border: 'none', background: 'transparent', color: 'inherit', cursor: 'pointer', padding: '1px 3px', display: 'inline-flex' },
+                      },
+                      h(SvgIcon, { name: 'pen', size: 11 }),
+                    ),
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        title: t('kbFolderDelete'),
+                        onClick: (event) => {
+                          event.stopPropagation()
+                          setPendingFolderDelete(folder)
+                        },
+                        style: { border: 'none', background: 'transparent', color: 'var(--dsw-alias-state-error-primary)', cursor: 'pointer', padding: '1px 3px', display: 'inline-flex' },
+                      },
+                      h(SvgIcon, { name: 'trash', size: 11 }),
                     ),
                   )
-                }),
-          ),
-          available.length > 0
-            ? h(
-                'div',
-                { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
-                h(
-                  'select',
-                  {
-                    className: 'dsh-mail-select',
-                    'aria-label': t('kbFolderAssignPick'),
-                    style: { ...styles.textInput, padding: '2px 8px', maxWidth: 200 },
-                    value: picked,
-                    onChange: (event) => setAssignTargetId(event.target.value),
-                  },
-                  available.map((f) => h('option', { key: f.id, value: f.id }, f.name)),
-                ),
-                h(
-                  'button',
-                  {
-                    type: 'button',
-                    style: styles.btnSmall,
-                    disabled: busy || !picked,
-                    onClick: () => void assignItemsToFolder(picked, [entry], false),
-                  },
-                  t('kbFolderAssignAdd'),
-                ),
-              )
-            : null,
-        )
-      }
-
-      const detail = (() => {
-        if (selectedSummary) {
-          return h(
-            'div',
-            { style: styles.detail },
-            h('h2', { style: styles.msgSubject }, selectedSummary.subject || t('noSubject')),
-            h('p', { style: styles.muted }, `${selectedSummary.category || ''} · ${selectedSummary.createdAt || ''}`),
-            renderFolderAssignBar(selectedEntryMeta),
-            h('p', { style: { whiteSpace: 'pre-wrap', lineHeight: 1.7 } }, selectedSummary.summary || ''),
-          )
-        }
-        if (selectedAttachment) {
-          return h(
-            'div',
-            { style: styles.detail },
-            h('h2', { style: styles.msgSubject }, selectedAttachment.filename),
-            h('p', { style: styles.muted }, `${formatBytes(selectedAttachment.size)} · ${selectedAttachment.fetchedAt}`),
-            h(
-              'p',
-              { style: styles.muted },
-              `${t('attachmentFrom')}: ${selectedAttachment.subject || ''} · ${selectedAttachment.fromAddr || ''}`,
+                : null,
             ),
-            renderFolderAssignBar(selectedEntryMeta),
-            busy ? h('p', { style: styles.muted }, t('loading')) : null,
-            preview ? h('pre', { style: styles.textBlock }, preview) : h('p', { style: styles.muted }, t('kbNoText')),
+            hasChildren && isExpanded ? renderTreeNodes(folder.id, depth + 1) : null,
           )
-        }
-        return h(DetailPane, { t, titleKey: 'kbDetailTitle', hintKey: 'kbDetailHint' })
-      })()
-
-      /** 删除本地文件副本或一条总结（元数据/邮件保留）。 */
-      const deleteEntry = async () => {
-        if (!pendingDelete) return
-        setBusy(true)
-        try {
-          const endpoint = pendingDelete.kind === 'summary' ? '/summary/delete' : '/attachments/delete'
-          await call(endpoint, { id: pendingDelete.id })
-          setPendingDelete(null)
-          setSelected('')
-          setPreview(null)
-          setNote(pendingDelete.kind === 'summary' ? t('kbSummaryDeleted') : t('kbDeleted'))
-          await load()
-        } catch (error) {
-          setNote(error.message)
-        } finally {
-          setBusy(false)
-        }
+        })
       }
 
-      const renderFolderTagsInline = (folderIds) => {
-        if (!folderIds || folderIds.length === 0) return null
-        return h(
-          'span',
-          { style: { display: 'inline-flex', gap: 4, flexWrap: 'wrap', marginTop: 2 } },
-          folderIds.slice(0, 3).map((fid) => {
-            const f = folderById.get(fid)
-            if (!f) return null
-            return h(
-              'span',
-              {
-                key: fid,
-                style: {
-                  fontSize: 10,
-                  padding: '0 6px',
-                  borderRadius: 999,
-                  background: 'var(--dsw-alias-bg-layer-2)',
-                  border: '1px solid var(--dsw-alias-border-l1)',
-                  color: 'var(--dsw-alias-label-secondary)',
-                },
-              },
-              f.name,
-            )
-          }),
-        )
-      }
-
-      const renderItemRow = (item, { showCheckbox = false, removableFromFolderId = '' } = {}) =>
-        h(
-          'div',
-          {
-            key: item.id,
-            draggable: true,
-            onDragStart: (event) => {
-              const payload = { itemKind: item.itemKind, itemId: item.rawId }
-              dragItemRef.current = payload
-              try {
-                if (event.dataTransfer) {
-                  event.dataTransfer.setData('application/x-dsh-kb-item', JSON.stringify(payload))
-                  event.dataTransfer.effectAllowed = 'copyMove'
-                }
-              } catch {
-                // ignore
-              }
-            },
-            onDragEnd: () => {
-              dragItemRef.current = null
-              setDragOverFolderId('')
-            },
-            style: { display: 'flex', alignItems: 'center' },
-          },
-          showCheckbox
-            ? h(
-                'span',
-                { style: styles.selectCell },
-                h('input', {
-                  type: 'checkbox',
-                  checked: selection.has(item.id),
-                  onChange: () => selection.toggle(item.id),
-                  'aria-label': item.title,
-                }),
-              )
-            : null,
-          h(
-            'button',
-            {
-              type: 'button',
-              'aria-pressed': selected === item.id,
-              onClick: () => selectItem(item.id),
-              style:
-                selected === item.id
-                  ? { ...styles.listItem, flex: 1, background: 'var(--dsw-alias-interactive-bg-hover)' }
-                  : { ...styles.listItem, flex: 1 },
-            },
-            h('span', null, item.title),
-            item.meta ? h('span', { style: styles.listItemMeta }, item.meta) : null,
-            renderFolderTagsInline(item.folderIds),
-          ),
-          removableFromFolderId
-            ? h(
-                'button',
-                {
-                  type: 'button',
-                  title: t('kbFolderRemoveItem'),
-                  style: {
-                    ...styles.btnSmall,
-                    alignSelf: 'center',
-                    flex: 'none',
-                    padding: '2px 7px',
-                    margin: '0 2px',
-                    fontSize: 11,
-                    lineHeight: '18px',
-                  },
-                  disabled: busy,
-                  onClick: () => void unassignItemFromFolder(removableFromFolderId, item.itemKind, item.rawId),
-                },
-                t('kbFolderRemoveItem'),
-              )
-            : null,
-          item.deletable
-            ? h(
-                'button',
-                {
-                  type: 'button',
-                  title: item.kind === 'summary' ? t('kbDeleteSummary') : t('kbDeleteFile'),
-                  style: {
-                    ...styles.btnSmall,
-                    alignSelf: 'center',
-                    flex: 'none',
-                    padding: '2px 8px',
-                    margin: '0 8px 0 4px',
-                    fontSize: 11,
-                    lineHeight: '18px',
-                  },
-                  onClick: () =>
-                    setPendingDelete({
-                      id: item.id.slice(item.id.indexOf(':') + 1),
-                      kind: item.kind,
-                      title: item.title,
-                    }),
-                },
-                '删除',
-              )
-            : null,
-        )
-
-      const viewSwitcher = h(
+      const leftNavPane = h(
         'div',
         {
+          'data-kb-left': viewMode,
+          'data-kb-folder-view': viewMode === 'folder' ? 'true' : undefined,
           style: {
-            padding: '8px 10px',
-            borderBottom: '0.5px solid var(--dsw-alias-border-l1)',
+            display: 'flex',
+            flexDirection: 'column',
+            flex: 1,
+            minHeight: 0,
             background: 'var(--dsw-alias-bg-layer-1)',
-            flex: 'none',
           },
         },
         h(
           'div',
           {
-            className: 'dm-segmented',
-            role: 'tablist',
-            'aria-label': t('knowledge'),
-            style: { width: '100%' },
+            style: {
+              padding: '10px 10px 8px',
+              borderBottom: '0.5px solid var(--dsw-alias-border-l1)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+              flex: 'none',
+            },
           },
-          [
-            { id: 'type', label: t('kbViewByType'), icon: 'book' },
-            { id: 'folder', label: t('kbViewByFolder'), icon: 'folder' },
-          ].map((tab) => {
-            const active = viewMode === tab.id
-            return h(
+          h(
+            'div',
+            { className: 'dm-segmented', role: 'tablist', 'aria-label': t('knowledge'), style: { width: '100%' } },
+            h(
               'button',
               {
-                key: tab.id,
                 type: 'button',
                 role: 'tab',
                 className: 'dm-seg-btn',
-                'aria-selected': active ? 'true' : 'false',
-                onClick: () => switchViewMode(tab.id),
                 style: { flex: 1 },
+                'aria-selected': viewMode === 'type' ? 'true' : 'false',
+                onClick: () => switchViewMode('type'),
               },
-              h(SvgIcon, { name: tab.icon, size: 13 }),
-              tab.label,
-            )
-          }),
+              h(SvgIcon, { name: 'book', size: 13 }),
+              t('kbViewByType'),
+            ),
+            h(
+              'button',
+              {
+                type: 'button',
+                role: 'tab',
+                className: 'dm-seg-btn',
+                style: { flex: 1 },
+                'aria-selected': viewMode === 'folder' ? 'true' : 'false',
+                onClick: () => switchViewMode('folder'),
+              },
+              h(SvgIcon, { name: 'folder', size: 13 }),
+              t('kbViewByFolder'),
+            ),
+          ),
+          viewMode === 'folder'
+            ? h(
+                'form',
+                {
+                  onSubmit: (event) => {
+                    event.preventDefault()
+                    void createFolder()
+                  },
+                  style: { display: 'flex', gap: 6 },
+                },
+                h('input', {
+                  style: { ...styles.textInput, flex: 1, minWidth: 0, padding: '5px 8px', fontSize: 12 },
+                  value: newFolderName,
+                  placeholder:
+                    newFolderParentId && folderById.has(newFolderParentId)
+                      ? `${t('kbNewSubfolder')} (${folderById.get(newFolderParentId).name})`
+                      : t('kbFolderNamePlaceholder'),
+                  onChange: (event) => setNewFolderName(event.target.value),
+                }),
+                h(
+                  'button',
+                  { type: 'submit', className: 'dm-btn', style: styles.btnSmall, disabled: busy || !newFolderName.trim() },
+                  t('kbFolderCreate'),
+                ),
+              )
+            : null,
+        ),
+        h(
+          'div',
+          { style: { flex: 1, minHeight: 0, overflowY: 'auto', padding: '8px 6px', display: 'flex', flexDirection: 'column', gap: 2 } },
+          viewMode === 'type'
+            ? typeBuckets.map((bucket) => {
+                const active = activeType === bucket.id
+                return h(
+                  'button',
+                  {
+                    key: bucket.id,
+                    type: 'button',
+                    className: 'dm-nav-item',
+                    'data-kb-type-btn': bucket.id,
+                    'aria-selected': active,
+                    onClick: () => {
+                      setActiveType(bucket.id)
+                      selection.clear()
+                    },
+                  },
+                  h(SvgIcon, { name: bucket.icon, size: 15 }),
+                  h('span', { style: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, bucket.label),
+                  h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' } }, String(bucket.items.length)),
+                )
+              })
+            : [
+                h(
+                  'button',
+                  {
+                    key: 'all',
+                    type: 'button',
+                    className: 'dm-nav-item',
+                    'data-kb-tree-root': 'all',
+                    'aria-selected': activeFolderId === 'all',
+                    onClick: () => {
+                      setActiveFolderId('all')
+                      setNewFolderParentId('')
+                      selection.clear()
+                    },
+                    onDragOver: (e) => {
+                      e.preventDefault()
+                      setDragOverFolderId('all')
+                    },
+                    onDrop: (e) => void handleDropOnFolder('all', e),
+                  },
+                  h(SvgIcon, { name: 'book', size: 15 }),
+                  h('span', { style: { flex: 1 } }, t('kbFolderAll')),
+                  h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' } }, String(allUnifiedItems.length)),
+                ),
+                h(
+                  'button',
+                  {
+                    key: 'unfiled',
+                    type: 'button',
+                    className: 'dm-nav-item',
+                    'data-kb-tree-root': 'unfiled',
+                    'aria-selected': activeFolderId === 'unfiled',
+                    onClick: () => {
+                      setActiveFolderId('unfiled')
+                      setNewFolderParentId('')
+                      selection.clear()
+                    },
+                    onDragOver: (e) => {
+                      e.preventDefault()
+                      setDragOverFolderId('unfiled')
+                    },
+                    onDrop: (e) => void handleDropOnFolder('unfiled', e),
+                  },
+                  h(SvgIcon, { name: 'folder', size: 15 }),
+                  h('span', { style: { flex: 1 } }, t('kbFolderUnfiled')),
+                  h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' } }, String(unfiledItems.length)),
+                ),
+                h('div', { key: 'sep', style: { height: 1, background: 'var(--dsw-alias-border-l1)', margin: '6px 4px' } }),
+                ...renderTreeNodes('', 0),
+              ],
         ),
       )
 
-      const handleFolderDrop = (folderId) => (event) => {
-        event.preventDefault()
-        setDragOverFolderId('')
-        let payload = dragItemRef.current
-        try {
-          const raw = event.dataTransfer && event.dataTransfer.getData('application/x-dsh-kb-item')
-          if (raw) payload = JSON.parse(raw)
-        } catch {
-          // fallback to ref
-        }
-        if (payload && payload.itemKind && payload.itemId) {
-          void assignItemsToFolder(folderId, [payload], false)
-        }
-      }
-
-      const folderViewBody = h(
+      const topToolbar = h(
         'div',
-        { 'data-kb-folder-view': 'true', style: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 } },
-        // 新建文件夹输入条
+        {
+          'data-kb-toolbar': 'true',
+          style: {
+            flex: 'none',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+            padding: '8px 12px',
+            borderBottom: '0.5px solid var(--dsw-alias-border-l1)',
+            background: 'var(--dsw-alias-bg-layer-1)',
+            flexWrap: 'wrap',
+          },
+        },
+        moveMode && viewMode === 'folder'
+          ? [
+              h(
+                'select',
+                {
+                  key: 'move-target',
+                  className: 'dsh-mail-select',
+                  style: { ...styles.textInput, width: 200, padding: '4px 8px', fontSize: 12 },
+                  value: moveTargetId,
+                  onChange: (event) => setMoveTargetId(event.target.value),
+                },
+                h('option', { value: '' }, t('kbMoveRoot')),
+                validMoveTargets.map((f) => h('option', { key: f.id, value: f.id }, f.name)),
+              ),
+              h(
+                'button',
+                {
+                  key: 'move-apply',
+                  type: 'button',
+                  className: 'dm-btn-primary',
+                  style: { ...styles.btnSmall, padding: '4px 12px' },
+                  disabled: busy || selectedEntries.length === 0,
+                  onClick: applyMoveSelected,
+                },
+                t('kbMoveApply'),
+              ),
+              h(
+                'button',
+                {
+                  key: 'move-cancel',
+                  type: 'button',
+                  className: 'dm-btn',
+                  style: styles.btnSmall,
+                  onClick: () => setMoveMode(false),
+                },
+                t('cancel'),
+              ),
+            ]
+          : [
+              h(
+                'button',
+                {
+                  key: 'select-all',
+                  type: 'button',
+                  className: 'dm-btn',
+                  'data-kb-select-all': 'true',
+                  style: styles.btnSmall,
+                  disabled: allVisibleEntries.length === 0,
+                  onClick: () => selection.toggleAll(allVisibleEntries.map((e) => e.id)),
+                },
+                t('kbSelectAll'),
+              ),
+              h(
+                'button',
+                {
+                  key: 'delete',
+                  type: 'button',
+                  className: 'dm-btn',
+                  'data-kb-delete': 'true',
+                  style: styles.dangerBtn,
+                  disabled: busy || selectedEntries.length === 0,
+                  onClick: () => setPendingDeleteItems(selectedEntries),
+                },
+                h(SvgIcon, { name: 'trash', size: 12 }),
+                t('deleteMail'),
+              ),
+              viewMode === 'folder'
+                ? h(
+                    'button',
+                    {
+                      key: 'move',
+                      type: 'button',
+                      className: 'dm-btn',
+                      'data-kb-move': 'true',
+                      style: styles.btnSmall,
+                      disabled: busy || selectedEntries.length === 0,
+                      onClick: () => {
+                        setMoveTargetId('')
+                        setMoveMode(true)
+                      },
+                    },
+                    h(SvgIcon, { name: 'folder', size: 12 }),
+                    t('kbMoveTo'),
+                  )
+                : null,
+              h(
+                'button',
+                {
+                  key: 'ai',
+                  type: 'button',
+                  className: selectedFileEntries.length > 0 ? 'dm-btn-primary' : 'dm-btn',
+                  'data-kb-ai-collab': 'true',
+                  style:
+                    selectedFileEntries.length > 0
+                      ? { ...styles.btnSmall, padding: '4px 10px' }
+                      : { ...styles.btnSmall, opacity: 0.45, cursor: 'not-allowed' },
+                  disabled: selectedFileEntries.length === 0,
+                  title: selectedFileEntries.length > 0 ? t('kbAiCollab') : t('kbAiCollabNeedSelect'),
+                  onClick: () => startAiCollabWithItems(selectedFileEntries),
+                },
+                h(SvgIcon, { name: 'sparkles', size: 12 }),
+                t('kbAiCollab'),
+              ),
+              h(
+                'button',
+                {
+                  key: 'clear',
+                  type: 'button',
+                  className: 'dm-btn',
+                  'data-kb-clear': 'true',
+                  style: styles.btnSmall,
+                  disabled: selection.count === 0,
+                  onClick: () => selection.clear(),
+                },
+                t('kbClearSelection'),
+              ),
+            ],
+        h('span', { style: styles.spacer }),
         h(
           'div',
-          {
-            style: {
-              display: 'flex',
-              gap: 6,
-              padding: '8px 10px',
-              borderBottom: '1px solid var(--dsw-alias-border-l1)',
-              flex: 'none',
-            },
-          },
-          h('input', {
-            type: 'text',
-            value: newFolderName,
-            placeholder: t('kbFolderNamePlaceholder'),
-            'aria-label': t('kbFolderNamePlaceholder'),
-            style: { ...styles.textInput, flex: 1, minWidth: 0, padding: '4px 8px' },
-            onChange: (event) => setNewFolderName(event.target.value),
-            onKeyDown: (event) => {
-              if (event.key === 'Enter') {
-                event.preventDefault()
-                void createFolder()
-              }
-            },
-          }),
-          h(
-            'button',
-            {
-              type: 'button',
-              style: styles.btnSmall,
-              disabled: busy || !newFolderName.trim(),
-              onClick: () => void createFolder(),
-            },
-            t('kbFolderCreate'),
+          { className: 'dm-segmented', role: 'tablist', 'data-kb-display-modes': 'true' },
+          [
+            { id: 'details', icon: 'listView', label: t('kbViewDetails') },
+            { id: 'large', icon: 'gridLarge', label: t('kbViewLarge') },
+            { id: 'medium', icon: 'gridMedium', label: t('kbViewMedium') },
+            { id: 'small', icon: 'gridSmall', label: t('kbViewSmall') },
+          ].map((mode) =>
+            h(
+              'button',
+              {
+                key: mode.id,
+                type: 'button',
+                role: 'tab',
+                className: 'dm-seg-btn',
+                'data-kb-display-mode': mode.id,
+                'aria-selected': displayMode === mode.id,
+                title: mode.label,
+                onClick: () => switchDisplayMode(mode.id),
+                style: { display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 8px' },
+              },
+              h(SvgIcon, { name: mode.icon, size: 13 }),
+              h('span', { style: { fontSize: 11 } }, mode.label),
+            ),
           ),
         ),
-        // 文件夹导航列表（支持拖拽归类）
-        h(
-          'div',
-          {
+      )
+
+      const renderEntryVisual = (entry, iconSize) => {
+        if (
+          entry.itemKind === 'attachment' &&
+          fileKind(entry.title) === 'images' &&
+          (displayMode === 'large' || displayMode === 'medium')
+        ) {
+          return h('img', {
+            src: `${API}/attachments/raw?id=${encodeURIComponent(entry.rawId)}`,
+            alt: entry.title,
             style: {
-              borderBottom: '1px solid var(--dsw-alias-border-l1)',
-              padding: '6px 8px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 2,
-              maxHeight: 220,
-              overflowY: 'auto',
-              flex: 'none',
+              width: displayMode === 'large' ? 76 : 52,
+              height: displayMode === 'large' ? 58 : 42,
+              objectFit: 'cover',
+              borderRadius: 8,
+              border: '0.5px solid var(--dsw-alias-border-l1)',
             },
-          },
-          [
-            { id: 'all', name: t('kbFolderAll'), count: allUnifiedItems.length, system: true },
-            { id: 'unfiled', name: t('kbFolderUnfiled'), count: unfiledItems.length, system: true },
-            ...folders.map((f) => ({ id: f.id, name: f.name, count: folderItemsFor(f.id).length, system: false })),
-          ].map((entry) => {
-            const isActive = activeFolderId === entry.id
-            const isDragOver = !entry.system && dragOverFolderId === entry.id
-            const isRenaming = !entry.system && renamingId === entry.id
-            return h(
-              'div',
-              {
-                key: entry.id,
-                onDragOver: entry.system
-                  ? undefined
-                  : (event) => {
-                      event.preventDefault()
-                      if (dragOverFolderId !== entry.id) setDragOverFolderId(entry.id)
-                    },
-                onDragLeave: entry.system
-                  ? undefined
-                  : () => {
-                      if (dragOverFolderId === entry.id) setDragOverFolderId('')
-                    },
-                onDrop: entry.system ? undefined : handleFolderDrop(entry.id),
-                style: {
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 4,
-                  borderRadius: 'var(--dsw-radius-sm)',
-                  padding: '2px 4px',
-                  background: isDragOver
-                    ? 'var(--dsw-alias-interactive-bg-active)'
-                    : isActive
-                      ? 'var(--dsw-alias-interactive-bg-hover)'
-                      : 'transparent',
-                  border: isDragOver ? '1px dashed var(--dsw-alias-state-business-primary)' : '1px solid transparent',
-                },
-              },
-              isRenaming
-                ? h(
-                    'div',
-                    { style: { display: 'flex', alignItems: 'center', gap: 4, flex: 1 } },
-                    h('input', {
-                      type: 'text',
-                      value: renameValue,
-                      style: { ...styles.textInput, flex: 1, minWidth: 0, padding: '2px 6px', fontSize: 12 },
-                      onChange: (event) => setRenameValue(event.target.value),
-                      onKeyDown: (event) => {
-                        if (event.key === 'Enter') {
-                          event.preventDefault()
-                          void submitRename(entry.id)
-                        } else if (event.key === 'Escape') {
-                          setRenamingId('')
-                        }
-                      },
-                    }),
-                    h(
-                      'button',
-                      { type: 'button', style: styles.btnSmall, disabled: busy, onClick: () => void submitRename(entry.id) },
-                      t('save'),
-                    ),
-                    h(
-                      'button',
-                      { type: 'button', style: styles.btnSmall, onClick: () => setRenamingId('') },
-                      t('cancel'),
-                    ),
-                  )
-                : [
-                    h(
-                      'button',
-                      {
-                        key: 'select',
-                        type: 'button',
-                        'aria-pressed': isActive ? 'true' : 'false',
-                        onClick: () => {
-                          setActiveFolderId(entry.id)
-                          selection.clear()
-                        },
-                        style: {
-                          flex: 1,
-                          minWidth: 0,
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 6,
-                          border: 'none',
-                          background: 'transparent',
-                          color: 'var(--dsw-alias-label-primary)',
-                          fontWeight: isActive ? 600 : 400,
-                          fontSize: 12,
-                          textAlign: 'left',
-                          cursor: 'pointer',
-                          padding: '3px 4px',
-                        },
-                      },
-                      h(
-                        'span',
-                        { style: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
-                        entry.name,
-                      ),
-                      h('span', { style: styles.listCount }, String(entry.count)),
-                    ),
-                    !entry.system
-                      ? h(
-                          'button',
-                          {
-                            key: 'rename',
-                            type: 'button',
-                            title: t('kbFolderRename'),
-                            style: { ...styles.btnSmall, padding: '1px 6px', fontSize: 11 },
-                            onClick: () => {
-                              setRenamingId(entry.id)
-                              setRenameValue(entry.name)
-                            },
-                          },
-                          t('kbFolderRename'),
-                        )
-                      : null,
-                    !entry.system
-                      ? h(
-                          'button',
-                          {
-                            key: 'del',
-                            type: 'button',
-                            title: t('kbFolderDelete'),
-                            style: { ...styles.btnSmall, padding: '1px 6px', fontSize: 11 },
-                            onClick: () => setPendingFolderDelete({ id: entry.id, name: entry.name }),
-                          },
-                          '×',
-                        )
-                      : null,
-                  ],
-            )
-          }),
-        ),
-        // 批量归类工具条（选中条目 + 至少有一个自定义文件夹时可用）
-        folders.length > 0
+          })
+        }
+        return h(SvgIcon, { name: kbIconForItem(entry), size: iconSize })
+      }
+
+      const fileAreaNode = h(
+        'div',
+        {
+          'data-kb-files-area': displayMode,
+          style: { flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', background: 'var(--dsw-alias-bg-base)' },
+        },
+        viewMode === 'folder' && breadcrumbs.length > 0
           ? h(
               'div',
               {
@@ -10235,126 +12216,244 @@ window.__ModuleLoader__.load({
                   display: 'flex',
                   alignItems: 'center',
                   gap: 6,
-                  padding: '6px 10px',
-                  borderBottom: '1px solid var(--dsw-alias-border-l1)',
-                  flexWrap: 'wrap',
+                  padding: '6px 12px',
+                  fontSize: 12,
+                  color: 'var(--dsw-alias-label-secondary)',
+                  borderBottom: '0.5px solid var(--dsw-alias-border-l1)',
                   flex: 'none',
+                  flexWrap: 'wrap',
                 },
               },
-              selectionTop({ t, selection, allIds: activeFolderItems.map((it) => it.id) }),
-              h(
-                'select',
-                {
-                  className: 'dsh-mail-select',
-                  'aria-label': t('kbFolderBatchLabel'),
-                  style: { ...styles.textInput, padding: '2px 6px', flex: 1, minWidth: 90, fontSize: 12 },
-                  value: batchFolderId,
-                  onChange: (event) => setBatchFolderId(event.target.value),
-                },
-                h('option', { value: '' }, t('kbFolderAssignPick')),
-                folders.map((f) => h('option', { key: f.id, value: f.id }, f.name)),
-              ),
-              h(
-                'button',
-                {
-                  type: 'button',
-                  style: styles.btnSmall,
-                  disabled: busy || selection.count === 0 || !batchFolderId,
-                  onClick: () => void batchAssign(false),
-                },
-                t('kbFolderAssignAdd'),
-              ),
-              h(
-                'button',
-                {
-                  type: 'button',
-                  style: styles.btnSmall,
-                  disabled: busy || selection.count === 0 || !batchFolderId,
-                  onClick: () => void batchAssign(true),
-                },
-                t('kbFolderAssignMove'),
-              ),
-            )
-          : null,
-        // 当前文件夹下的条目列表
-        h(
-          'div',
-          { style: { flex: 1, minHeight: 0, overflowY: 'auto' } },
-          activeFolderItems.length === 0
-            ? h(Empty, { title: t('kbFolderEmpty'), hint: t('kbFolderEmptyHint') })
-            : activeFolderItems.map((item) =>
-                renderItemRow(item, {
-                  showCheckbox: folders.length > 0,
-                  removableFromFolderId: activeFolderId !== 'all' && activeFolderId !== 'unfiled' ? activeFolderId : '',
-                }),
-              ),
-        ),
-      )
-
-      // 左列：顶部模式切换 + 按类型分类（可折叠）或 文件夹视图
-      const listColumn = h(
-        'div',
-        { style: { ...styles.listColumn, display: 'flex', flexDirection: 'column', overflow: 'hidden' } },
-        viewSwitcher,
-        viewMode === 'folder'
-          ? folderViewBody
-          : h(
-              'div',
-              { style: { flex: 1, minHeight: 0, overflowY: 'auto' } },
-              groups.map((group) => {
-                const isCollapsed = collapsed[group.id] === true
-                return h(
-                  'div',
-                  { key: group.id },
+              breadcrumbs.map((crumb, idx) =>
+                h(
+                  React.Fragment,
+                  { key: crumb.id },
+                  idx > 0 ? h('span', { style: { opacity: 0.45 } }, '/') : null,
                   h(
                     'button',
                     {
                       type: 'button',
-                      onClick: () => setCollapsed((prev) => ({ ...prev, [group.id]: !isCollapsed })),
-                      'aria-expanded': isCollapsed ? 'false' : 'true',
+                      onClick: () => {
+                        setActiveFolderId(crumb.id)
+                        selection.clear()
+                      },
                       style: {
-                        ...styles.listHead,
-                        width: '100%',
                         border: 'none',
-                        cursor: 'pointer',
                         background: 'transparent',
+                        padding: '2px 4px',
+                        borderRadius: 5,
+                        cursor: 'pointer',
+                        color: idx === breadcrumbs.length - 1 ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-secondary)',
+                        fontWeight: idx === breadcrumbs.length - 1 ? 600 : 400,
+                        fontSize: 12,
                       },
                     },
-                    h('span', { style: { fontSize: 11, marginRight: 6 } }, isCollapsed ? '▸' : '▾'),
-                    group.title,
+                    crumb.name,
                   ),
-                  isCollapsed
-                    ? null
-                    : group.items.length === 0
-                      ? h('p', { style: { ...styles.muted, padding: '8px 16px', margin: 0 } }, t('emptyList'))
-                      : group.items.map((item) => renderItemRow(item)),
-                )
-              }),
-            ),
-        note ? h('p', { style: { ...styles.muted, padding: '6px 16px', margin: 0, flex: 'none' } }, note) : null,
+                ),
+              ),
+            )
+          : null,
+        note
+          ? h('div', { style: { padding: '6px 12px', fontSize: 12, color: 'var(--dsw-alias-state-business-primary)', borderBottom: '0.5px solid var(--dsw-alias-border-l1)' } }, note)
+          : null,
+        allVisibleEntries.length === 0
+          ? h(Empty, { title: t('kbEmpty'), hint: t('kbDoubleClickHint') })
+          : displayMode === 'details'
+            ? h(
+                'table',
+                { className: 'dm-kb-table' },
+                h(
+                  'thead',
+                  null,
+                  h(
+                    'tr',
+                    null,
+                    h('th', { style: { width: 32 } }, ''),
+                    h('th', null, t('kbColName')),
+                    h('th', { style: { width: 130 } }, t('kbColType')),
+                    h('th', { style: { width: 180 } }, t('kbColSource')),
+                    h('th', { style: { width: 140 } }, t('kbColDate')),
+                  ),
+                ),
+                h(
+                  'tbody',
+                  null,
+                  allVisibleEntries.map((entry) => {
+                    const checked = selection.has(entry.id)
+                    const folderNames =
+                      entry.folderIds && entry.folderIds.length > 0
+                        ? entry.folderIds.map((fid) => (folderById.get(fid) && folderById.get(fid).name) || '').filter(Boolean).join(', ')
+                        : entry.sourceLabel
+                    return h(
+                      'tr',
+                      {
+                        key: entry.id,
+                        className: checked ? 'dm-kb-row-selected' : undefined,
+                        draggable: true,
+                        onDragStart: () => {
+                          dragItemRef.current = entry
+                        },
+                        onClick: () => selection.toggle(entry.id),
+                        onDoubleClick: () => openPreview(entry),
+                      },
+                      h(
+                        'td',
+                        { onClick: (e) => e.stopPropagation() },
+                        h('input', {
+                          type: 'checkbox',
+                          checked,
+                          onChange: () => selection.toggle(entry.id),
+                        }),
+                      ),
+                      h(
+                        'td',
+                        null,
+                        h(
+                          'div',
+                          { style: { display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 } },
+                          h(SvgIcon, { name: kbIconForItem(entry), size: 15 }),
+                          h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 500 } }, entry.title),
+                        ),
+                      ),
+                      h('td', { style: { color: 'var(--dsw-alias-label-secondary)' } }, `${entry.typeLabel} · ${entry.sizeLabel}`),
+                      h('td', { style: { color: 'var(--dsw-alias-label-secondary)', maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, folderNames || '—'),
+                      h('td', { style: { color: 'var(--dsw-alias-label-tertiary)', fontSize: 11 } }, entry.dateLabel || '—'),
+                    )
+                  }),
+                ),
+              )
+            : h(
+                'div',
+                {
+                  className:
+                    displayMode === 'large'
+                      ? 'dm-kb-grid-large'
+                      : displayMode === 'medium'
+                        ? 'dm-kb-grid-medium'
+                        : 'dm-kb-grid-small',
+                },
+                allVisibleEntries.map((entry) => {
+                  const checked = selection.has(entry.id)
+                  const isSmall = displayMode === 'small'
+                  return h(
+                    'div',
+                    {
+                      key: entry.id,
+                      className: `dm-kb-tile${isSmall ? ' dm-kb-tile-small' : ''}${checked ? ' dm-kb-tile-selected' : ''}`,
+                      draggable: true,
+                      onDragStart: () => {
+                        dragItemRef.current = entry
+                      },
+                      onClick: () => selection.toggle(entry.id),
+                      onDoubleClick: () => openPreview(entry),
+                      title: entry.title,
+                    },
+                    h('input', {
+                      type: 'checkbox',
+                      checked,
+                      onClick: (e) => e.stopPropagation(),
+                      onChange: () => selection.toggle(entry.id),
+                      style: isSmall ? { flex: 'none' } : { position: 'absolute', top: 8, left: 8 },
+                    }),
+                    renderEntryVisual(entry, displayMode === 'large' ? 36 : displayMode === 'medium' ? 28 : 16),
+                    h(
+                      'div',
+                      {
+                        style: isSmall
+                          ? { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 }
+                          : { width: '100%', textAlign: 'center', display: 'flex', flexDirection: 'column', gap: 2 },
+                      },
+                      h(
+                        'span',
+                        {
+                          style: {
+                            fontSize: 12,
+                            fontWeight: 500,
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                            display: 'block',
+                          },
+                        },
+                        entry.title,
+                      ),
+                      !isSmall
+                        ? h(
+                            'span',
+                            { style: { fontSize: 10, color: 'var(--dsw-alias-label-tertiary)' } },
+                            entry.sizeLabel || entry.typeLabel,
+                          )
+                        : null,
+                    ),
+                  )
+                }),
+              ),
       )
 
-      const content = h(SplitPane, {
-        storageKey: 'knowledge',
-        spec: PANE_SPEC,
-        label: t('resize'),
-        left: listColumn,
-        right: detail,
-      })
+      const rightMainPane = h(
+        'div',
+        { style: { flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' } },
+        topToolbar,
+        fileAreaNode,
+      )
+
+      const rightSideNode =
+        rightSplitMode === 'preview' && previewItem
+          ? h(KbFilePreviewPane, {
+              t,
+              item: previewItem,
+              onClose: () => {
+                setRightSplitMode(null)
+                setPreviewItem(null)
+              },
+              onAskAi: (entry) => startAiCollabWithItems([entry]),
+            })
+          : rightSplitMode === 'ai'
+            ? h(AgentMailComposer, {
+                t,
+                contextKind: 'knowledge',
+                kbItems: aiItems,
+                kbAttachNonce,
+                onFilesAttached: (res) => {
+                  if (res && res.ok) setNote(t('kbAiAttachedNotice'))
+                },
+                contextKey: `kb:${aiItems.map((i) => i.id).join(',') || 'default'}`,
+                accountId: targetAccountId,
+                onSend: fallbackKbSend,
+                sending: agentBusy,
+                layout: 'side',
+                onCollapse: () => setRightSplitMode(null),
+                title: `${t('kbAiCollab')} (${aiItems.length})`,
+                chips: kbChips,
+              })
+            : null
 
       return h(
         'div',
         { style: { display: 'flex', flex: 1, minHeight: 0 } },
-        content,
-        pendingDelete
+        h(SplitPane, {
+          storageKey: 'knowledge',
+          spec: PANE_SPEC,
+          label: t('resize'),
+          left: leftNavPane,
+          right: h(AgentSplitPane, {
+            t,
+            open: Boolean(rightSplitMode && rightSideNode),
+            storageKey: 'agentSideKnowledge',
+            main: rightMainPane,
+            agent: rightSideNode,
+          }),
+        }),
+        pendingDeleteItems
           ? h(ConfirmDialog, {
               t,
               title: t('kbDeleteConfirmTitle'),
-              body: `${pendingDelete.title || ''} · ${t('kbDeleteConfirmBody')}`,
+              body: `${pendingDeleteItems.map((e) => e.title).slice(0, 3).join(', ')}${pendingDeleteItems.length > 3 ? ` (+${pendingDeleteItems.length - 3})` : ''} · ${t('kbDeleteConfirmBody')}`,
               confirmLabel: t('deleteMail'),
               busy,
-              onCancel: () => setPendingDelete(null),
-              onConfirm: deleteEntry,
+              onCancel: () => setPendingDeleteItems(null),
+              onConfirm: confirmDeleteSelected,
             })
           : null,
         pendingFolderDelete
@@ -11519,27 +13618,105 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function SettingsView({ t, status, onRefresh }) {
-      const modelCtx = React.useContext(ModelCatalogContext)
+    const SETTINGS_CATEGORIES = [
+      { id: 'general', labelKey: 'settingsCatGeneral', icon: 'sliders' },
+      { id: 'accounts', labelKey: 'settingsCatAccounts', icon: 'users' },
+      { id: 'ai', labelKey: 'settingsCatAi', icon: 'sparkles' },
+      { id: 'storage', labelKey: 'settingsCatStorage', icon: 'database' },
+      { id: 'status', labelKey: 'settingsCatStatus', icon: 'activity' },
+    ]
+
+    function SettingsView({ t, status, onRefresh, initialCategory = 'general' }) {
+      const [category, setCategory] = React.useState(initialCategory || 'general')
       const core = (status && status.core) || {}
       const accounts = (status && status.accounts) || []
       const autoTriage = (status && status.autoTriage) || {}
       const coreOk = core.state === 'ready'
-      const autoTriageSummary = autoTriage.enabled
-        ? autoTriage.attached
-          ? `${t('autoTriageAttached')} (${autoTriage.scheduleId || '—'} · ${t('autoTriageSubmitted')} ${autoTriage.submittedCount ?? 0})`
-          : t('autoTriageWaitingSchedule')
-        : t('autoTriageDisabled')
       const idleValue = (status && status.idle && status.idle.lastEventAt) || t('idleWaiting')
-      const defaultModelObj = normalizeModelSelection(status && status.defaultModel)
-      const defaultModelSummary = defaultModelObj
-        ? formatModelLabel(modelCtx && modelCtx.catalog, defaultModelObj) +
-          (defaultModelObj.reasoningEffort ? ` · ${defaultModelObj.reasoningEffort}` : '')
-        : t('defaultModelFollowDsh')
-      return h(
-        'div',
-        { style: styles.reading },
-        h(
+      const [addAccountOpen, setAddAccountOpen] = React.useState(() => accounts.length === 0)
+
+      React.useEffect(() => {
+        if (accounts.length === 0) setAddAccountOpen(true)
+      }, [accounts.length])
+
+      const renderCategoryBody = () => {
+        if (category === 'general') {
+          return h(
+            'div',
+            { className: 'dm-card', style: { ...styles.card, ...styles.settingsBox } },
+            h('p', { style: styles.sectionTitle }, t('settingsCatGeneral')),
+            h('p', { style: { ...styles.sectionHead, marginTop: 4 } }, t('settingsSync')),
+            h(SyncIntervalField, { t, status, onRefresh }),
+            h('p', { style: styles.sectionHead }, t('workspaceTitle')),
+            h(WorkspaceField, { t, onRefresh }),
+          )
+        }
+        if (category === 'accounts') {
+          return h(
+            React.Fragment,
+            null,
+            h(
+              'div',
+              { className: 'dm-card', style: { ...styles.card, ...styles.settingsBox } },
+              h(
+                'div',
+                { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 10 } },
+                h('p', { style: { ...styles.sectionTitle, margin: 0 } }, t('settingsAccounts')),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: addAccountOpen ? 'dm-btn' : 'dm-btn-primary',
+                    style: addAccountOpen ? styles.btnSmall : { ...styles.btnSmall, border: 'none' },
+                    'aria-expanded': addAccountOpen ? 'true' : 'false',
+                    onClick: () => setAddAccountOpen((v) => !v),
+                  },
+                  addAccountOpen ? t('settingsAddAccountClose') : t('settingsAddAccountToggle'),
+                ),
+              ),
+              accounts.length === 0 ? h('p', { style: { ...styles.muted, margin: 0 } }, t('accountsEmpty')) : null,
+              accounts.map((account) => h(AccountRow, { key: account.id, t, account, onChanged: onRefresh })),
+            ),
+            addAccountOpen
+              ? h(
+                  'div',
+                  { className: 'dm-card', style: { ...styles.card, ...styles.settingsBox } },
+                  h(AccountForm, {
+                    t,
+                    onSaved: () => {
+                      setAddAccountOpen(false)
+                      if (onRefresh) onRefresh()
+                    },
+                  }),
+                )
+              : null,
+          )
+        }
+        if (category === 'ai') {
+          return h(
+            'div',
+            { className: 'dm-card', style: { ...styles.card, ...styles.settingsBox } },
+            h('p', { style: styles.sectionTitle }, t('settingsCatAi')),
+            h('p', { style: { ...styles.sectionHead, marginTop: 4 } }, t('settingsDefaultModel')),
+            h(DefaultModelField, { t, status, onRefresh }),
+            h('p', { style: styles.sectionHead }, t('settingsAutoTriage')),
+            h(AutoTriageField, { t, status, onRefresh }),
+          )
+        }
+        if (category === 'storage') {
+          return h(
+            'div',
+            { className: 'dm-card', style: { ...styles.card, ...styles.settingsBox } },
+            h('p', { style: styles.sectionTitle }, t('settingsCatStorage')),
+            h('p', { style: { ...styles.sectionHead, marginTop: 4 } }, t('settingsStorage')),
+            h(DataDirField, { t, onRefresh }),
+            h('p', { style: styles.sectionHead }, t('settingsBackup')),
+            h(BackupSection, { t, status }),
+            h('p', { style: styles.sectionHead }, t('cleanupTitle')),
+            h(CleanupSection, { t }),
+          )
+        }
+        return h(
           'div',
           { className: 'dm-card', style: { ...styles.card, ...styles.settingsBox } },
           h('p', { style: styles.sectionTitle }, t('settingsStatus')),
@@ -11590,46 +13767,43 @@ window.__ModuleLoader__.load({
               h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)', fontVariantNumeric: 'tabular-nums' } }, `${t('autoTriageSubmitted')} ${autoTriage.submittedCount ?? 0}`),
             ),
           ),
-          h(Row, { label: t('coreVersion'), value: core.version || '—' }),
           h(Row, { label: t('coreDb'), value: core.dbPath || '—' }),
           h(Row, { label: t('coreDataDir'), value: core.dataDir || '—' }),
-          h(Row, { label: t('idleState'), value: idleValue }),
-          h(Row, { label: t('autoTriageState'), value: autoTriageSummary }),
-          h(Row, { label: t('defaultModelLabel'), value: defaultModelSummary }),
           h(Row, { label: t('settingsCreds'), value: t('settingsCredsValue') }),
           core.error
             ? h('p', { style: { ...styles.error, marginTop: 8 } }, `${t('coreError')}: ${core.error.code} · ${core.error.message}`)
             : null,
-        ),
+        )
+      }
+
+      return h(
+        'div',
+        { className: 'dm-settings-layout', 'data-settings-layout': 'true' },
         h(
-          'div',
-          { className: 'dm-card', style: { ...styles.card, ...styles.settingsBox } },
-          h('p', { style: styles.sectionTitle }, t('settingsSync')),
-          h(SyncIntervalField, { t, status, onRefresh }),
-          h('p', { style: styles.sectionHead }, t('settingsDefaultModel')),
-          h(DefaultModelField, { t, status, onRefresh }),
-          h('p', { style: styles.sectionHead }, t('settingsAutoTriage')),
-          h(AutoTriageField, { t, status, onRefresh }),
-          h(
-            'p',
-            { style: styles.sectionHead },
-            t('settingsStorage'),
-          ),
-          h(DataDirField, { t, onRefresh }),
-          h(WorkspaceField, { t, onRefresh }),
-          h('p', { style: styles.sectionHead }, t('settingsBackup')),
-          h(BackupSection, { t, status }),
-          h('p', { style: styles.sectionHead }, t('cleanupTitle')),
-          h(CleanupSection, { t }),
+          'nav',
+          { className: 'dm-settings-nav', role: 'tablist', 'aria-orientation': 'vertical', 'aria-label': t('settings') },
+          SETTINGS_CATEGORIES.map((item) => {
+            const active = category === item.id
+            return h(
+              'button',
+              {
+                key: item.id,
+                type: 'button',
+                role: 'tab',
+                className: 'dm-settings-nav-item',
+                'aria-selected': active,
+                'data-settings-cat': item.id,
+                onClick: () => setCategory(item.id),
+              },
+              h(SvgIcon, { name: item.icon, size: 15 }),
+              h('span', { style: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, t(item.labelKey)),
+              item.id === 'accounts' && accounts.length > 0
+                ? h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)', fontVariantNumeric: 'tabular-nums' } }, String(accounts.length))
+                : null,
+            )
+          }),
         ),
-        h(
-          'div',
-          { className: 'dm-card', style: { ...styles.card, ...styles.settingsBox } },
-          h('p', { style: styles.sectionTitle }, t('settingsAccounts')),
-          accounts.length === 0 ? h('p', { style: { ...styles.muted, margin: 0 } }, t('accountsEmpty')) : null,
-          accounts.map((account) => h(AccountRow, { key: account.id, t, account, onChanged: onRefresh })),
-        ),
-        h('div', { className: 'dm-card', style: { ...styles.card, ...styles.settingsBox } }, h(AccountForm, { t, onSaved: onRefresh })),
+        h('div', { className: 'dm-settings-body', role: 'tabpanel', 'data-settings-active': category }, renderCategoryBody()),
       )
     }
 
@@ -11672,7 +13846,19 @@ window.__ModuleLoader__.load({
       return Math.max(ids.size + aiPending, counterFallback)
     }
 
-    function LeftSidebar({ t, status, tab, onSelectTab, accountId, onSelectAccount, onCompose, mobileOpen, onCloseMobile }) {
+    function LeftSidebar({
+      t,
+      status,
+      tab,
+      onSelectTab,
+      accountId,
+      onSelectAccount,
+      onCompose,
+      mobileOpen,
+      onCloseMobile,
+      collapsed = false,
+      onToggleCollapse,
+    }) {
       const accounts = (status && status.accounts) || []
       const core = (status && status.core) || null
       const coreOk = Boolean(core && core.state === 'ready')
@@ -11682,7 +13868,6 @@ window.__ModuleLoader__.load({
           : `Mail Core ${core.state}`
         : t('coreState')
       const coreTitle = core && core.error ? `${core.error.code}: ${core.error.message}` : core ? core.dbPath : ''
-      const pendingTodos = countPendingTodoItems(status)
       const unreadByAccount = status && status.counters && status.counters.unreadByAccount
       const unreadCount =
         accountId && unreadByAccount && typeof unreadByAccount === 'object'
@@ -11695,52 +13880,208 @@ window.__ModuleLoader__.load({
       }
 
       const accountLabel = (account) => (account.displayName ? account.displayName : account.address)
+      const activeAccount = accountId ? accounts.find((a) => a.id === accountId) || null : null
+      const cycleAccount = () => {
+        if (!onSelectAccount || accounts.length === 0) return
+        if (!accountId) {
+          onSelectAccount(accounts[0].id)
+          return
+        }
+        const idx = accounts.findIndex((a) => a.id === accountId)
+        if (idx < 0 || idx + 1 >= accounts.length) onSelectAccount(null)
+        else onSelectAccount(accounts[idx + 1].id)
+      }
+
+      const sidebarClass = ['dm-sidebar', collapsed ? 'dm-sidebar-collapsed' : '', mobileOpen ? 'dm-sidebar-open' : '']
+        .filter(Boolean)
+        .join(' ')
+
+      if (collapsed) {
+        const accountTooltip = activeAccount ? accountLabel(activeAccount) : t('allAccounts')
+        return h(
+          'aside',
+          {
+            className: sidebarClass,
+            'aria-label': t('title'),
+            'data-mail-sidebar': 'true',
+            'data-sidebar-collapsed': 'true',
+          },
+          h(
+            'div',
+            { style: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, flex: 'none', width: '100%' } },
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'dm-sidebar-rail-btn dm-desktop-sidebar-toggle',
+                title: t('sidebarExpand'),
+                'aria-label': t('sidebarExpand'),
+                'aria-expanded': 'false',
+                onClick: () => onToggleCollapse && onToggleCollapse(),
+              },
+              h(SvgIcon, { name: 'sidebarExpand', size: 18 }),
+            ),
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'dm-sidebar-rail-compose',
+                title: t('composeNew'),
+                'aria-label': t('composeNew'),
+                onClick: () => {
+                  if (onCompose) onCompose()
+                  if (onCloseMobile) onCloseMobile()
+                },
+              },
+              h(SvgIcon, { name: 'plus', size: 18 }),
+            ),
+            accounts.length > 0
+              ? h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'dm-sidebar-rail-btn',
+                    title: `${t('accountSwitcher')}: ${accountTooltip}`,
+                    'aria-label': `${t('accountSwitcher')}: ${accountTooltip}`,
+                    onClick: cycleAccount,
+                  },
+                  activeAccount
+                    ? h(AvatarBadge, { seed: activeAccount.address, label: accountLabel(activeAccount), size: 24 })
+                    : h(SvgIcon, { name: 'users', size: 18 }),
+                )
+              : null,
+          ),
+          h(
+            'nav',
+            { className: 'dm-sidebar-scroll', role: 'tablist', 'aria-orientation': 'vertical', 'aria-label': t('title') },
+            NAV_GROUPS.map((group, gIdx) =>
+              h(
+                React.Fragment,
+                { key: group.id },
+                gIdx > 0 ? h('div', { className: 'dm-sidebar-rail-divider', role: 'separator' }) : null,
+                group.items.map((item) => {
+                  const active = tab === item.id
+                  const count = item.id === 'inbox' ? unreadCount : 0
+                  return h(
+                    'button',
+                    {
+                      key: item.id,
+                      type: 'button',
+                      role: 'tab',
+                      className: 'dm-sidebar-rail-btn',
+                      'aria-selected': active,
+                      title: t(item.key),
+                      'aria-label': t(item.key),
+                      onClick: () => pickTab(item.id),
+                    },
+                    h(SvgIcon, { name: item.icon, size: 20 }),
+                    count > 0
+                      ? h('span', { className: 'dm-sidebar-rail-badge' }, String(count > 99 ? '99+' : count))
+                      : null,
+                  )
+                }),
+              ),
+            ),
+          ),
+          h(
+            'div',
+            { className: 'dm-sidebar-footer' },
+            h(
+              'button',
+              {
+                type: 'button',
+                role: 'tab',
+                className: 'dm-sidebar-rail-btn',
+                'aria-selected': tab === 'settings',
+                title: t('settings'),
+                'aria-label': t('settings'),
+                onClick: () => pickTab('settings'),
+              },
+              h(SvgIcon, { name: 'settings', size: 20 }),
+            ),
+            h(
+              'div',
+              {
+                style: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 32, height: 24 },
+                title: coreTitle ? `${coreLabel} · ${coreTitle}` : coreLabel,
+                'aria-label': coreLabel,
+              },
+              h('span', { style: styles.dot(coreOk) }),
+            ),
+          ),
+        )
+      }
 
       return h(
         'aside',
         {
-          className: mobileOpen ? 'dm-sidebar dm-sidebar-open' : 'dm-sidebar',
+          className: sidebarClass,
           'aria-label': t('title'),
           'data-mail-sidebar': 'true',
+          'data-sidebar-collapsed': 'false',
         },
-        // 账户切换器
+        // 账户切换器 + 侧栏收起按钮
         h(
           'div',
           { style: { display: 'flex', flexDirection: 'column', gap: 6, flex: 'none' } },
-          accounts.length === 0
-            ? h(
-                'div',
-                {
-                  style: {
-                    padding: '7px 10px',
-                    borderRadius: 10,
-                    background: 'var(--dsw-alias-bg-base)',
-                    border: '0.5px solid var(--dsw-alias-border-l1)',
-                    fontSize: 12,
-                    color: 'var(--dsw-alias-label-secondary)',
+          h(
+            'div',
+            { style: { display: 'flex', alignItems: 'center', gap: 6 } },
+            accounts.length === 0
+              ? h(
+                  'div',
+                  {
+                    style: {
+                      flex: 1,
+                      minWidth: 0,
+                      padding: '7px 10px',
+                      borderRadius: 10,
+                      background: 'var(--dsw-alias-bg-base)',
+                      border: '0.5px solid var(--dsw-alias-border-l1)',
+                      fontSize: 12,
+                      color: 'var(--dsw-alias-label-secondary)',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    },
                   },
-                },
-                t('noAccount'),
-              )
-            : h(
-                'select',
-                {
-                  className: 'dsh-mail-select',
-                  'aria-label': t('accountSwitcher'),
-                  value: accountId || '',
-                  onChange: (event) => onSelectAccount && onSelectAccount(event.target.value || null),
-                  style: {
-                    ...styles.textInput,
-                    width: '100%',
-                    padding: '7px 10px',
-                    fontSize: 12,
-                    fontWeight: 500,
-                    cursor: 'pointer',
+                  t('noAccount'),
+                )
+              : h(
+                  'select',
+                  {
+                    className: 'dsh-mail-select',
+                    'aria-label': t('accountSwitcher'),
+                    value: accountId || '',
+                    onChange: (event) => onSelectAccount && onSelectAccount(event.target.value || null),
+                    style: {
+                      ...styles.textInput,
+                      flex: 1,
+                      minWidth: 0,
+                      width: '100%',
+                      padding: '7px 10px',
+                      fontSize: 12,
+                      fontWeight: 500,
+                      cursor: 'pointer',
+                    },
                   },
-                },
-                h('option', { value: '' }, t('allAccounts')),
-                accounts.map((account) => h('option', { key: account.id, value: account.id }, accountLabel(account))),
-              ),
+                  h('option', { value: '' }, t('allAccounts')),
+                  accounts.map((account) => h('option', { key: account.id, value: account.id }, accountLabel(account))),
+                ),
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'dm-btn dm-desktop-sidebar-toggle',
+                style: { ...styles.iconBtn, flex: 'none' },
+                title: t('sidebarCollapse'),
+                'aria-label': t('sidebarCollapse'),
+                'aria-expanded': 'true',
+                onClick: () => onToggleCollapse && onToggleCollapse(),
+              },
+              h(SvgIcon, { name: 'sidebarCollapse', size: 15 }),
+            ),
+          ),
           h(
             'button',
             {
@@ -11828,9 +14169,10 @@ window.__ModuleLoader__.load({
       approvalsOpen,
       onToggleApprovals,
       onToggleMobileMenu,
+      sidebarCollapsed,
+      onToggleSidebar,
     }) {
       const searchKey = tab === 'knowledge' ? 'searchFilesPlaceholder' : 'searchPlaceholder'
-      const pending = countPendingTodoItems(status)
       const historyCount = (status && status.approvals && status.approvals.history && status.approvals.history.length) || 0
       const activeMeta = NAV_GROUPS.flatMap((g) => g.items).find((it) => it.id === tab)
       const viewTitle = tab === 'settings' ? t('settings') : activeMeta ? t(activeMeta.key) : t('title')
@@ -11927,7 +14269,15 @@ window.__ModuleLoader__.load({
       const [query, setQuery] = React.useState('')
       const [accountId, setAccountId] = React.useState(null)
       const [newCompose, setNewCompose] = React.useState(null)
+      const [focusContactId, setFocusContactId] = React.useState('')
       const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false)
+      const [sidebarCollapsed, setSidebarCollapsed] = React.useState(() => {
+        try {
+          return localStorage.getItem('dsh-mail:sidebarCollapsed') === '1'
+        } catch {
+          return false
+        }
+      })
       const [approvalsOpen, setApprovalsOpen] = React.useState(() => {
         try {
           return localStorage.getItem('dsh-mail:approvalsOpen') === '1'
@@ -11936,6 +14286,18 @@ window.__ModuleLoader__.load({
         }
       })
       const searchInputRef = React.useRef(null)
+
+      const toggleSidebarCollapsed = React.useCallback(() => {
+        setSidebarCollapsed((prev) => {
+          const next = !prev
+          try {
+            localStorage.setItem('dsh-mail:sidebarCollapsed', next ? '1' : '0')
+          } catch {
+            // ignore
+          }
+          return next
+        })
+      }, [])
 
       const toggleApprovals = () => {
         setApprovalsOpen((prev) => {
@@ -12223,7 +14585,7 @@ window.__ModuleLoader__.load({
 
       const [syncTick, setSyncTick] = React.useState(0)
 
-      // 实时事件：Core 的 IDLE 收到新邮件时立即刷新界面
+      // 实时事件：Core 的 IDLE 收到新邮件 / 通讯录或模板变更时立即刷新界面
       React.useEffect(() => {
         if (typeof EventSource === 'undefined') return undefined
         let source = null
@@ -12232,14 +14594,35 @@ window.__ModuleLoader__.load({
         } catch {
           return undefined
         }
+        const parseDetail = (event) => {
+          try {
+            return event && event.data ? JSON.parse(event.data) : {}
+          } catch {
+            return {}
+          }
+        }
         const onMail = () => {
           void load(new AbortController().signal)
           setSyncTick((n) => n + 1)
         }
+        const onContacts = (event) => {
+          if (typeof window !== 'undefined' && typeof CustomEvent === 'function') {
+            window.dispatchEvent(new CustomEvent('dsh-mail:contacts-changed', { detail: parseDetail(event) }))
+          }
+        }
+        const onTemplate = (event) => {
+          if (typeof window !== 'undefined' && typeof CustomEvent === 'function') {
+            window.dispatchEvent(new CustomEvent('dsh-mail:template-changed', { detail: parseDetail(event) }))
+          }
+        }
         source.addEventListener('mail', onMail)
+        source.addEventListener('contacts', onContacts)
+        source.addEventListener('template', onTemplate)
         return () => {
           try {
             source.removeEventListener('mail', onMail)
+            source.removeEventListener('contacts', onContacts)
+            source.removeEventListener('template', onTemplate)
           } catch {
             // ignore
           }
@@ -12267,6 +14650,27 @@ window.__ModuleLoader__.load({
 
       const openNewCompose = () => setNewCompose({ mode: 'send', to: '', cc: '', subject: '', body: '' })
 
+      const mailActionsValue = React.useMemo(
+        () => ({
+          openComposeTo: (email) => {
+            setNewCompose({ mode: 'send', to: String(email || '').trim(), cc: '', subject: '', body: '' })
+          },
+          searchCorrespondence: (email) => {
+            const addr = String(email || '').trim()
+            if (!addr) return
+            setTab((prev) => (prev === 'knowledge' ? 'inbox' : prev))
+            setQuery(addr)
+          },
+          openContacts: (contactId) => {
+            setQuery('')
+            setFocusContactId(contactId ? String(contactId) : '')
+            setTab('contacts')
+          },
+          refreshStatus: refresh,
+        }),
+        [refresh],
+      )
+
       let content
       if (tab === 'knowledge')
         content = h(KnowledgeView, { t, status, accountId, onSelectAccount: setAccountId, query: query.trim() })
@@ -12292,7 +14696,8 @@ window.__ModuleLoader__.load({
         content = h(JunkView, { t, status, onRefresh: refresh, syncTick, accountId, onSelectAccount: setAccountId })
       else if (tab === 'templates')
         content = h(TemplatesView, { t, status, onRefresh: refresh, accountId, onSelectAccount: setAccountId })
-      else if (tab === 'contacts') content = h(ContactsView, { t, status, accountId, onSelectAccount: setAccountId })
+      else if (tab === 'contacts')
+        content = h(ContactsView, { t, status, accountId, onSelectAccount: setAccountId, focusContactId })
       else content = h(SettingsView, { t, status, onRefresh: refresh })
 
       const panelNode = h(
@@ -12312,6 +14717,8 @@ window.__ModuleLoader__.load({
           onCompose: openNewCompose,
           mobileOpen: mobileMenuOpen,
           onCloseMobile: () => setMobileMenuOpen(false),
+          collapsed: sidebarCollapsed,
+          onToggleCollapse: toggleSidebarCollapsed,
         }),
         h(
           'div',
@@ -12329,6 +14736,8 @@ window.__ModuleLoader__.load({
             approvalsOpen,
             onToggleApprovals: toggleApprovals,
             onToggleMobileMenu: () => setMobileMenuOpen((prev) => !prev),
+            sidebarCollapsed,
+            onToggleSidebar: toggleSidebarCollapsed,
           }),
           status === null && error !== null
             ? h(
@@ -12398,7 +14807,11 @@ window.__ModuleLoader__.load({
           h(
             ThemeModeContext.Provider,
             { value: theme },
-            h(ModelCatalogContext.Provider, { value: modelCatalogValue }, panelNode),
+            h(
+              ModelCatalogContext.Provider,
+              { value: modelCatalogValue },
+              h(MailActionsContext.Provider, { value: mailActionsValue }, panelNode),
+            ),
           ),
         ),
       )
@@ -12597,6 +15010,7 @@ window.__ModuleLoader__.load({
         HostActionsContext,
         NativeSlotContext,
         MailNativeViewContext,
+        MailActionsContext,
         ModelCatalogContext,
         normalizeModelSelection,
         encodeModelKey,
@@ -12608,6 +15022,7 @@ window.__ModuleLoader__.load({
         resolveThemeMode,
         countPendingTodoItems,
         NAV_GROUPS,
+        SETTINGS_CATEGORIES,
         messages,
         AvatarBadge,
         SvgIcon,
@@ -12615,6 +15030,8 @@ window.__ModuleLoader__.load({
         DSH_MAIL_CSS,
         API,
         ComposeModal,
+        ContactCardPopover,
+        KbFilePreviewPane,
         AgentSplitPane,
         AgentPaneToggleButton,
         AgentMailComposer,

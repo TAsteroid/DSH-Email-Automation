@@ -47,6 +47,9 @@ Schema v16 adds ``kb_folders`` and ``kb_folder_items`` so users can organise
 knowledge-base summaries and downloaded attachments into custom folders in
 parallel with the built-in file-type classification; deleting a folder only
 drops its membership rows and never deletes underlying summaries or files.
+Schema v17 adds ``contact_groups``, ``contacts.group_id``, and
+``blocked_senders`` to support collapsible contact categories (with built-in
+uncategorized and blacklist buckets) and bidirectional sender blocking.
 """
 
 from __future__ import annotations
@@ -62,7 +65,7 @@ from typing import Callable, Iterable, Optional, Union
 
 from . import threads
 
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 17
 
 _MIGRATION_1 = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -552,6 +555,45 @@ def _migrate_to_v16(conn: sqlite3.Connection) -> None:
     )
 
 
+# Schema v17: collapsible contact groups, per-contact group_id, and blocked_senders.
+def _migrate_to_v17(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS contact_groups (
+            id          TEXT PRIMARY KEY,
+            name        TEXT NOT NULL,
+            created_at  TEXT NOT NULL,
+            updated_at  TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_contact_groups_name "
+        "ON contact_groups (name COLLATE NOCASE)"
+    )
+    cols = {
+        row["name"]
+        for row in conn.execute("PRAGMA table_info(contacts)").fetchall()
+    }
+    if "group_id" not in cols:
+        conn.execute(
+            "ALTER TABLE contacts ADD COLUMN group_id TEXT NOT NULL DEFAULT ''"
+        )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_contacts_group "
+        "ON contacts (group_id, name)"
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS blocked_senders (
+            email       TEXT PRIMARY KEY COLLATE NOCASE,
+            reason      TEXT NOT NULL DEFAULT '',
+            created_at  TEXT NOT NULL
+        )
+        """
+    )
+
+
 MIGRATIONS: dict[int, Union[str, Callable[[sqlite3.Connection], None]]] = {
     1: _MIGRATION_1,
     2: _migrate_to_v2,
@@ -569,9 +611,29 @@ MIGRATIONS: dict[int, Union[str, Callable[[sqlite3.Connection], None]]] = {
     14: _migrate_to_v14,
     15: _migrate_to_v15,
     16: _migrate_to_v16,
+    17: _migrate_to_v17,
 }
 
 KB_ITEM_KINDS = ("attachment", "summary")
+
+UNCATEGORIZED_GROUP_ID = ""
+BLACKLIST_GROUP_ID = "__blacklist__"
+BUILTIN_CONTACT_GROUP_IDS = ("", "__uncategorized__", "__blacklist__")
+RESERVED_CONTACT_GROUP_NAMES = {"未分类", "黑名单", "uncategorized", "blacklist"}
+
+
+def _extract_email_address(raw: str) -> str:
+    """Return the normalized lowercase email address from a raw address string."""
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    _, addr = email.utils.parseaddr(text)
+    clean = (addr or "").strip().lower()
+    if clean and "@" in clean:
+        return clean
+    if "@" in text and " " not in text:
+        return text.lower()
+    return ""
 
 
 # Columns of ``contacts`` a caller may change through ``contact.update``;
@@ -2491,6 +2553,7 @@ class Store:
 
     @staticmethod
     def _contact_to_dict(row: sqlite3.Row) -> dict:
+        keys = row.keys()
         return {
             "id": row["id"],
             "name": row["name"],
@@ -2499,9 +2562,38 @@ class Store:
             "company": row["company"],
             "title": row["title"],
             "notes": row["notes"],
+            "groupId": row["group_id"] if "group_id" in keys else "",
             "createdAt": row["created_at"],
             "updatedAt": row["updated_at"],
         }
+
+    def _normalize_contact_group_id(self, group_id: Optional[str]) -> str:
+        raw = str(group_id or "").strip()
+        if not raw or raw == "__uncategorized__":
+            return UNCATEGORIZED_GROUP_ID
+        if raw == BLACKLIST_GROUP_ID:
+            return BLACKLIST_GROUP_ID
+        exists = self._conn.execute(
+            "SELECT 1 FROM contact_groups WHERE id = ?", (raw,)
+        ).fetchone()
+        if exists is None:
+            raise LookupError("contact group not found")
+        return raw
+
+    def _has_other_blacklisted_contact(self, email_addr: str, exclude_id: str = "") -> bool:
+        clean = _extract_email_address(email_addr)
+        if not clean:
+            return False
+        rows = self._conn.execute(
+            "SELECT id, email FROM contacts WHERE group_id = ?",
+            (BLACKLIST_GROUP_ID,),
+        ).fetchall()
+        for row in rows:
+            if exclude_id and row["id"] == exclude_id:
+                continue
+            if _extract_email_address(row["email"]) == clean:
+                return True
+        return False
 
     def list_contacts(self) -> list[dict]:
         """Address book entries ordered by ``name`` (then id, for stability)."""
@@ -2516,6 +2608,18 @@ class Store:
         ).fetchone()
         return self._contact_to_dict(row) if row is not None else None
 
+    def find_contact_by_email(self, email_addr: str) -> Optional[dict]:
+        clean = _extract_email_address(email_addr)
+        if not clean:
+            return None
+        rows = self._conn.execute(
+            "SELECT * FROM contacts ORDER BY created_at ASC, id ASC"
+        ).fetchall()
+        for row in rows:
+            if _extract_email_address(row["email"]) == clean:
+                return self._contact_to_dict(row)
+        return None
+
     def add_contact(
         self,
         *,
@@ -2526,17 +2630,20 @@ class Store:
         company: str = "",
         title: str = "",
         notes: str = "",
+        group_id: str = "",
         created_at: Optional[str] = None,
     ) -> str:
         timestamp = created_at or utc_now()
         contact_id = contact_id or f"con_{uuid.uuid4().hex}"
+        clean_group = self._normalize_contact_group_id(group_id)
+        clean_email = _extract_email_address(email)
         with self._conn:
             self._conn.execute(
                 """
                 INSERT INTO contacts (
-                    id, name, email, phone, company, title, notes,
+                    id, name, email, phone, company, title, notes, group_id,
                     created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     contact_id,
@@ -2546,14 +2653,26 @@ class Store:
                     company,
                     title,
                     notes,
+                    clean_group,
                     timestamp,
                     timestamp,
                 ),
             )
+            if clean_group == BLACKLIST_GROUP_ID and clean_email:
+                self._conn.execute(
+                    """
+                    INSERT OR IGNORE INTO blocked_senders (email, reason, created_at)
+                    VALUES (?, '', ?)
+                    """,
+                    (clean_email, timestamp),
+                )
         return contact_id
 
     def update_contact(self, contact_id: str, changes: dict) -> bool:
-        """Apply the given ``CONTACT_FIELDS``; ``False`` when the id is unknown."""
+        """Apply the given ``CONTACT_FIELDS`` / ``groupId``; ``False`` when unknown."""
+        existing = self.get_contact(contact_id)
+        if existing is None:
+            return False
         assignments: list[str] = []
         args: list = []
         for field in CONTACT_FIELDS:
@@ -2561,24 +2680,307 @@ class Store:
                 continue
             assignments.append(f"{field} = ?")
             args.append(str(changes[field]))
+
+        new_group = existing.get("groupId", "")
+        if "group_id" in changes or "groupId" in changes:
+            raw_group = changes["group_id"] if "group_id" in changes else changes["groupId"]
+            new_group = self._normalize_contact_group_id(raw_group)
+            assignments.append("group_id = ?")
+            args.append(new_group)
+
+        now = utc_now()
         assignments.append("updated_at = ?")
-        args.extend([utc_now(), contact_id])
+        args.extend([now, contact_id])
+
+        old_group = existing.get("groupId", "")
+        old_email = _extract_email_address(existing.get("email", ""))
+        new_email = _extract_email_address(
+            str(changes["email"]) if "email" in changes else existing.get("email", "")
+        )
+
         with self._conn:
             cursor = self._conn.execute(
                 f"UPDATE contacts SET {', '.join(assignments)} WHERE id = ?", args
             )
+            if new_group == BLACKLIST_GROUP_ID and new_email:
+                self._conn.execute(
+                    """
+                    INSERT OR IGNORE INTO blocked_senders (email, reason, created_at)
+                    VALUES (?, '', ?)
+                    """,
+                    (new_email, now),
+                )
+            if old_group == BLACKLIST_GROUP_ID and old_email and (
+                new_group != BLACKLIST_GROUP_ID or new_email != old_email
+            ):
+                if not self._has_other_blacklisted_contact(old_email, exclude_id=contact_id):
+                    self._conn.execute(
+                        "DELETE FROM blocked_senders WHERE email = ?",
+                        (old_email,),
+                    )
         return cursor.rowcount > 0
 
     def remove_contact(self, contact_id: str) -> bool:
+        existing = self.get_contact(contact_id)
+        if existing is None:
+            return False
+        old_group = existing.get("groupId", "")
+        old_email = _extract_email_address(existing.get("email", ""))
         with self._conn:
             cursor = self._conn.execute(
                 "DELETE FROM contacts WHERE id = ?", (contact_id,)
             )
+            if old_group == BLACKLIST_GROUP_ID and old_email:
+                if not self._has_other_blacklisted_contact(old_email, exclude_id=contact_id):
+                    self._conn.execute(
+                        "DELETE FROM blocked_senders WHERE email = ?",
+                        (old_email,),
+                    )
         return cursor.rowcount > 0
 
     def count_contacts(self) -> int:
         row = self._conn.execute("SELECT COUNT(*) AS n FROM contacts").fetchone()
         return int(row["n"])
+
+    # -- contact groups & blocked senders ---------------------------------
+
+    def list_contact_groups(self) -> dict:
+        """Return custom contact groups plus counts for built-in buckets."""
+        rows = self._conn.execute(
+            "SELECT * FROM contact_groups ORDER BY name COLLATE NOCASE ASC, created_at ASC"
+        ).fetchall()
+        count_rows = self._conn.execute(
+            "SELECT group_id, COUNT(*) AS n FROM contacts GROUP BY group_id"
+        ).fetchall()
+        counts = {row["group_id"]: int(row["n"]) for row in count_rows}
+        groups = [
+            {
+                "id": row["id"],
+                "name": row["name"],
+                "contactCount": counts.get(row["id"], 0),
+                "builtin": False,
+                "createdAt": row["created_at"],
+                "updatedAt": row["updated_at"],
+            }
+            for row in rows
+        ]
+        return {
+            "groups": groups,
+            "uncategorizedCount": counts.get(UNCATEGORIZED_GROUP_ID, 0),
+            "blacklistCount": counts.get(BLACKLIST_GROUP_ID, 0),
+        }
+
+    def create_contact_group(self, name: str, group_id: Optional[str] = None) -> dict:
+        clean_name = str(name or "").strip()
+        if not clean_name:
+            raise ValueError("contact group name is required")
+        if clean_name.lower() in RESERVED_CONTACT_GROUP_NAMES:
+            raise ValueError("reserved contact group name")
+        dup = self._conn.execute(
+            "SELECT 1 FROM contact_groups WHERE LOWER(name) = LOWER(?)",
+            (clean_name,),
+        ).fetchone()
+        if dup is not None:
+            raise ValueError("contact group already exists")
+        gid = group_id or f"grp_{uuid.uuid4().hex[:16]}"
+        now = utc_now()
+        with self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO contact_groups (id, name, created_at, updated_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (gid, clean_name, now, now),
+            )
+        return {
+            "id": gid,
+            "name": clean_name,
+            "contactCount": 0,
+            "builtin": False,
+            "createdAt": now,
+            "updatedAt": now,
+        }
+
+    def delete_contact_group(self, group_id: str) -> bool:
+        clean_id = str(group_id or "").strip()
+        if clean_id in BUILTIN_CONTACT_GROUP_IDS:
+            raise ValueError("built-in contact group cannot be deleted")
+        now = utc_now()
+        with self._conn:
+            self._conn.execute(
+                "UPDATE contacts SET group_id = '', updated_at = ? WHERE group_id = ?",
+                (now, clean_id),
+            )
+            cursor = self._conn.execute(
+                "DELETE FROM contact_groups WHERE id = ?",
+                (clean_id,),
+            )
+        return cursor.rowcount > 0
+
+    def list_blocked_senders(self) -> list[dict]:
+        rows = self._conn.execute(
+            "SELECT email, reason, created_at FROM blocked_senders ORDER BY created_at DESC, email ASC"
+        ).fetchall()
+        return [
+            {
+                "email": row["email"],
+                "reason": row["reason"],
+                "createdAt": row["created_at"],
+            }
+            for row in rows
+        ]
+
+    def is_sender_blocked(self, from_addr: str) -> bool:
+        clean = _extract_email_address(from_addr)
+        if not clean:
+            return False
+        row = self._conn.execute(
+            "SELECT 1 FROM blocked_senders WHERE email = ?", (clean,)
+        ).fetchone()
+        return row is not None
+
+    def block_sender(
+        self, email_addr: str, *, name: str = "", reason: str = ""
+    ) -> dict:
+        clean = _extract_email_address(email_addr)
+        if not clean:
+            raise ValueError("valid email address is required")
+        now = utc_now()
+        contact_id = ""
+        with self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO blocked_senders (email, reason, created_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(email) DO UPDATE SET reason = excluded.reason
+                """,
+                (clean, str(reason or "").strip(), now),
+            )
+            existing_rows = self._conn.execute(
+                "SELECT id, email FROM contacts ORDER BY created_at ASC, id ASC"
+            ).fetchall()
+            matched_ids = [
+                row["id"]
+                for row in existing_rows
+                if _extract_email_address(row["email"]) == clean
+            ]
+            if matched_ids:
+                contact_id = matched_ids[0]
+                for cid in matched_ids:
+                    self._conn.execute(
+                        "UPDATE contacts SET group_id = ?, updated_at = ? WHERE id = ?",
+                        (BLACKLIST_GROUP_ID, now, cid),
+                    )
+            else:
+                contact_id = f"con_{uuid.uuid4().hex}"
+                fallback_name = str(name or "").strip() or clean.split("@", 1)[0]
+                self._conn.execute(
+                    """
+                    INSERT INTO contacts (
+                        id, name, email, phone, company, title, notes, group_id,
+                        created_at, updated_at
+                    ) VALUES (?, ?, ?, '', '', '', '', ?, ?, ?)
+                    """,
+                    (
+                        contact_id,
+                        fallback_name,
+                        clean,
+                        BLACKLIST_GROUP_ID,
+                        now,
+                        now,
+                    ),
+                )
+        return {"email": clean, "blocked": True, "contactId": contact_id}
+
+    def unblock_sender(self, email_addr: str) -> dict:
+        clean = _extract_email_address(email_addr)
+        if not clean:
+            raise ValueError("valid email address is required")
+        now = utc_now()
+        with self._conn:
+            cursor = self._conn.execute(
+                "DELETE FROM blocked_senders WHERE email = ?", (clean,)
+            )
+            rows = self._conn.execute(
+                "SELECT id, email FROM contacts WHERE group_id = ?",
+                (BLACKLIST_GROUP_ID,),
+            ).fetchall()
+            for row in rows:
+                if _extract_email_address(row["email"]) == clean:
+                    self._conn.execute(
+                        "UPDATE contacts SET group_id = '', updated_at = ? WHERE id = ?",
+                        (now, row["id"]),
+                    )
+        return {"email": clean, "blocked": False, "removed": cursor.rowcount > 0}
+
+    def find_messages_from_sender(
+        self,
+        email_addr: str,
+        *,
+        account_id: Optional[str] = None,
+        folder: str = "INBOX",
+    ) -> list[dict]:
+        clean = _extract_email_address(email_addr)
+        if not clean:
+            return []
+        clauses = ["LOWER(from_addr) LIKE ?"]
+        args: list = [f"%{clean}%"]
+        if account_id:
+            clauses.append("account_id = ?")
+            args.append(account_id)
+        if folder:
+            clauses.append("UPPER(folder) = UPPER(?)")
+            args.append(folder)
+        rows = self._conn.execute(
+            f"SELECT * FROM messages WHERE {' AND '.join(clauses)} ORDER BY date DESC, id DESC",
+            args,
+        ).fetchall()
+        matched: list[dict] = []
+        for row in rows:
+            if _extract_email_address(row["from_addr"]) == clean:
+                matched.append(self._message_summary(row))
+        return matched
+
+    def move_messages_local_folder(
+        self, message_ids: Iterable[str], target_folder: str
+    ) -> int:
+        ids = [str(mid).strip() for mid in message_ids if str(mid).strip()]
+        if not ids:
+            return 0
+        moved = 0
+        with self._conn:
+            for mid in ids:
+                row = self._conn.execute(
+                    "SELECT account_id, folder, uidvalidity, uid FROM messages WHERE id = ?",
+                    (mid,),
+                ).fetchone()
+                if row is None:
+                    continue
+                if row["folder"] == target_folder:
+                    continue
+                clash = self._conn.execute(
+                    """
+                    SELECT 1 FROM messages
+                    WHERE account_id = ? AND folder = ? AND uidvalidity = ? AND uid = ? AND id <> ?
+                    """,
+                    (
+                        row["account_id"],
+                        target_folder,
+                        row["uidvalidity"],
+                        row["uid"],
+                        mid,
+                    ),
+                ).fetchone()
+                if clash is not None:
+                    self._conn.execute("DELETE FROM messages WHERE id = ?", (mid,))
+                    moved += 1
+                    continue
+                cursor = self._conn.execute(
+                    "UPDATE messages SET folder = ?, todo_state = '' WHERE id = ?",
+                    (target_folder, mid),
+                )
+                moved += cursor.rowcount
+        return moved
 
     # -- templates ---------------------------------------------------------
 
@@ -2626,6 +3028,26 @@ class Store:
                 (template_id, name, subject, body, timestamp, timestamp),
             )
         return template_id
+
+    def update_template(
+        self,
+        template_id: str,
+        *,
+        name: str,
+        subject: str = "",
+        body: str = "",
+    ) -> bool:
+        now = utc_now()
+        with self._conn:
+            cursor = self._conn.execute(
+                """
+                UPDATE templates
+                SET name = ?, subject = ?, body = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (name, subject, body, now, template_id),
+            )
+        return cursor.rowcount > 0
 
     def remove_template(self, template_id: str) -> bool:
         with self._conn:
@@ -3269,4 +3691,61 @@ class Store:
                 (folder_id, item_kind, item_id),
             )
         return cursor.rowcount > 0
+
+    def move_kb_folder(self, folder_id: str, parent_id: str = "") -> Optional[dict]:
+        """Move a KB folder to a new parent (or root when ``parent_id`` is empty)."""
+        clean_id = str(folder_id or "").strip()
+        row = self._conn.execute(
+            "SELECT id, parent_id FROM kb_folders WHERE id = ?", (clean_id,)
+        ).fetchone()
+        if row is None:
+            return None
+        clean_parent = str(parent_id or "").strip()
+        if clean_parent == clean_id:
+            raise ValueError("cannot move folder into itself")
+        if clean_parent:
+            # Verify parent exists and walk ancestors to prevent cycles.
+            seen: set[str] = {clean_id}
+            cursor_id = clean_parent
+            while cursor_id:
+                if cursor_id in seen:
+                    raise ValueError("cannot move folder into its own descendant")
+                seen.add(cursor_id)
+                parent_row = self._conn.execute(
+                    "SELECT parent_id FROM kb_folders WHERE id = ?", (cursor_id,)
+                ).fetchone()
+                if parent_row is None:
+                    if cursor_id == clean_parent:
+                        raise LookupError("parent folder not found")
+                    break
+                cursor_id = str(parent_row["parent_id"] or "").strip()
+        now = utc_now()
+        with self._conn:
+            self._conn.execute(
+                "UPDATE kb_folders SET parent_id = ?, updated_at = ? WHERE id = ?",
+                (clean_parent, now, clean_id),
+            )
+        return self.get_kb_folder(clean_id)
+
+    def clear_kb_folder_items(self, items: Iterable[tuple[str, str]]) -> int:
+        """Remove (item_kind, item_id) pairs from all custom folders (move to unfiled)."""
+        normalized: list[tuple[str, str]] = []
+        for raw_kind, raw_id in items:
+            kind = str(raw_kind or "").strip()
+            item_id = str(raw_id or "").strip()
+            if kind not in KB_ITEM_KINDS:
+                raise ValueError(f"unsupported itemKind: {kind!r}")
+            if not item_id:
+                raise ValueError("itemId is required")
+            normalized.append((kind, item_id))
+        cleared = 0
+        with self._conn:
+            for kind, item_id in normalized:
+                cursor = self._conn.execute(
+                    "DELETE FROM kb_folder_items WHERE item_kind = ? AND item_id = ?",
+                    (kind, item_id),
+                )
+                cleared += cursor.rowcount
+        return cleared
+
 

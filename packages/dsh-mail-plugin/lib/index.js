@@ -183,7 +183,19 @@ export function apply(ctx, config) {
       sessionContexts.delete(sessionId)
       return { sessionId, active: false }
     }
-    const kind = payload?.kind === 'contact' ? 'contact' : 'message'
+    const rawKind = typeof payload?.kind === 'string' ? payload.kind.trim() : ''
+    const kind = ['contact', 'knowledge', 'template'].includes(rawKind) ? rawKind : 'message'
+    const kbItems = Array.isArray(payload?.kbItems)
+      ? payload.kbItems.slice(0, 30).map((item) => ({
+          kind: item?.kind === 'summary' ? 'summary' : 'attachment',
+          id: clampText(item?.id, 200),
+          name: clampText(item?.name, 260),
+          path: clampText(item?.path, 500),
+          mime: clampText(item?.mime, 120),
+          size: Number(item?.size) || 0,
+          summary: clampText(item?.summary, 1200),
+        }))
+      : []
     const entry = {
       sessionId,
       kind,
@@ -195,6 +207,13 @@ export function apply(ctx, config) {
       date: clampText(payload?.date, 100),
       contactEmail: clampText(payload?.contactEmail, 300),
       contactName: clampText(payload?.contactName, 200),
+      contactGroup: clampText(payload?.contactGroup, 120),
+      isNew: payload?.isNew === true,
+      templateId: clampText(payload?.templateId, 200),
+      templateName: clampText(payload?.templateName, 200),
+      templateSubject: clampText(payload?.templateSubject, 500),
+      templateBody: clampText(payload?.templateBody, 3000),
+      kbItems,
       snippet: clampText(payload?.snippet, 3000),
       updatedAt: new Date().toISOString(),
     }
@@ -211,18 +230,74 @@ export function apply(ctx, config) {
     if (typeof sessionId !== 'string' || !sessionId) return ''
     const entry = sessionContexts.get(sessionId)
     if (!entry) return ''
+    if (entry.kind === 'knowledge') {
+      const lines = [
+        '[DSH Mail Active Knowledge Base Context]',
+        'The user is collaborating with you inside the DSH Mail Knowledge Base on the following selected files / summaries:',
+      ]
+      if (entry.accountId) lines.push(`- accountId: ${entry.accountId}`)
+      for (const item of entry.kbItems || []) {
+        if (item.kind === 'summary') {
+          lines.push(`- [AI Summary] ${item.name || item.id} (summaryId: ${item.id})`)
+          if (item.summary) lines.push(`  summary: ${item.summary}`)
+        } else {
+          const meta = [item.mime, item.size ? `${item.size} bytes` : ''].filter(Boolean).join(', ')
+          lines.push(
+            `- [File] ${item.name || item.id} (attachmentId: ${item.id}${meta ? `; ${meta}` : ''}${item.path ? `; path: ${item.path}` : ''})`,
+          )
+        }
+      }
+      if (entry.snippet) lines.push('', 'Notes:', entry.snippet)
+      lines.push(
+        '',
+        'Inspect the selected files directly (via their file paths or `mail_attachment_text` with `attachmentId`) and help the user summarize, compare, draft reports/emails, or recommend organization.',
+      )
+      return lines.join('\n')
+    }
+    if (entry.kind === 'template') {
+      const lines = [
+        '[DSH Mail Active Template Context]',
+        'The user is collaborating with you inside the DSH Mail Templates workspace:',
+      ]
+      if (entry.accountId) lines.push(`- accountId: ${entry.accountId}`)
+      if (entry.templateId) lines.push(`- templateId: ${entry.templateId}`)
+      if (entry.templateName) lines.push(`- templateName: ${entry.templateName}`)
+      if (entry.templateSubject) lines.push(`- templateSubject: ${entry.templateSubject}`)
+      if (entry.templateBody) lines.push('', 'Current template body:', entry.templateBody)
+      lines.push(
+        '',
+        'You can inspect existing templates with `mail_templates`, create or update templates with `mail_template_save`, delete with `mail_template_delete`, export templates to the mail workspace with `mail_template_export`, or send an email from a template via `mail_draft_save` + `mail_send_draft` (which always asks the user for approval).',
+      )
+      return lines.join('\n')
+    }
     if (entry.kind === 'contact') {
+      if (entry.isNew) {
+        const lines = [
+          '[DSH Mail New Contact Creation Context]',
+          'The user is on the "New Contact" page in DSH Mail and may drag/drop a business card image, screenshot, vCard, or paste text containing contact details.',
+        ]
+        if (entry.accountId) lines.push(`- accountId: ${entry.accountId}`)
+        lines.push(
+          '',
+          'When the user provides a business card, image, or contact text:',
+          '1. Extract name, email, phone, company, title, and notes accurately.',
+          '2. Call `mail_contact_save` to create the contact immediately.',
+          '3. CRITICAL CATEGORY RULE: Unless the user explicitly specifies a contact category in their request, you MUST omit `groupId` and `groupName` so the contact is fixedly saved to Uncategorized ("未分类"). Never guess a category. If the user explicitly names a category, call `mail_contact_groups` first to match it.',
+        )
+        return lines.join('\n')
+      }
       const lines = [
         '[DSH Mail Active Contact Context]',
         'The user is collaborating with you inside the DSH Mail workspace about the following contact:',
       ]
       if (entry.contactName) lines.push(`- name: ${entry.contactName}`)
       if (entry.contactEmail) lines.push(`- email: ${entry.contactEmail}`)
+      if (entry.contactGroup) lines.push(`- group: ${entry.contactGroup}`)
       if (entry.accountId) lines.push(`- accountId: ${entry.accountId}`)
       if (entry.snippet) lines.push('', 'Details:', entry.snippet)
       lines.push(
         '',
-        'When the user refers to "this contact" or asks about history, drafting an email, or follow-ups, use this contact directly and call `mail_search` or `mail_list_messages` as needed.',
+        'When the user refers to "this contact" or asks about history, drafting an email, updating details, or follow-ups, use this contact directly and call `mail_search`, `mail_list_messages`, or `mail_contact_save` as needed.',
       )
       return lines.join('\n')
     }
@@ -441,6 +516,8 @@ export function apply(ctx, config) {
     syncSentFolders: syncHelpers.syncSentFolders,
     approvalPolicy,
     getUiState,
+    broadcastSse,
+    mailWorkspacePath,
   })
 
   // 3) 本机 HTTP 通道
@@ -454,6 +531,7 @@ export function apply(ctx, config) {
     snapshot,
     syncHelpers,
     sseClients,
+    broadcastSse,
     findConfigEntry,
     mailWorkspacePath,
     mailWorkspaceId,

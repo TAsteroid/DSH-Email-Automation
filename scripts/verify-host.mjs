@@ -142,14 +142,33 @@ function handleMethod(method, params) {
     return { total: 1, messages: [{ id: 'msg_1', subject: '合同确认', fromAddr: 'a@b.com', date: '2026-11-04T09:12:00Z', snippet: '…«合同»…' }] }
   }
   if (method === 'contact.list') {
-    return { contacts: [{ id: 'con_1', name: '张三', email: 'z@b.com', phone: '', company: 'CBE', title: '', notes: '' }] }
+    return { contacts: [{ id: 'con_1', name: '张三', email: 'z@b.com', phone: '', company: 'CBE', title: '', notes: '', groupId: '' }] }
   }
-  if (method === 'contact.add') return { id: 'con_new' }
+  if (method === 'contact.add') return { id: params.id || 'con_new', updated: Boolean(params.id) }
+  if (method === 'contact.update') return { updated: true }
   if (method === 'contact.remove') return { removed: true }
+  if (method === 'contactGroup.list') {
+    return {
+      groups: [{ id: 'grp_vip', name: 'VIP客户', contactCount: 1, builtin: false, createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' }],
+      uncategorizedCount: 1,
+      blacklistCount: 0,
+    }
+  }
+  if (method === 'contactGroup.create') {
+    return { group: { id: 'grp_new', name: params.name, contactCount: 0, builtin: false, createdAt: '2026-12-08T00:00:00Z', updatedAt: '2026-12-08T00:00:00Z' } }
+  }
+  if (method === 'contactGroup.delete') return { deleted: true, id: params.id }
+  if (method === 'blocklist.list') return { blocked: [{ email: 'spam@bad.org', reason: '', createdAt: '2026-12-08T00:00:00Z' }] }
+  if (method === 'blocklist.add') return { email: params.email, blocked: true, contactId: 'con_blk', movedMessages: 1 }
+  if (method === 'blocklist.remove') return { email: params.email, blocked: false, removed: true }
   if (method === 'template.list') {
     return { templates: [{ id: 'tpl_1', name: '报价回复', subject: 'Re', body: '你好' }] }
   }
-  if (method === 'template.add') return { id: 'tpl_new' }
+  if (method === 'template.get') {
+    return { template: { id: params.id, name: '报价回复', subject: 'Re', body: '你好' } }
+  }
+  if (method === 'template.add') return { id: params.id || 'tpl_new', updated: Boolean(params.id) }
+  if (method === 'template.update') return { id: params.id, updated: true }
   if (method === 'template.remove') return { removed: true }
   if (method === 'draft.list') {
     return {
@@ -161,6 +180,9 @@ function handleMethod(method, params) {
     return { id: params.id, accountId: 'acc_1', to: 'x@b.com', cc: '', subject: '报价回复', body: '正文', contentHash: 'h1', status: 'approved' }
   }
   if (method === 'draft.remove') return { removed: true }
+  if (method === 'draft.sendDirect') {
+    return { sent: true, messageId: '<direct@example>', executedAt: '2026-12-08T00:00:00Z' }
+  }
   if (method === 'approval.list') {
     return {
       pending: [{ id: 'apr_1', draftId: 'drf_1', action: 'send', contentHash: 'h1', status: 'pending', expiresAt: '2026-11-05T10:00:00Z' }],
@@ -246,9 +268,13 @@ function handleMethod(method, params) {
   if (method === 'kbFolder.rename') {
     return { folder: { id: params.id, name: params.name, parentId: '', createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z', itemCount: 1 } }
   }
+  if (method === 'kbFolder.move') {
+    return { folder: { id: params.id, name: '项目合同', parentId: params.parentId || '', createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z', itemCount: 1 } }
+  }
   if (method === 'kbFolder.delete') return { deleted: true, id: params.id }
   if (method === 'kbFolder.assign') return { folderId: params.folderId, assigned: Array.isArray(params.items) ? params.items.length : 1 }
   if (method === 'kbFolder.unassign') return { removed: true, folderId: params.folderId, itemKind: params.itemKind, itemId: params.itemId }
+  if (method === 'kbFolder.clearItems') return { cleared: Array.isArray(params.items) ? params.items.length : 1 }
   if (method === 'admin.cleanup') return { candidates: 3, cleaned: params.dryRun ? 0 : 2, skippedNoSummary: 1, skippedTodo: 0, dryRun: Boolean(params.dryRun) }
   if (method === 'admin.rebasePaths') return { updated: 0 }
   if (method === 'account.setSignature') return { accountId: params.accountId, signatureHtml: params.html }
@@ -547,8 +573,8 @@ function makeRes() {
   }
 }
 
-function makeReq({ host = '127.0.0.1:52452', method = 'GET', origin, site, body } = {}) {
-  const headers = { host }
+function makeReq({ host = '127.0.0.1:52452', method = 'GET', origin, site, body, extraHeaders } = {}) {
+  const headers = { host, ...(extraHeaders || {}) }
   if (origin !== undefined) headers.origin = origin
   if (site !== undefined) headers['sec-fetch-site'] = site
   const req = Readable.from(body === undefined ? [] : [Buffer.from(body)])
@@ -1583,6 +1609,90 @@ if (statuses && statuses.body) {
     'mail_triage_context.render 应输出正文、线程/关联 id 与附件 id',
   )
 
+  const contactGroupsTool = tools.get('mail_contact_groups')
+  if (contactGroupsTool) {
+    const res = await contactGroupsTool.execute({}, {})
+    check(res.available === true && res.groups.length >= 3, 'mail_contact_groups 应返回自定义与内置分类')
+  }
+  const contactSaveTool = tools.get('mail_contact_save')
+  if (contactSaveTool) {
+    // 未指定分类时固定落入未分类 ('')
+    const defaultRes = await contactSaveTool.execute({ name: '王五', email: 'wang@example.com' }, {})
+    check(defaultRes.available === true && defaultRes.groupId === '' && defaultRes.groupName === '未分类', 'mail_contact_save 未传分类时应固定归入未分类')
+    // 明确指定已有分类名时精确匹配
+    const vipRes = await contactSaveTool.execute({ name: '赵六', email: 'zhao@example.com', groupName: 'VIP客户' }, {})
+    check(vipRes.available === true && vipRes.groupId === 'grp_vip' && vipRes.groupName === 'VIP客户', 'mail_contact_save 应精确匹配已有分类名')
+    // 未知分类名回退未分类，不臆测
+    const unknownRes = await contactSaveTool.execute({ name: '孙七', email: 'sun@example.com', groupName: '不存在的分组' }, {})
+    check(unknownRes.available === true && unknownRes.groupId === '' && unknownRes.groupName === '未分类', 'mail_contact_save 未知分类名应回退未分类')
+  }
+  const templatesTool = tools.get('mail_templates')
+  if (templatesTool) {
+    const res = await templatesTool.execute({ query: '报价' }, {})
+    check(res.available === true && res.templates.length === 1, 'mail_templates 应支持关键词过滤')
+  }
+  const tplSaveTool = tools.get('mail_template_save')
+  if (tplSaveTool) {
+    const created = await tplSaveTool.execute({ name: '会议纪要', subject: '纪要', body: '正文' }, {})
+    check(created.available === true && created.id === 'tpl_new' && created.updated === false, 'mail_template_save 应创建新模板')
+    const updated = await tplSaveTool.execute({ id: 'tpl_1', name: '报价回复v2', subject: 'Re', body: '新版' }, {})
+    check(updated.available === true && updated.id === 'tpl_1' && updated.updated === true, 'mail_template_save 应原地更新模板')
+  }
+  const tplDeleteTool = tools.get('mail_template_delete')
+  if (tplDeleteTool) {
+    const del = await tplDeleteTool.execute({ id: 'tpl_1' }, {})
+    check(del.available === true && del.removed === true, 'mail_template_delete 应删除模板')
+  }
+  const tplExportTool = tools.get('mail_template_export')
+  if (tplExportTool) {
+    const bad = await tplExportTool.execute({ format: 'md', filename: '../escape.md' }, {})
+    check(bad.available === false && String(bad.reason).includes('traversal'), 'mail_template_export 必须阻止路径穿越')
+    const ok = await tplExportTool.execute({ format: 'md', filename: 'quotes.md', accountId: 'acc_1' }, {})
+    check(ok.available === true && ok.count === 1 && String(ok.path).endsWith('quotes.md'), `mail_template_export 应导出到工作区，实际 ${JSON.stringify(ok)}`)
+  }
+
+  // 新增路由：/kb/folders/move, /kb/folders/assign(clear), /templates/export, /drafts/send, /contacts/groups/*, /blocklist/*
+  const kbMove = await invoke('/api/dsh-mail/kb/folders/move', { method: 'POST', body: JSON.stringify({ id: 'kbf_1', parentId: '' }) })
+  check(kbMove && kbMove.status === 200, `kb/folders/move 应 200，实际 ${kbMove && kbMove.status}`)
+  const kbClear = await invoke('/api/dsh-mail/kb/folders/assign', {
+    method: 'POST',
+    body: JSON.stringify({ folderId: '', items: [{ itemKind: 'attachment', itemId: 'att_1' }] }),
+  })
+  check(kbClear && kbClear.status === 200 && JSON.parse(kbClear.body).value.cleared === 1, 'kb/folders/assign folderId="" 应调用 clearItems')
+
+  const tplExportRoute = await invoke('/api/dsh-mail/templates/export', {
+    method: 'POST',
+    body: JSON.stringify({ format: 'json', saveToWorkspace: false }),
+  })
+  check(tplExportRoute && tplExportRoute.status === 200 && JSON.parse(tplExportRoute.body).value.format === 'json', 'templates/export 应返回导出内容')
+
+  // /drafts/send：无 peer 401、无 UI header 403、合法 UI header 200 直发
+  const directUnauth = await invoke('/api/dsh-mail/drafts/send', { method: 'POST', peer: undefined, body: JSON.stringify({ draftId: 'drf_1' }) })
+  check(directUnauth && directUnauth.status === 401, `drafts/send 无 peer 应 401，实际 ${directUnauth && directUnauth.status}`)
+  const directNoHeader = await invoke('/api/dsh-mail/drafts/send', { method: 'POST', body: JSON.stringify({ draftId: 'drf_1' }) })
+  check(directNoHeader && directNoHeader.status === 403, `drafts/send 无 UI header 应 403，实际 ${directNoHeader && directNoHeader.status}`)
+  const directOk = await invoke('/api/dsh-mail/drafts/send', {
+    method: 'POST',
+    extraHeaders: { 'x-dsh-mail-ui': '1' },
+    body: JSON.stringify({ draftId: 'drf_1', accountId: 'acc_1' }),
+  })
+  check(directOk && directOk.status === 200 && JSON.parse(directOk.body).value.sent === true, `drafts/send 合法 UI 请求应 200 直发，实际 ${directOk && directOk.status}`)
+
+  const cgList = await invoke('/api/dsh-mail/contacts/groups', { method: 'POST', body: '{}' })
+  check(cgList && cgList.status === 200 && JSON.parse(cgList.body).value.groups.length === 1, 'contacts/groups 应 200')
+  const cgCreate = await invoke('/api/dsh-mail/contacts/groups/create', { method: 'POST', body: JSON.stringify({ name: '供应商' }) })
+  check(cgCreate && cgCreate.status === 200 && JSON.parse(cgCreate.body).value.group.id === 'grp_new', 'contacts/groups/create 应 200')
+  const cgDel = await invoke('/api/dsh-mail/contacts/groups/delete', { method: 'POST', body: JSON.stringify({ id: 'grp_new' }) })
+  check(cgDel && cgDel.status === 200 && JSON.parse(cgDel.body).value.deleted === true, 'contacts/groups/delete 应 200')
+  const cUpdate = await invoke('/api/dsh-mail/contacts/update', { method: 'POST', body: JSON.stringify({ id: 'con_1', groupId: 'grp_vip' }) })
+  check(cUpdate && cUpdate.status === 200, 'contacts/update 应 200')
+  const blkAdd = await invoke('/api/dsh-mail/blocklist/add', { method: 'POST', body: JSON.stringify({ email: 'spam@bad.org', name: 'Spammer' }) })
+  check(blkAdd && blkAdd.status === 200 && JSON.parse(blkAdd.body).value.blocked === true, 'blocklist/add 应 200')
+  const blkList = await invoke('/api/dsh-mail/blocklist', { method: 'POST', body: '{}' })
+  check(blkList && blkList.status === 200 && JSON.parse(blkList.body).value.blocked.length === 1, 'blocklist 应 200')
+  const blkRemove = await invoke('/api/dsh-mail/blocklist/remove', { method: 'POST', body: JSON.stringify({ email: 'spam@bad.org' }) })
+  check(blkRemove && blkRemove.status === 200 && JSON.parse(blkRemove.body).value.blocked === false, 'blocklist/remove 应 200')
+
   check(
     schemaValidatedTools.size === tools.size,
     `应完成全部 ${tools.size} 个工具的严格 output.schema 校验，实际覆盖 ${schemaValidatedTools.size} 个`,
@@ -1725,6 +1835,52 @@ check(intervals[0] && intervals[0].ms === 60_000, `心跳间隔应被下限抬�
   check(
     contactPrompt.includes('[DSH Mail Active Contact Context]') && contactPrompt.includes('zhangsan@acme.com'),
     `联系人上下文注入内容异常: ${contactPrompt}`,
+  )
+
+  // 新建联系人名片拖拽建档上下文（默认固定未分类）
+  await invoke('/api/dsh-mail/sessions/context', {
+    method: 'POST',
+    body: JSON.stringify({ sessionId: 'sess_mail_blank', kind: 'contact', isNew: true, accountId: 'acc_1' }),
+  })
+  const newContactPrompt = provider.text({ session: { id: 'sess_mail_blank' } })
+  check(
+    newContactPrompt.includes('[DSH Mail New Contact Creation Context]') && newContactPrompt.includes('mail_contact_save') && newContactPrompt.includes('未分类'),
+    `新建联系人上下文注入内容异常: ${newContactPrompt}`,
+  )
+
+  // 知识库文件协作上下文
+  await invoke('/api/dsh-mail/sessions/context', {
+    method: 'POST',
+    body: JSON.stringify({
+      sessionId: 'sess_mail_blank',
+      kind: 'knowledge',
+      accountId: 'acc_1',
+      kbItems: [{ kind: 'attachment', id: 'att_1', name: '报价表.xlsx', path: '/tmp/报价表.xlsx', mime: 'application/vnd.ms-excel', size: 2048 }],
+    }),
+  })
+  const kbPrompt = provider.text({ session: { id: 'sess_mail_blank' } })
+  check(
+    kbPrompt.includes('[DSH Mail Active Knowledge Base Context]') && kbPrompt.includes('报价表.xlsx'),
+    `知识库上下文注入内容异常: ${kbPrompt}`,
+  )
+
+  // 模板协作上下文
+  await invoke('/api/dsh-mail/sessions/context', {
+    method: 'POST',
+    body: JSON.stringify({
+      sessionId: 'sess_mail_blank',
+      kind: 'template',
+      accountId: 'acc_1',
+      templateId: 'tpl_1',
+      templateName: '报价回复',
+      templateSubject: 'Re: 报价',
+      templateBody: '您好，请查收报价。',
+    }),
+  })
+  const tplPrompt = provider.text({ session: { id: 'sess_mail_blank' } })
+  check(
+    tplPrompt.includes('[DSH Mail Active Template Context]') && tplPrompt.includes('mail_template_save') && tplPrompt.includes('mail_template_export'),
+    `模板上下文注入内容异常: ${tplPrompt}`,
   )
 
   // 清除会话上下文

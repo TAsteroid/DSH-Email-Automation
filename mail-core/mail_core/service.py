@@ -258,9 +258,11 @@ class Service:
             "kbFolder.list": self._kb_folder_list,
             "kbFolder.create": self._kb_folder_create,
             "kbFolder.rename": self._kb_folder_rename,
+            "kbFolder.move": self._kb_folder_move,
             "kbFolder.delete": self._kb_folder_delete,
             "kbFolder.assign": self._kb_folder_assign,
             "kbFolder.unassign": self._kb_folder_unassign,
+            "kbFolder.clearItems": self._kb_folder_clear_items,
             "thread.list": self._thread_list,
             "thread.get": self._thread_get,
             "history.backfill": self._history_backfill,
@@ -275,17 +277,26 @@ class Service:
             "contact.add": self._contact_add,
             "contact.update": self._contact_update,
             "contact.remove": self._contact_remove,
+            "contactGroup.list": self._contact_group_list,
+            "contactGroup.create": self._contact_group_create,
+            "contactGroup.delete": self._contact_group_delete,
+            "blocklist.list": self._blocklist_list,
+            "blocklist.add": self._blocklist_add,
+            "blocklist.remove": self._blocklist_remove,
             "contactSession.get": self._contact_session_get,
             "contactSession.set": self._contact_session_set,
             "contactSession.remove": self._contact_session_remove,
             "contactSession.list": self._contact_session_list,
             "template.list": self._template_list,
+            "template.get": self._template_get,
             "template.add": self._template_add,
+            "template.update": self._template_update,
             "template.remove": self._template_remove,
             "draft.save": self._draft_save,
             "draft.get": self._draft_get,
             "draft.list": self._draft_list,
             "draft.remove": self._draft_remove,
+            "draft.sendDirect": self._draft_send_direct,
             "approval.request": self._approval_request,
             "approval.list": self._approval_list,
             "approval.approve": self._approval_approve,
@@ -1350,6 +1361,19 @@ class Service:
             raise MailCoreError(NOT_FOUND, "folder not found")
         return {"folder": folder}
 
+    def _kb_folder_move(self, params: dict) -> dict:
+        folder_id = _require_str(params, "id")
+        parent_id = _optional_str(params, "parentId", "").strip()
+        try:
+            folder = self.store.move_kb_folder(folder_id=folder_id, parent_id=parent_id)
+        except LookupError as exc:
+            raise MailCoreError(NOT_FOUND, str(exc)) from exc
+        except ValueError as exc:
+            raise MailCoreError(BAD_REQUEST, str(exc)) from exc
+        if folder is None:
+            raise MailCoreError(NOT_FOUND, "folder not found")
+        return {"folder": folder}
+
     def _kb_folder_delete(self, params: dict) -> dict:
         folder_id = _require_str(params, "id")
         if not self.store.delete_kb_folder(folder_id):
@@ -1402,6 +1426,30 @@ class Service:
             "itemKind": item_kind,
             "itemId": item_id,
         }
+
+    def _kb_folder_clear_items(self, params: dict) -> dict:
+        raw_items = params.get("items")
+        pairs: list[tuple[str, str]] = []
+        if isinstance(raw_items, list):
+            if len(raw_items) > 200:
+                raise MailCoreError(BAD_REQUEST, "too many items (max 200)")
+            for entry in raw_items:
+                if not isinstance(entry, dict):
+                    raise MailCoreError(BAD_REQUEST, "items entries must be objects")
+                kind = str(entry.get("itemKind") or "").strip()
+                item_id = str(entry.get("itemId") or "").strip()
+                pairs.append((kind, item_id))
+        else:
+            kind = _require_str(params, "itemKind")
+            item_id = _require_str(params, "itemId")
+            pairs.append((kind, item_id))
+        if not pairs:
+            raise MailCoreError(BAD_REQUEST, "at least one item is required")
+        try:
+            cleared = self.store.clear_kb_folder_items(pairs)
+        except ValueError as exc:
+            raise MailCoreError(BAD_REQUEST, str(exc)) from exc
+        return {"cleared": cleared}
 
     # -- threads -----------------------------------------------------------
 
@@ -1574,16 +1622,46 @@ class Service:
 
     def _contact_add(self, params: dict) -> dict:
         name = _require_str(params, "name")
+        existing_id = _optional_id(params, "id")
+        group_id = _optional_str(params, "groupId", "")
+        email = _optional_str(params, "email", "")
+        phone = _optional_str(params, "phone", "")
+        company = _optional_str(params, "company", "")
+        title = _optional_str(params, "title", "")
+        notes = _optional_str(params, "notes", "")
+        if existing_id:
+            try:
+                updated = self.store.update_contact(
+                    existing_id,
+                    {
+                        "name": name,
+                        "email": email,
+                        "phone": phone,
+                        "company": company,
+                        "title": title,
+                        "notes": notes,
+                        "groupId": group_id,
+                    },
+                )
+            except LookupError as exc:
+                raise MailCoreError(NOT_FOUND, str(exc)) from exc
+            if not updated:
+                raise MailCoreError(NOT_FOUND, "contact not found")
+            return {"id": existing_id, "updated": True}
         contact_id = f"con_{uuid.uuid4().hex}"
-        self.store.add_contact(
-            contact_id=contact_id,
-            name=name,
-            email=_optional_str(params, "email", ""),
-            phone=_optional_str(params, "phone", ""),
-            company=_optional_str(params, "company", ""),
-            title=_optional_str(params, "title", ""),
-            notes=_optional_str(params, "notes", ""),
-        )
+        try:
+            self.store.add_contact(
+                contact_id=contact_id,
+                name=name,
+                email=email,
+                phone=phone,
+                company=company,
+                title=title,
+                notes=notes,
+                group_id=group_id,
+            )
+        except LookupError as exc:
+            raise MailCoreError(NOT_FOUND, str(exc)) from exc
         return {"id": contact_id}
 
     def _contact_update(self, params: dict) -> dict:
@@ -1598,7 +1676,15 @@ class Service:
             if field == "name" and not value.strip():
                 raise bad_request("field name must be a non-empty string")
             changes[field] = value
-        if not self.store.update_contact(contact_id, changes):
+        if "groupId" in params and params["groupId"] is not None:
+            if not isinstance(params["groupId"], str):
+                raise bad_request("field groupId must be a string")
+            changes["groupId"] = params["groupId"]
+        try:
+            updated = self.store.update_contact(contact_id, changes)
+        except LookupError as exc:
+            raise MailCoreError(NOT_FOUND, str(exc)) from exc
+        if not updated:
             raise MailCoreError(NOT_FOUND, "contact not found")
         return {"updated": True}
 
@@ -1607,6 +1693,82 @@ class Service:
         if not self.store.remove_contact(contact_id):
             raise MailCoreError(NOT_FOUND, "contact not found")
         return {"removed": True}
+
+    # -- contact groups & blocklist ---------------------------------------
+
+    def _contact_group_list(self, _params: dict) -> dict:
+        return self.store.list_contact_groups()
+
+    def _contact_group_create(self, params: dict) -> dict:
+        name = _require_str(params, "name")
+        try:
+            group = self.store.create_contact_group(name)
+        except ValueError as exc:
+            raise MailCoreError(BAD_REQUEST, str(exc)) from exc
+        return {"group": group}
+
+    def _contact_group_delete(self, params: dict) -> dict:
+        group_id = _require_str(params, "id")
+        try:
+            deleted = self.store.delete_contact_group(group_id)
+        except ValueError as exc:
+            raise MailCoreError(BAD_REQUEST, str(exc)) from exc
+        if not deleted:
+            raise MailCoreError(NOT_FOUND, "contact group not found")
+        return {"deleted": True, "id": group_id}
+
+    def _blocklist_list(self, _params: dict) -> dict:
+        return {"blocked": self.store.list_blocked_senders()}
+
+    def _blocklist_add(self, params: dict) -> dict:
+        email_addr = _require_str(params, "email")
+        name = _optional_str(params, "name", "")
+        reason = _optional_str(params, "reason", "")
+        account_id = _optional_id(params, "accountId")
+        move_existing = _optional_bool(params, "moveExisting", True)
+        try:
+            result = self.store.block_sender(email_addr, name=name, reason=reason)
+        except ValueError as exc:
+            raise MailCoreError(BAD_REQUEST, str(exc)) from exc
+
+        moved_count = 0
+        if move_existing:
+            existing_msgs = self.store.find_messages_from_sender(
+                result["email"], account_id=account_id, folder="INBOX"
+            )
+            by_account: dict[str, list[dict]] = {}
+            for msg in existing_msgs:
+                by_account.setdefault(str(msg["accountId"]), []).append(msg)
+            for aid, items in by_account.items():
+                junk_folder = sync.resolve_junk_folder(self.store, aid)
+                # Best-effort IMAP move when account credentials exist.
+                account = self.store.get_account(aid)
+                if account and (account.get("protocol") or "imap") == "imap":
+                    try:
+                        acc, pwd = self._account_credentials(aid)
+                        sync.move_messages_remote(
+                            acc,
+                            pwd,
+                            "INBOX",
+                            junk_folder,
+                            [int(item["uid"]) for item in items],
+                        )
+                    except Exception as exc:
+                        _log(
+                            f"blocklist.add remote move to {junk_folder} skipped for {aid}: {type(exc).__name__}"
+                        )
+                moved_count += self.store.move_messages_local_folder(
+                    [str(item["id"]) for item in items], junk_folder
+                )
+        result["movedMessages"] = moved_count
+        return result
+
+    def _blocklist_remove(self, params: dict) -> dict:
+        email_addr = _require_str(params, "email")
+        try:
+            return self.store.unblock_sender(email_addr)
+        except ValueError as exc:
+            raise MailCoreError(BAD_REQUEST, str(exc)) from exc
 
     # -- contact sessions (mailbox address -> DSH session) -----------------
 
@@ -1680,16 +1842,43 @@ class Service:
     def _template_list(self, _params: dict) -> dict:
         return {"templates": self.store.list_templates()}
 
+    def _template_get(self, params: dict) -> dict:
+        template_id = _require_str(params, "id")
+        template = self.store.get_template(template_id)
+        if template is None:
+            raise MailCoreError(NOT_FOUND, "template not found")
+        return {"template": template}
+
     def _template_add(self, params: dict) -> dict:
         name = _require_str(params, "name")
+        subject = _optional_str(params, "subject", "")
+        body = _optional_str(params, "body", "")
+        existing_id = _optional_id(params, "id")
+        if existing_id:
+            if not self.store.update_template(
+                existing_id, name=name, subject=subject, body=body
+            ):
+                raise MailCoreError(NOT_FOUND, "template not found")
+            return {"id": existing_id, "updated": True}
         template_id = f"tpl_{uuid.uuid4().hex}"
         self.store.add_template(
             template_id=template_id,
             name=name,
-            subject=_optional_str(params, "subject", ""),
-            body=_optional_str(params, "body", ""),
+            subject=subject,
+            body=body,
         )
         return {"id": template_id}
+
+    def _template_update(self, params: dict) -> dict:
+        template_id = _require_str(params, "id")
+        name = _require_str(params, "name")
+        subject = _optional_str(params, "subject", "")
+        body = _optional_str(params, "body", "")
+        if not self.store.update_template(
+            template_id, name=name, subject=subject, body=body
+        ):
+            raise MailCoreError(NOT_FOUND, "template not found")
+        return {"id": template_id, "updated": True}
 
     def _template_remove(self, params: dict) -> dict:
         template_id = _require_str(params, "id")
@@ -1766,6 +1955,63 @@ class Service:
         if not self.store.remove_draft(draft_id):
             raise MailCoreError(NOT_FOUND, "draft not found")
         return {"removed": True}
+
+    def _draft_send_direct(self, params: dict) -> dict:
+        """Send a draft directly from the human compose UI (never exposed to Agents).
+
+        Validates the draft and account, sends via SMTP, marks the draft as
+        ``sent``, and records an audit row in ``mail_actions`` under
+        ``approval_id = 'direct-user-send'``.
+        """
+        draft_id = _require_str(params, "draftId")
+        draft = self.store.get_draft(draft_id)
+        if draft is None:
+            raise MailCoreError(NOT_FOUND, "draft not found")
+        idempotency_key = (
+            _optional_id(params, "idempotencyKey")
+            or f"direct:{draft_id}:{uuid.uuid4().hex[:12]}"
+        )
+        if self.store.get_mail_action_by_key(idempotency_key) is not None:
+            raise MailCoreError(
+                ALREADY_EXECUTED,
+                "this direct send request was already executed",
+            )
+
+        password = ""
+        try:
+            account = self.store.get_account(draft["accountId"])
+            if account is None:
+                raise sender.SendError("account not found for this draft")
+            password = self._send_password(account)
+            message_id = sender.send_draft(
+                account,
+                password,
+                draft,
+                signature_images=self._signature_images_for_send(account["id"]),
+            )
+        except Exception as exc:
+            error = sender.describe_error(exc, secrets=(password,))
+            self._record_action(
+                {"id": "direct-user-send"},
+                draft,
+                "failed",
+                error,
+                idempotency_key,
+                utc_now(),
+            )
+            raise MailCoreError(SMTP_ERROR, error) from None
+
+        executed_at = utc_now()
+        self.store.set_draft_status(draft["id"], "sent")
+        self._record_action(
+            {"id": "direct-user-send"},
+            draft,
+            "sent",
+            "",
+            idempotency_key,
+            executed_at,
+        )
+        return {"sent": True, "messageId": message_id, "executedAt": executed_at}
 
     # -- approvals ---------------------------------------------------------
 

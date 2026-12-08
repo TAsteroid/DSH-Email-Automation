@@ -159,6 +159,25 @@ def _parse(
     )
 
 
+_JUNK_FOLDER_RE = re.compile(r"junk|spam|垃圾", re.IGNORECASE)
+
+
+def resolve_junk_folder(store: Store, account_id: str) -> str:
+    """Return the account's cached Junk/Spam folder name, or ``'Junk'``."""
+    folders = store.list_folders(account_id)
+    for folder in folders:
+        flags = [str(flag).lower() for flag in folder.get("flags", [])]
+        if any(flag == "\\junk" or flag.endswith("junk") for flag in flags):
+            name = str(folder.get("name") or "").strip()
+            if name:
+                return name
+    for folder in folders:
+        name = str(folder.get("name") or "").strip()
+        if name and _JUNK_FOLDER_RE.search(name):
+            return name
+    return "Junk"
+
+
 def _insert(
     store: Store,
     account_id: str,
@@ -170,9 +189,16 @@ def _insert(
     todo_state: str = "",
     seen: bool = False,
 ) -> bool:
+    target_folder = folder
+    effective_todo = todo_state
+    if folder.upper() == DEFAULT_FOLDER and store.is_sender_blocked(
+        parsed.get("fromAddr", "")
+    ):
+        target_folder = resolve_junk_folder(store, account_id)
+        effective_todo = ""
     return store.insert_message(
         account_id=account_id,
-        folder=folder,
+        folder=target_folder,
         uidvalidity=uidvalidity,
         uid=uid,
         message_id=parsed["messageId"],
@@ -189,7 +215,7 @@ def _insert(
         size=parsed["size"],
         seen=seen,
         attachments=parsed.get("attachments", []),
-        todo_state=todo_state,
+        todo_state=effective_todo,
     )
 
 
