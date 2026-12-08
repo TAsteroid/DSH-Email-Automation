@@ -436,7 +436,7 @@ window.__ModuleLoader__.load({
         agentChatPlaceholder: '例如：帮我起草一封回复，确认周五 9:30 的会议…',
         agentChatSend: '在会话中讨论',
         agentChatCopy: '复制提示词',
-        agentChatResize: '拖动调整高度，双击复位',
+        agentChatResize: '拖动调整宽度，双击复位',
         todo: '待跟进',
         ai: 'AI 工作台',
         drafts: '草稿箱',
@@ -538,7 +538,7 @@ window.__ModuleLoader__.load({
         aiQueue: '待处理',
         aiDone: '已处理',
         aiEmptyTitle: '暂无待处理事项',
-        aiEmptyHint: '新邮件经 AI 处理后，事项会以卡片出现在这里：上方是待处理内容，下方是与 Agent 的对话栏。',
+        aiEmptyHint: '新邮件经 AI 处理后，事项会以卡片出现在这里：左侧是待处理内容，右侧是可展开/收起的 AI 协作区。',
         aiDoneEmpty: '暂无已处理事项',
         prevCard: '上一张',
         nextCard: '下一张',
@@ -666,6 +666,10 @@ window.__ModuleLoader__.load({
         agentModelLabel: '切换 AI 协作模型',
         agentModelSwitching: '切换模型中…',
         agentModelSwitchFailed: '切换模型失败',
+        agentPaneToggle: 'AI 协作',
+        agentPaneExpand: '展开 AI 协作区',
+        agentPaneCollapse: '收起 AI 协作区',
+        agentSendHint: 'Enter 发送 · Shift+Enter 换行',
       },
       en: {
         nav: 'Mail',
@@ -937,7 +941,7 @@ window.__ModuleLoader__.load({
         aiQueue: 'Pending',
         aiDone: 'Done',
         aiEmptyTitle: 'Nothing pending',
-        aiEmptyHint: 'After AI processes new mail, items appear here as cards: pending content on top, a chat with the Agent below.',
+        aiEmptyHint: 'After AI processes new mail, items appear here as cards: pending content on the left, collapsible AI collaboration on the right.',
         aiDoneEmpty: 'Nothing processed yet',
         prevCard: 'Previous',
         nextCard: 'Next',
@@ -1066,6 +1070,10 @@ window.__ModuleLoader__.load({
         agentModelLabel: 'Switch AI model',
         agentModelSwitching: 'Switching model…',
         agentModelSwitchFailed: 'Failed to switch model',
+        agentPaneToggle: 'AI Assist',
+        agentPaneExpand: 'Expand AI panel',
+        agentPaneCollapse: 'Collapse AI panel',
+        agentSendHint: 'Enter to send · Shift+Enter for newline',
       },
     }
 
@@ -1863,6 +1871,13 @@ window.__ModuleLoader__.load({
       '.dm-card{border:0.5px solid var(--dsw-alias-border-l2);border-radius:14px;background:var(--dsw-alias-bg-layer-1);}',
       '.dm-elevated{border:0;box-shadow:var(--dsw-elevation-prominent,0 14px 40px rgba(0,0,0,0.3));}',
       '.dm-ai-dock{border:0.5px solid color-mix(in srgb, var(--dsw-alias-state-business-primary) 34%, var(--dsw-alias-border-l2));box-shadow:var(--dsw-elevation-soft,0 6px 20px -6px rgba(0,0,0,0.14));}',
+      '.dm-agent-split{display:flex;flex-direction:row;flex:1;min-width:0;min-height:0;overflow:hidden;}',
+      '.dm-agent-split-main{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden;}',
+      '.dm-agent-split-side{flex:none;min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden;border-left:0.5px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);}',
+      '.dm-agent-split-side[hidden]{display:none !important;}',
+      '.dm-ai-toggle{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:9px;border:0.5px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-secondary);font-size:12px;font-weight:500;cursor:pointer;white-space:nowrap;flex:none;}',
+      '.dm-ai-toggle[aria-expanded="true"]{background:color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, transparent);border-color:color-mix(in srgb, var(--dsw-alias-state-business-primary) 38%, transparent);color:var(--dsw-alias-state-business-primary);font-weight:600;}',
+      '.dm-ai-toggle-dot{width:6px;height:6px;border-radius:50%;corner-shape:round;flex:none;}',
       '.dm-msg-row{position:relative;transition:background 150ms ease;}',
       '.dm-msg-row-active{background:color-mix(in srgb, var(--dsw-alias-state-business-primary) 9%, transparent) !important;}',
       '.dm-msg-row-active::before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:3px;border-radius:0 3px 3px 0;background:var(--dsw-alias-state-business-primary);}',
@@ -1878,8 +1893,8 @@ window.__ModuleLoader__.load({
       '.dm-sidebar-backdrop{display:none;}',
       '@keyframes dm-spin{from{transform:rotate(0deg);}to{transform:rotate(360deg);}}',
       '.dm-spin{animation:dm-spin 900ms linear infinite;}',
-      '@media (hover: hover){.dm-nav-item:hover{background:var(--dsw-alias-interactive-bg-hover);}.dm-nav-item[aria-selected="true"]:hover{background:color-mix(in srgb, var(--dsw-alias-state-business-primary) 18%, transparent);}.dm-btn-primary:hover{opacity:0.92;}.dm-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);}.dm-msg-row:hover{background:var(--dsw-alias-interactive-bg-hover);}}',
-      '@media (max-width: 768px){.dm-mobile-menu{display:inline-flex;}.dm-sidebar{position:fixed;top:0;left:0;bottom:0;transform:translateX(-100%);transition:transform 200ms ease;box-shadow:var(--dsw-elevation-prominent,0 14px 40px rgba(0,0,0,0.3));border-right:0;}.dm-sidebar.dm-sidebar-open{transform:translateX(0);}.dm-sidebar-backdrop{position:fixed;inset:0;background:rgba(0,0,0,0.38);z-index:15;display:block;}}',
+      '@media (hover: hover){.dm-nav-item:hover{background:var(--dsw-alias-interactive-bg-hover);}.dm-nav-item[aria-selected="true"]:hover{background:color-mix(in srgb, var(--dsw-alias-state-business-primary) 18%, transparent);}.dm-btn-primary:hover{opacity:0.92;}.dm-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);}.dm-ai-toggle[aria-expanded="true"]:hover{background:color-mix(in srgb, var(--dsw-alias-state-business-primary) 18%, transparent);}.dm-msg-row:hover{background:var(--dsw-alias-interactive-bg-hover);}}',
+      '@media (max-width: 768px){.dm-mobile-menu{display:inline-flex;}.dm-sidebar{position:fixed;top:0;left:0;bottom:0;transform:translateX(-100%);transition:transform 200ms ease;box-shadow:var(--dsw-elevation-prominent,0 14px 40px rgba(0,0,0,0.3));border-right:0;}.dm-sidebar.dm-sidebar-open{transform:translateX(0);}.dm-sidebar-backdrop{position:fixed;inset:0;background:rgba(0,0,0,0.38);z-index:15;display:block;}.dm-agent-split{flex-direction:column;}.dm-agent-split-handle{display:none !important;}.dm-agent-split-side{width:100% !important;height:48%;border-left:none;border-top:0.5px solid var(--dsw-alias-border-l2);}}',
       '@media (prefers-reduced-motion: reduce){.dm-root *,.dm-spin{animation:none !important;transition:none !important;}}',
     ].join('')
 
@@ -3224,7 +3239,216 @@ window.__ModuleLoader__.load({
       return options
     }
 
-    /** 详情页底部的 Agent 内联协作区：支持直接多轮对话与实时流式回复，高度可拖动，并保留一键打开完整会话。 */
+    const AGENT_SIDE_SPEC = { initial: 380, min: 280, max: 640 }
+    const AGENT_PANE_OPEN_KEY = 'dsh-mail:agentPaneOpen'
+    const AGENT_PANE_EVENT = 'dsh-mail:agent-pane-open'
+
+    /** 读取并跨页面同步 AI 协作侧栏的展开/收起状态（默认展开，关闭后持久化记忆）。 */
+    function useAgentPaneOpen() {
+      const readStored = () => {
+        try {
+          if (typeof localStorage === 'undefined') return true
+          return localStorage.getItem(AGENT_PANE_OPEN_KEY) !== '0'
+        } catch {
+          return true
+        }
+      }
+      const [open, setOpenState] = React.useState(readStored)
+
+      React.useEffect(() => {
+        if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined
+        const onSync = (event) => {
+          if (event && event.detail && typeof event.detail.open === 'boolean') {
+            setOpenState(event.detail.open)
+          }
+        }
+        window.addEventListener(AGENT_PANE_EVENT, onSync)
+        return () => window.removeEventListener(AGENT_PANE_EVENT, onSync)
+      }, [])
+
+      const setOpen = React.useCallback((next) => {
+        setOpenState((prev) => {
+          const resolved = typeof next === 'function' ? Boolean(next(prev)) : Boolean(next)
+          try {
+            if (typeof localStorage !== 'undefined') {
+              localStorage.setItem(AGENT_PANE_OPEN_KEY, resolved ? '1' : '0')
+            }
+          } catch {
+            // 存不下也不影响当次切换
+          }
+          if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+            try {
+              window.dispatchEvent(new CustomEvent(AGENT_PANE_EVENT, { detail: { open: resolved } }))
+            } catch {
+              // ignore
+            }
+          }
+          return resolved
+        })
+      }, [])
+
+      const toggle = React.useCallback(() => setOpen((prev) => !prev), [setOpen])
+      return [open, setOpen, toggle]
+    }
+
+    /** 统一的「AI 协作」展开/收起按钮：收起时若当前条目已有会话或正在思考，显示语义状态点提示。 */
+    function AgentPaneToggleButton({ t, open, onToggle, active = false, running = false }) {
+      const showDot = !open && (running || active)
+      return h(
+        'button',
+        {
+          type: 'button',
+          className: 'dm-btn dm-ai-toggle',
+          'data-mail-agent-toggle': 'true',
+          'aria-expanded': open ? 'true' : 'false',
+          'aria-pressed': open ? 'true' : 'false',
+          title: open ? t('agentPaneCollapse') : t('agentPaneExpand'),
+          onClick: onToggle,
+        },
+        h(SvgIcon, { name: 'sparkles', size: 13 }),
+        h('span', null, t('agentPaneToggle')),
+        showDot
+          ? h('span', {
+              className: 'dm-ai-toggle-dot',
+              'aria-hidden': true,
+              style: {
+                background: running
+                  ? 'var(--dsw-alias-state-business-primary)'
+                  : 'var(--dsw-alias-state-success-primary)',
+              },
+            })
+          : null,
+      )
+    }
+
+    /** 左右分屏容器：左侧主内容区 + 中间可拖动分隔条 + 右侧可展开/收起的 AI 协作侧栏（收起时隐藏但保活状态）。 */
+    function AgentSplitPane({
+      t,
+      open = true,
+      storageKey = 'agentSideWidth',
+      spec = AGENT_SIDE_SPEC,
+      minLeft = 280,
+      main,
+      agent,
+    }) {
+      const containerRef = React.useRef(null)
+      const dragRef = React.useRef(null)
+      const [width, setWidth] = React.useState(() => storedWidth(storageKey, spec))
+      const [dragging, setDragging] = React.useState(false)
+      const [hovered, setHovered] = React.useState(false)
+
+      React.useEffect(() => {
+        if (!dragging) storeWidth(storageKey, width)
+      }, [width, dragging, storageKey])
+
+      React.useEffect(() => {
+        if (!open) return
+        const total = containerRef.current ? containerRef.current.clientWidth : 0
+        if (!total) return
+        const maxSide = Math.max(spec.min, Math.min(spec.max, total - minLeft))
+        setWidth((prev) => Math.round(clamp(prev, spec.min, maxSide)))
+      }, [open, spec.min, spec.max, minLeft])
+
+      const clampSide = (raw) => {
+        const total = containerRef.current ? containerRef.current.clientWidth : 0
+        const maxSide = total > 0 ? Math.max(spec.min, Math.min(spec.max, total - minLeft)) : spec.max
+        return Math.round(clamp(raw, spec.min, maxSide))
+      }
+
+      const down = (event) => {
+        if (typeof event.button === 'number' && event.button !== 0) return
+        event.preventDefault()
+        dragRef.current = { startX: event.clientX, startWidth: width }
+        setDragging(true)
+        if (typeof event.currentTarget.setPointerCapture === 'function') {
+          try {
+            event.currentTarget.setPointerCapture(event.pointerId)
+          } catch {
+            // 捕获失败不影响基本拖动
+          }
+        }
+      }
+
+      const move = (event) => {
+        const session = dragRef.current
+        if (!session) return
+        // 往左拖变宽，往右拖变窄
+        const next = clampSide(session.startWidth + (session.startX - event.clientX))
+        setWidth((prev) => (prev === next ? prev : next))
+      }
+
+      const up = (event) => {
+        if (!dragRef.current) return
+        dragRef.current = null
+        setDragging(false)
+        if (typeof event.currentTarget.releasePointerCapture === 'function') {
+          try {
+            event.currentTarget.releasePointerCapture(event.pointerId)
+          } catch {
+            // ignore
+          }
+        }
+      }
+
+      const nudge = (event) => {
+        const step = event.key === 'ArrowLeft' ? 16 : event.key === 'ArrowRight' ? -16 : 0
+        if (step === 0) return
+        event.preventDefault()
+        setWidth((prev) => clampSide(prev + step))
+      }
+
+      const showSide = Boolean(agent && open)
+      return h(
+        'div',
+        {
+          ref: containerRef,
+          className: 'dm-agent-split',
+          'data-mail-agent-split': 'true',
+          'data-mail-agent-open': showSide ? 'true' : 'false',
+          style: { userSelect: dragging ? 'none' : undefined },
+        },
+        h('div', { className: 'dm-agent-split-main' }, main),
+        showSide
+          ? h(
+              'div',
+              {
+                role: 'separator',
+                'aria-orientation': 'vertical',
+                'aria-label': t('agentChatResize'),
+                'aria-valuenow': width,
+                tabIndex: 0,
+                title: t('agentChatResize'),
+                className: 'dm-agent-split-handle',
+                style: styles.handle,
+                onPointerDown: down,
+                onPointerMove: move,
+                onPointerUp: up,
+                onPointerCancel: up,
+                onPointerEnter: () => setHovered(true),
+                onPointerLeave: () => setHovered(false),
+                onDoubleClick: () => setWidth(clampSide(spec.initial)),
+                onKeyDown: nudge,
+              },
+              h('div', { style: styles.handleLine(dragging || hovered) }),
+            )
+          : null,
+        agent
+          ? h(
+              'div',
+              {
+                className: 'dm-agent-split-side',
+                'data-mail-agent-side': 'true',
+                'aria-hidden': showSide ? undefined : 'true',
+                hidden: !showSide,
+                style: showSide ? { width } : undefined,
+              },
+              agent,
+            )
+          : null,
+      )
+    }
+
+    /** Agent 内联协作区：默认作为右侧分屏面板展示，支持多轮对话、实时流式回复、模型切换与一键打开完整会话。 */
     function AgentMailComposer({
       t,
       message,
@@ -3241,6 +3465,9 @@ window.__ModuleLoader__.load({
       copyLabel,
       chips: customChips,
       buildCopyPrompt,
+      layout = 'side',
+      onCollapse,
+      onStatusChange,
     }) {
       const hostActions = React.useContext(HostActionsContext)
       const modelCtx = React.useContext(ModelCatalogContext)
@@ -3548,6 +3775,16 @@ window.__ModuleLoader__.load({
           ? customChips
           : [t('agentChipSummarize'), t('agentChipDraftReply'), t('agentChipActionItems')]
 
+      const onStatusChangeRef = React.useRef(onStatusChange)
+      onStatusChangeRef.current = onStatusChange
+      const hasSessionBool = Boolean(sessionId)
+      const runningBool = Boolean(chatState.running)
+      React.useEffect(() => {
+        if (typeof onStatusChangeRef.current === 'function') {
+          onStatusChangeRef.current({ hasSession: hasSessionBool, hasContent: hasFeedContent, running: runningBool })
+        }
+      }, [hasSessionBool, hasFeedContent, runningBool])
+
       const renderToolPill = (tl, idx) =>
         h(
           'span',
@@ -3570,9 +3807,393 @@ window.__ModuleLoader__.load({
           tl.name,
         )
 
+      const statusPillNode = sessionId
+        ? h(
+            'span',
+            {
+              style: {
+                fontSize: 11,
+                padding: '1px 8px',
+                borderRadius: 999,
+                cornerShape: 'round',
+                whiteSpace: 'nowrap',
+                flex: 'none',
+                background: chatState.running
+                  ? 'color-mix(in srgb, var(--dsw-alias-state-business-primary) 14%, transparent)'
+                  : 'color-mix(in srgb, var(--dsw-alias-state-success-primary) 14%, transparent)',
+                color: chatState.running ? 'var(--dsw-alias-state-business-primary)' : 'var(--dsw-alias-state-success-primary)',
+              },
+            },
+            chatState.running ? t('agentInlineThinking') : t('agentInlineLive'),
+          )
+        : null
+
+      const modelSelectNode = showModelPicker
+        ? h(
+            'select',
+            {
+              className: 'dsh-mail-select dm-ai-model-select',
+              'data-mail-agent-model-select': 'true',
+              'aria-label': t('agentModelLabel'),
+              title: switchingModel ? t('agentModelSwitching') : t('agentModelLabel'),
+              style: layout === 'side' ? { flex: '1 1 130px', minWidth: 0, maxWidth: '100%' } : undefined,
+              value: selectedModelKey,
+              disabled: switchingModel || sending === true,
+              onChange: onModelChange,
+            },
+            renderModelOptions(catalog, t, activeModel),
+          )
+        : null
+
+      const effortSelectNode =
+        showModelPicker && activeModel && activeEfforts.length > 0
+          ? h(
+              'select',
+              {
+                className: 'dsh-mail-select dm-ai-effort-select',
+                'data-mail-agent-reasoning-select': 'true',
+                'aria-label': t('defaultModelReasoning'),
+                title: t('defaultModelReasoning'),
+                style: layout === 'side' ? { flex: '0 1 auto', minWidth: 72 } : undefined,
+                value: activeModel.reasoningEffort || '',
+                disabled: switchingModel || sending === true,
+                onChange: onEffortChange,
+              },
+              h('option', { key: '__effort_auto__', value: '' }, t('defaultModelReasoningAuto')),
+              activeEfforts.map((effort) => h('option', { key: effort.id, value: effort.id }, effort.name || effort.id)),
+            )
+          : null
+
+      const stopBtnNode =
+        chatState.running && retainRef.current && typeof retainRef.current.stop === 'function'
+          ? h(
+              'button',
+              { type: 'button', className: 'dm-btn', style: styles.dangerBtn, onClick: () => retainRef.current && retainRef.current.stop() },
+              t('agentInlineStop'),
+            )
+          : null
+
+      const openFullBtnNode =
+        sessionId && hostActions && typeof hostActions.openSessionInDsh === 'function'
+          ? h(
+              'button',
+              {
+                type: 'button',
+                className: 'dm-btn',
+                style: styles.btnSmall,
+                title: t('agentInlineOpenFull'),
+                onClick: () => hostActions.openSessionInDsh(sessionId),
+              },
+              h(SvgIcon, { name: 'external', size: 12 }),
+              t('agentInlineOpenFull'),
+            )
+          : null
+
+      const copyBtnNode = h(
+        'button',
+        { type: 'button', className: 'dm-btn', style: styles.btnSmall, onClick: copy },
+        h(SvgIcon, { name: 'copy', size: 12 }),
+        copyLabel || t('agentChatCopy'),
+      )
+
+      const sendBtnNode = h(
+        'button',
+        {
+          type: 'button',
+          className: 'dm-btn-primary',
+          style: { ...styles.btnPrimary, padding: '5px 12px', fontSize: 12 },
+          disabled: sending === true,
+          onClick: () => void submit(),
+        },
+        h(SvgIcon, { name: 'send', size: 12 }),
+        t('agentChatSend'),
+      )
+
+      const renderFeedChildren = () => [
+        ...chatState.items.map((item) =>
+          item.role === 'user'
+            ? h(
+                'div',
+                {
+                  key: item.id,
+                  style: {
+                    alignSelf: 'flex-end',
+                    maxWidth: '88%',
+                    padding: '7px 11px',
+                    borderRadius: 'var(--dsw-radius-md)',
+                    background: 'var(--dsw-alias-state-business-primary)',
+                    color: 'var(--dsw-alias-label-primary-inverted)',
+                    fontSize: 12,
+                    lineHeight: 1.55,
+                    whiteSpace: 'pre-wrap',
+                    wordBreak: 'break-word',
+                    opacity: item.pending ? 0.78 : 1,
+                  },
+                },
+                item.text,
+              )
+            : h(
+                'div',
+                {
+                  key: item.id,
+                  style: {
+                    alignSelf: 'flex-start',
+                    maxWidth: '95%',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 4,
+                  },
+                },
+                item.tools && item.tools.length > 0
+                  ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 4 } }, item.tools.map(renderToolPill))
+                  : null,
+                item.text
+                  ? h(
+                      'div',
+                      {
+                        style: {
+                          padding: '7px 11px',
+                          borderRadius: 'var(--dsw-radius-md)',
+                          background: 'var(--dsw-alias-bg-layer-2)',
+                          color: 'var(--dsw-alias-label-primary)',
+                          fontSize: 12,
+                          lineHeight: 1.6,
+                          whiteSpace: 'pre-wrap',
+                          wordBreak: 'break-word',
+                        },
+                      },
+                      item.text,
+                    )
+                  : null,
+              ),
+        ),
+        chatState.activeTools.length > 0 || chatState.liveText || chatState.running
+          ? h(
+              'div',
+              { key: '__live__', style: { alignSelf: 'flex-start', maxWidth: '95%', display: 'flex', flexDirection: 'column', gap: 4 } },
+              chatState.activeTools.length > 0
+                ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 4 } }, chatState.activeTools.map(renderToolPill))
+                : null,
+              chatState.liveText
+                ? h(
+                    'div',
+                    {
+                      style: {
+                        padding: '7px 11px',
+                        borderRadius: 'var(--dsw-radius-md)',
+                        background: 'var(--dsw-alias-bg-layer-2)',
+                        color: 'var(--dsw-alias-label-primary)',
+                        fontSize: 12,
+                        lineHeight: 1.6,
+                        whiteSpace: 'pre-wrap',
+                        wordBreak: 'break-word',
+                      },
+                    },
+                    chatState.liveText,
+                  )
+                : chatState.running
+                  ? h('span', { style: { ...styles.muted, margin: 0 } }, t('agentInlineThinking'))
+                  : null,
+            )
+          : null,
+        chatState.promptError
+          ? h('p', { key: '__err__', style: { ...styles.error, margin: 0, fontSize: 12 } }, chatState.promptError)
+          : null,
+      ]
+
+      const chipsNode = h(
+        'div',
+        { style: { display: 'flex', gap: 6, flexWrap: 'wrap', flex: 'none' } },
+        chips.map((chip) =>
+          h(
+            'button',
+            {
+              key: chip,
+              type: 'button',
+              className: 'dm-btn',
+              style: { ...styles.btnSmall, borderRadius: 999 },
+              disabled: sending === true,
+              onClick: () => void submit(chip),
+            },
+            chip,
+          ),
+        ),
+      )
+
+      const textareaNode = (extraStyle) =>
+        h('textarea', {
+          style: { ...styles.textArea, resize: 'none', ...extraStyle },
+          value: text,
+          placeholder: placeholder || t('agentChatPlaceholder'),
+          onChange: (event) => {
+            setText(event.target.value)
+            setCopied(false)
+          },
+          onKeyDown: (event) => {
+            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent?.isComposing) {
+              event.preventDefault()
+              void submit()
+            }
+          },
+        })
+
+      if (layout === 'side') {
+        return h(
+          'div',
+          {
+            'data-mail-agent-dock': 'true',
+            'data-mail-agent-layout': 'side',
+            style: {
+              flex: 1,
+              minWidth: 0,
+              minHeight: 0,
+              display: 'flex',
+              flexDirection: 'column',
+              background: 'var(--dsw-alias-bg-layer-1)',
+            },
+          },
+          // 顶部：标题、实时状态、快捷操作、收起按钮 + 模型选择行
+          h(
+            'div',
+            {
+              style: {
+                flex: 'none',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+                padding: '10px 12px',
+                borderBottom: '0.5px solid var(--dsw-alias-border-l1)',
+              },
+            },
+            h(
+              'div',
+              { style: { display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 } },
+              h(
+                'span',
+                {
+                  style: {
+                    ...styles.sectionTitle,
+                    margin: 0,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    minWidth: 0,
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  },
+                  title: title || t('agentChatTitle'),
+                },
+                h(SvgIcon, { name: 'sparkles', size: 15 }),
+                title || t('agentChatTitle'),
+              ),
+              statusPillNode,
+              h('span', { style: styles.spacer }),
+              typeof onCollapse === 'function'
+                ? h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'dm-btn',
+                      'data-mail-agent-collapse': 'true',
+                      style: { ...styles.iconBtn, width: 26, height: 26 },
+                      title: t('agentPaneCollapse'),
+                      'aria-label': t('agentPaneCollapse'),
+                      onClick: onCollapse,
+                    },
+                    h(SvgIcon, { name: 'chevronRight', size: 14 }),
+                  )
+                : null,
+            ),
+            showModelPicker || stopBtnNode
+              ? h(
+                  'div',
+                  { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
+                  modelSelectNode,
+                  effortSelectNode,
+                  stopBtnNode,
+                )
+              : null,
+            h(
+              'div',
+              { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
+              openFullBtnNode,
+              copyBtnNode,
+              copied ? h('span', { style: { ...styles.muted, margin: 0, fontSize: 11 } }, t('composeCopied')) : null,
+            ),
+            modelError ? h('p', { style: { ...styles.error, margin: 0, fontSize: 11 } }, modelError) : null,
+          ),
+          // 中部：撑满剩余高度的对话区
+          hasFeedContent
+            ? h(
+                'div',
+                {
+                  ref: feedRef,
+                  'data-mail-inline-feed': 'true',
+                  style: {
+                    flex: '1 1 0',
+                    minHeight: 0,
+                    overflowY: 'auto',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 10,
+                    padding: '12px',
+                    background: 'var(--dsw-alias-bg-base)',
+                  },
+                },
+                ...renderFeedChildren(),
+              )
+            : h(
+                'div',
+                {
+                  style: {
+                    flex: '1 1 0',
+                    minHeight: 0,
+                    overflowY: 'auto',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    textAlign: 'center',
+                    gap: 8,
+                    padding: '20px 18px',
+                    background: 'var(--dsw-alias-bg-base)',
+                    color: 'var(--dsw-alias-label-tertiary)',
+                  },
+                },
+                h(SvgIcon, { name: 'sparkles', size: 22 }),
+                h('p', { style: { ...styles.muted, margin: 0, maxWidth: 260, lineHeight: 1.6 } }, t('agentInlineEmpty')),
+              ),
+          // 底部：快捷指令 + 输入框 + 发送按钮
+          h(
+            'div',
+            {
+              style: {
+                flex: 'none',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+                padding: '10px 12px 12px',
+                borderTop: '0.5px solid var(--dsw-alias-border-l1)',
+                background: 'var(--dsw-alias-bg-layer-1)',
+              },
+            },
+            chipsNode,
+            textareaNode({ flex: 'none', minHeight: 62, maxHeight: 140 }),
+            h(
+              'div',
+              { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+              h('span', { style: { ...styles.muted, margin: 0, fontSize: 11 } }, t('agentSendHint')),
+              h('span', { style: styles.spacer }),
+              sendBtnNode,
+            ),
+          ),
+        )
+      }
+
       return h(
         'div',
-        { style: styles.agentWrap, 'data-mail-agent-dock': 'true' },
+        { style: styles.agentWrap, 'data-mail-agent-dock': 'true', 'data-mail-agent-layout': 'dock' },
         h(
           'div',
           {
@@ -3611,64 +4232,12 @@ window.__ModuleLoader__.load({
               h(SvgIcon, { name: 'sparkles', size: 15 }),
               title || t('agentChatTitle'),
             ),
-            sessionId
-              ? h(
-                  'span',
-                  {
-                    style: {
-                      fontSize: 11,
-                      padding: '1px 8px',
-                      borderRadius: 999,
-                      cornerShape: 'round',
-                      background: chatState.running
-                        ? 'color-mix(in srgb, var(--dsw-alias-state-business-primary) 14%, transparent)'
-                        : 'color-mix(in srgb, var(--dsw-alias-state-success-primary) 14%, transparent)',
-                      color: chatState.running ? 'var(--dsw-alias-state-business-primary)' : 'var(--dsw-alias-state-success-primary)',
-                    },
-                  },
-                  chatState.running ? t('agentInlineThinking') : t('agentInlineLive'),
-                )
-              : null,
-            showModelPicker
-              ? h(
-                  'select',
-                  {
-                    className: 'dsh-mail-select dm-ai-model-select',
-                    'data-mail-agent-model-select': 'true',
-                    'aria-label': t('agentModelLabel'),
-                    title: switchingModel ? t('agentModelSwitching') : t('agentModelLabel'),
-                    value: selectedModelKey,
-                    disabled: switchingModel || sending === true,
-                    onChange: onModelChange,
-                  },
-                  renderModelOptions(catalog, t, activeModel),
-                )
-              : null,
-            showModelPicker && activeModel && activeEfforts.length > 0
-              ? h(
-                  'select',
-                  {
-                    className: 'dsh-mail-select dm-ai-effort-select',
-                    'data-mail-agent-reasoning-select': 'true',
-                    'aria-label': t('defaultModelReasoning'),
-                    title: t('defaultModelReasoning'),
-                    value: activeModel.reasoningEffort || '',
-                    disabled: switchingModel || sending === true,
-                    onChange: onEffortChange,
-                  },
-                  h('option', { key: '__effort_auto__', value: '' }, t('defaultModelReasoningAuto')),
-                  activeEfforts.map((effort) => h('option', { key: effort.id, value: effort.id }, effort.name || effort.id)),
-                )
-              : null,
+            statusPillNode,
+            modelSelectNode,
+            effortSelectNode,
             h('span', { style: styles.spacer }),
             copied ? h('span', { style: { ...styles.muted, margin: 0 } }, t('composeCopied')) : null,
-            chatState.running && retainRef.current && typeof retainRef.current.stop === 'function'
-              ? h(
-                  'button',
-                  { type: 'button', className: 'dm-btn', style: styles.dangerBtn, onClick: () => retainRef.current && retainRef.current.stop() },
-                  t('agentInlineStop'),
-                )
-              : null,
+            stopBtnNode,
             hasFeedContent
               ? h(
                   'button',
@@ -3676,32 +4245,9 @@ window.__ModuleLoader__.load({
                   expanded ? t('agentInlineCollapse') : t('agentInlineExpand'),
                 )
               : null,
-            sessionId && hostActions && typeof hostActions.openSessionInDsh === 'function'
-              ? h(
-                  'button',
-                  { type: 'button', className: 'dm-btn', style: styles.btnSmall, onClick: () => hostActions.openSessionInDsh(sessionId) },
-                  h(SvgIcon, { name: 'external', size: 12 }),
-                  t('agentInlineOpenFull'),
-                )
-              : null,
-            h(
-              'button',
-              { type: 'button', className: 'dm-btn', style: styles.btnSmall, onClick: copy },
-              h(SvgIcon, { name: 'copy', size: 12 }),
-              copyLabel || t('agentChatCopy'),
-            ),
-            h(
-              'button',
-              {
-                type: 'button',
-                className: 'dm-btn-primary',
-                style: { ...styles.btnPrimary, padding: '4px 12px', fontSize: 12 },
-                disabled: sending === true,
-                onClick: () => void submit(),
-              },
-              h(SvgIcon, { name: 'send', size: 12 }),
-              t('agentChatSend'),
-            ),
+            openFullBtnNode,
+            copyBtnNode,
+            sendBtnNode,
           ),
           modelError ? h('p', { style: { ...styles.error, margin: 0, fontSize: 11 } }, modelError) : null,
           hasFeedContent && expanded
@@ -3723,129 +4269,11 @@ window.__ModuleLoader__.load({
                     background: 'var(--dsw-alias-bg-base)',
                   },
                 },
-                chatState.items.map((item) =>
-                  item.role === 'user'
-                    ? h(
-                        'div',
-                        {
-                          key: item.id,
-                          style: {
-                            alignSelf: 'flex-end',
-                            maxWidth: '86%',
-                            padding: '6px 10px',
-                            borderRadius: 'var(--dsw-radius-md)',
-                            background: 'var(--dsw-alias-state-business-primary)',
-                            color: 'var(--dsw-alias-label-primary-inverted)',
-                            fontSize: 12,
-                            lineHeight: 1.55,
-                            whiteSpace: 'pre-wrap',
-                            wordBreak: 'break-word',
-                            opacity: item.pending ? 0.78 : 1,
-                          },
-                        },
-                        item.text,
-                      )
-                    : h(
-                        'div',
-                        {
-                          key: item.id,
-                          style: {
-                            alignSelf: 'flex-start',
-                            maxWidth: '94%',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: 4,
-                          },
-                        },
-                        item.tools && item.tools.length > 0
-                          ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 4 } }, item.tools.map(renderToolPill))
-                          : null,
-                        item.text
-                          ? h(
-                              'div',
-                              {
-                                style: {
-                                  padding: '6px 10px',
-                                  borderRadius: 'var(--dsw-radius-md)',
-                                  background: 'var(--dsw-alias-bg-layer-2)',
-                                  color: 'var(--dsw-alias-label-primary)',
-                                  fontSize: 12,
-                                  lineHeight: 1.6,
-                                  whiteSpace: 'pre-wrap',
-                                  wordBreak: 'break-word',
-                                },
-                              },
-                              item.text,
-                            )
-                          : null,
-                      ),
-                ),
-                chatState.activeTools.length > 0 || chatState.liveText || chatState.running
-                  ? h(
-                      'div',
-                      { style: { alignSelf: 'flex-start', maxWidth: '94%', display: 'flex', flexDirection: 'column', gap: 4 } },
-                      chatState.activeTools.length > 0
-                        ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 4 } }, chatState.activeTools.map(renderToolPill))
-                        : null,
-                      chatState.liveText
-                        ? h(
-                            'div',
-                            {
-                              style: {
-                                padding: '6px 10px',
-                                borderRadius: 'var(--dsw-radius-md)',
-                                background: 'var(--dsw-alias-bg-layer-2)',
-                                color: 'var(--dsw-alias-label-primary)',
-                                fontSize: 12,
-                                lineHeight: 1.6,
-                                whiteSpace: 'pre-wrap',
-                                wordBreak: 'break-word',
-                              },
-                            },
-                            chatState.liveText,
-                          )
-                        : chatState.running
-                          ? h('span', { style: { ...styles.muted, margin: 0 } }, t('agentInlineThinking'))
-                          : null,
-                    )
-                  : null,
-                chatState.promptError
-                  ? h('p', { style: { ...styles.error, margin: 0, fontSize: 12 } }, chatState.promptError)
-                  : null,
+                ...renderFeedChildren(),
               )
             : null,
-          h(
-            'div',
-            { style: { display: 'flex', gap: 6, flexWrap: 'wrap', flex: 'none' } },
-            chips.map((chip) =>
-              h(
-                'button',
-                {
-                  key: chip,
-                  type: 'button',
-                  style: { ...styles.btnSmall, borderRadius: 999 },
-                  disabled: sending === true,
-                  onClick: () => void submit(chip),
-                },
-                chip,
-              ),
-            ),
-          ),
-          h('textarea', {
-            style: { ...styles.textArea, flex: hasFeedContent && expanded ? '0 0 54px' : 1, minHeight: 42, resize: 'none' },
-            value: text,
-            placeholder: placeholder || t('agentChatPlaceholder'),
-            onChange: (event) => {
-              setText(event.target.value)
-              setCopied(false)
-            },
-            onKeyDown: (event) => {
-              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent?.isComposing) {
-                event.preventDefault()
-                void submit()
-              }
-            },
-          }),
+          chipsNode,
+          textareaNode({ flex: hasFeedContent && expanded ? '0 0 54px' : 1, minHeight: 42 }),
         ),
       )
     }
@@ -4245,9 +4673,11 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /** 右栏：选中邮件的正文（带发件人头像、分段 HTML/纯文本切换器、图标操作条与内联 Agent 协作区）。 */
+    /** 右栏：选中邮件的正文（带发件人头像、分段 HTML/纯文本切换器、图标操作条与可展开/收起的右侧 AI 协作分屏）。 */
     function MessageDetail({ t, message, accountAddress, accountId = '', actions, agentChat, onAgentSend, agentBusy }) {
       const hasHtml = Boolean(message && message.html && String(message.html).trim())
+      const [agentOpen, setAgentOpen, toggleAgentOpen] = useAgentPaneOpen()
+      const [agentStatus, setAgentStatus] = React.useState({ hasSession: false, hasContent: false, running: false })
       const [bodyView, setBodyView] = React.useState(() => {
         try {
           return localStorage.getItem('dsh-mail:bodyView') === 'text' ? 'text' : 'html'
@@ -4287,90 +4717,123 @@ window.__ModuleLoader__.load({
         if (key === 'delete' || key === 'deletePermanent') return 'trash'
         return null
       }
+      const readingNode = h(
+        'div',
+        { style: styles.readingScroll, 'data-mail-scroll': 'true' },
+        h(
+          'div',
+          {
+            className: 'dm-card',
+            style: { ...styles.card, padding: '14px 16px', marginBottom: 14, display: 'flex', flexDirection: 'column', gap: 10 },
+          },
+          h(
+            'div',
+            { style: { display: 'flex', alignItems: 'flex-start', gap: 10, justifyContent: 'space-between', flexWrap: 'wrap' } },
+            h('h2', { style: { ...styles.msgSubject, margin: 0, flex: '1 1 200px' } }, message.subject || t('noSubject')),
+            hasHtml || agentChat
+              ? h(
+                  'div',
+                  { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', flex: 'none' } },
+                  hasHtml
+                    ? h(
+                        'div',
+                        { className: 'dm-segmented', role: 'tablist', 'aria-label': t('bodyViewHtml') },
+                        h(
+                          'button',
+                          {
+                            type: 'button',
+                            role: 'tab',
+                            className: 'dm-seg-btn',
+                            'aria-selected': bodyView === 'html',
+                            onClick: () => switchBodyView('html'),
+                          },
+                          t('bodyViewHtml'),
+                        ),
+                        h(
+                          'button',
+                          {
+                            type: 'button',
+                            role: 'tab',
+                            className: 'dm-seg-btn',
+                            'aria-selected': bodyView === 'text',
+                            onClick: () => switchBodyView('text'),
+                          },
+                          t('bodyViewText'),
+                        ),
+                      )
+                    : null,
+                  agentChat
+                    ? h(AgentPaneToggleButton, {
+                        t,
+                        open: agentOpen,
+                        onToggle: toggleAgentOpen,
+                        active: agentStatus.hasSession || agentStatus.hasContent,
+                        running: agentStatus.running,
+                      })
+                    : null,
+                )
+              : null,
+          ),
+          h(
+            'div',
+            { style: { display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' } },
+            h(AvatarBadge, { label: message.fromAddr || '?', size: 32 }),
+            h(
+              'div',
+              { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 } },
+              h('span', { style: { fontSize: 13, fontWeight: 500, color: 'var(--dsw-alias-label-primary)' } }, message.fromAddr || '?'),
+              h('span', { style: { ...styles.muted, margin: 0 } }, message.date || '?'),
+            ),
+            actions && actions.length > 0
+              ? h(
+                  'div',
+                  { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
+                  actions.map((action) => {
+                    const icon = actionIconFor(action.key)
+                    const isDanger = action.key === 'delete' || action.key === 'deletePermanent'
+                    return h(
+                      'button',
+                      {
+                        key: action.key,
+                        type: 'button',
+                        className: 'dm-btn',
+                        style: isDanger ? styles.dangerBtn : styles.btnSmall,
+                        onClick: action.onClick,
+                      },
+                      icon ? h(SvgIcon, { name: icon, size: 12 }) : null,
+                      action.label,
+                    )
+                  }),
+                )
+              : null,
+          ),
+        ),
+        hasHtml && bodyView === 'html'
+          ? h(MessageHtml, { t, html: message.html, messageId: message.id })
+          : h(ThreadBubbles, { t, message, accountAddress }),
+      )
+      if (!agentChat) {
+        return h('div', { style: styles.detailShell }, readingNode)
+      }
       return h(
         'div',
         { style: styles.detailShell },
-        h(
-          'div',
-          { style: styles.readingScroll, 'data-mail-scroll': 'true' },
-          h(
-            'div',
-            {
-              className: 'dm-card',
-              style: { ...styles.card, padding: '14px 16px', marginBottom: 14, display: 'flex', flexDirection: 'column', gap: 10 },
-            },
-            h(
-              'div',
-              { style: { display: 'flex', alignItems: 'flex-start', gap: 10, justifyContent: 'space-between', flexWrap: 'wrap' } },
-              h('h2', { style: { ...styles.msgSubject, margin: 0, flex: '1 1 240px' } }, message.subject || t('noSubject')),
-              hasHtml
-                ? h(
-                    'div',
-                    { className: 'dm-segmented', role: 'tablist', 'aria-label': t('bodyViewHtml') },
-                    h(
-                      'button',
-                      {
-                        type: 'button',
-                        role: 'tab',
-                        className: 'dm-seg-btn',
-                        'aria-selected': bodyView === 'html',
-                        onClick: () => switchBodyView('html'),
-                      },
-                      t('bodyViewHtml'),
-                    ),
-                    h(
-                      'button',
-                      {
-                        type: 'button',
-                        role: 'tab',
-                        className: 'dm-seg-btn',
-                        'aria-selected': bodyView === 'text',
-                        onClick: () => switchBodyView('text'),
-                      },
-                      t('bodyViewText'),
-                    ),
-                  )
-                : null,
-            ),
-            h(
-              'div',
-              { style: { display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' } },
-              h(AvatarBadge, { label: message.fromAddr || '?', size: 32 }),
-              h(
-                'div',
-                { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 } },
-                h('span', { style: { fontSize: 13, fontWeight: 500, color: 'var(--dsw-alias-label-primary)' } }, message.fromAddr || '?'),
-                h('span', { style: { ...styles.muted, margin: 0 } }, message.date || '?'),
-              ),
-              actions && actions.length > 0
-                ? h(
-                    'div',
-                    { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
-                    actions.map((action) => {
-                      const icon = actionIconFor(action.key)
-                      const isDanger = action.key === 'delete' || action.key === 'deletePermanent'
-                      return h(
-                        'button',
-                        {
-                          key: action.key,
-                          type: 'button',
-                          className: 'dm-btn',
-                          style: isDanger ? styles.dangerBtn : styles.btnSmall,
-                          onClick: action.onClick,
-                        },
-                        icon ? h(SvgIcon, { name: icon, size: 12 }) : null,
-                        action.label,
-                      )
-                    }),
-                  )
-                : null,
-            ),
-          ),
-          hasHtml && bodyView === 'html'
-            ? h(MessageHtml, { t, html: message.html, messageId: message.id })
-            : h(ThreadBubbles, { t, message, accountAddress }),
-        ),
-        agentChat ? h(AgentMailComposer, { t, message, accountId, onSend: onAgentSend, sending: agentBusy }) : null,
+        h(AgentSplitPane, {
+          t,
+          open: agentOpen,
+          storageKey: 'agentSideInbox',
+          main: readingNode,
+          agent: h(AgentMailComposer, {
+            t,
+            message,
+            accountId,
+            onSend: onAgentSend,
+            sending: agentBusy,
+            layout: 'side',
+            onCollapse: () => setAgentOpen(false),
+            onStatusChange: setAgentStatus,
+          }),
+        }),
       )
     }
     function InboxView({ t, status, onRefresh, onAdjustUnread, onSyncUnread, syncTick = 0, accountId, onSelectAccount }) {
@@ -5783,100 +6246,121 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /** 邮件事项卡片：邮件本身 + 它的附件，一起作为一个待处理事项。 */
+    /** 邮件事项卡片：左侧是待处理邮件正文与附件，右侧是可展开/收起的 AI 协作分屏。 */
     function MailTodoCard({ t, item, onSummary, onDone, busy, onFetchAttachment, onDismissAttachment, fetchingId, results, onAgentSend, agentBusy }) {
       const attachments = item.attachments || []
       const body = String(item.bodyExcerpt || item.snippet || '').trim()
       const [expanded, setExpanded] = React.useState(false)
+      const [agentOpen, setAgentOpen, toggleAgentOpen] = useAgentPaneOpen()
+      const [agentStatus, setAgentStatus] = React.useState({ hasSession: false, hasContent: false, running: false })
       const long = body.length > 600
       const shown = expanded || !long ? body : `${body.slice(0, 600)}…`
+      const mainNode = h(
+        'div',
+        { style: styles.todoScroll },
+        h(
+          'div',
+          { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' } },
+          h('p', { style: { ...styles.sectionTitle, margin: 0 } }, t('aiQueue')),
+          onAgentSend
+            ? h(AgentPaneToggleButton, {
+                t,
+                open: agentOpen,
+                onToggle: toggleAgentOpen,
+                active: agentStatus.hasSession || agentStatus.hasContent,
+                running: agentStatus.running,
+              })
+            : null,
+        ),
+        h('h3', { style: styles.msgSubject }, item.subject || t('noSubject')),
+        h('p', { style: styles.muted }, `${item.fromAddr || ''} · ${item.date || ''}`),
+        item.hasSummary ? h('p', { style: styles.muted }, t('todoSummarized')) : null,
+        body
+          ? h(
+              'div',
+              { style: styles.todoBody },
+              h('pre', { style: styles.todoBodyText }, shown),
+              long
+                ? h(
+                    'button',
+                    { type: 'button', style: styles.btnSmall, onClick: () => setExpanded((prev) => !prev) },
+                    expanded ? t('todoShowLess') : t('todoShowMore'),
+                  )
+                : null,
+            )
+          : null,
+        h(
+          'div',
+          { style: styles.formActions },
+          h('button', { type: 'button', style: styles.btn, disabled: busy, onClick: onSummary }, t('todoSummary')),
+          h('button', { type: 'button', style: styles.btnSmall, disabled: busy, onClick: onDone }, t('todoDone')),
+        ),
+        attachments.length > 0
+          ? h(
+              'div',
+              { style: { marginTop: 8, display: 'flex', flexDirection: 'column', gap: 6 } },
+              h('p', { style: { ...styles.sectionTitle, margin: 0 } }, t('attachmentTitle')),
+              attachments.map((attachment) =>
+                h(
+                  'div',
+                  { key: attachment.id, style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+                  h('span', { style: { fontSize: 13 } }, `${attachment.filename} · ${formatBytes(attachment.size)}`),
+                  attachment.fetchedAt
+                    ? h('span', { style: styles.muted }, t('attachmentFetched'))
+                    : h(
+                        'button',
+                        {
+                          type: 'button',
+                          style: styles.btnSmall,
+                          disabled: fetchingId === attachment.id,
+                          onClick: () => onFetchAttachment(attachment, item),
+                        },
+                        t('attachmentAnalyze'),
+                      ),
+                  h(
+                    'button',
+                    { type: 'button', style: styles.btnSmall, disabled: busy, onClick: () => onDismissAttachment(attachment) },
+                    t('todoDone'),
+                  ),
+                  results && results[attachment.id]
+                    ? h('span', { style: styles.muted }, results[attachment.id].error || t('attachmentFetched'))
+                    : null,
+                ),
+              ),
+            )
+          : null,
+        h('p', { style: styles.muted }, t('todoSummaryHint')),
+      )
       return h(
         'article',
         {
           style: { ...styles.aiCard, width: '100%', height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0 },
           'aria-label': item.subject || item.messageId,
         },
-        // 内容区可滚动，底部 Agent 对话框固定住，不会被正文挤走
-        h(
-          'div',
-          { style: styles.todoScroll },
-          h('p', { style: styles.sectionTitle }, t('aiQueue')),
-          h('h3', { style: styles.msgSubject }, item.subject || t('noSubject')),
-          h('p', { style: styles.muted }, `${item.fromAddr || ''} · ${item.date || ''}`),
-          item.hasSummary ? h('p', { style: styles.muted }, t('todoSummarized')) : null,
-          body
-            ? h(
-                'div',
-                { style: styles.todoBody },
-                h('pre', { style: styles.todoBodyText }, shown),
-                long
-                  ? h(
-                      'button',
-                      { type: 'button', style: styles.btnSmall, onClick: () => setExpanded((prev) => !prev) },
-                      expanded ? t('todoShowLess') : t('todoShowMore'),
-                    )
-                  : null,
-              )
-            : null,
-          h(
-            'div',
-            { style: styles.formActions },
-            h('button', { type: 'button', style: styles.btn, disabled: busy, onClick: onSummary }, t('todoSummary')),
-            h('button', { type: 'button', style: styles.btnSmall, disabled: busy, onClick: onDone }, t('todoDone')),
-          ),
-          attachments.length > 0
-            ? h(
-                'div',
-                { style: { marginTop: 8, display: 'flex', flexDirection: 'column', gap: 6 } },
-                h('p', { style: { ...styles.sectionTitle, margin: 0 } }, t('attachmentTitle')),
-                attachments.map((attachment) =>
-                  h(
-                    'div',
-                    { key: attachment.id, style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
-                    h('span', { style: { fontSize: 13 } }, `${attachment.filename} · ${formatBytes(attachment.size)}`),
-                    attachment.fetchedAt
-                      ? h('span', { style: styles.muted }, t('attachmentFetched'))
-                      : h(
-                          'button',
-                          {
-                            type: 'button',
-                            style: styles.btnSmall,
-                            disabled: fetchingId === attachment.id,
-                            onClick: () => onFetchAttachment(attachment, item),
-                          },
-                          t('attachmentAnalyze'),
-                        ),
-                    h(
-                      'button',
-                      { type: 'button', style: styles.btnSmall, disabled: busy, onClick: () => onDismissAttachment(attachment) },
-                      t('todoDone'),
-                    ),
-                    results && results[attachment.id]
-                      ? h('span', { style: styles.muted }, results[attachment.id].error || t('attachmentFetched'))
-                      : null,
-                  ),
-                ),
-              )
-            : null,
-          h('p', { style: styles.muted }, t('todoSummaryHint')),
-        ),
         onAgentSend
-          ? h(AgentMailComposer, {
+          ? h(AgentSplitPane, {
               t,
-              message: {
-                id: item.messageId || '',
-                subject: item.subject || '',
-                fromAddr: item.fromAddr || '',
-                date: item.date || '',
-                text: item.bodyExcerpt || item.snippet || '',
-              },
-              accountId: item.accountId || '',
-              onSend: onAgentSend,
-              sending: agentBusy,
-              storageKey: 'todoAgentDock',
-              dockSpec: { initial: 120, min: 80, max: 420 },
+              open: agentOpen,
+              storageKey: 'agentSideTodo',
+              main: mainNode,
+              agent: h(AgentMailComposer, {
+                t,
+                message: {
+                  id: item.messageId || '',
+                  subject: item.subject || '',
+                  fromAddr: item.fromAddr || '',
+                  date: item.date || '',
+                  text: item.bodyExcerpt || item.snippet || '',
+                },
+                accountId: item.accountId || '',
+                onSend: onAgentSend,
+                sending: agentBusy,
+                layout: 'side',
+                onCollapse: () => setAgentOpen(false),
+                onStatusChange: setAgentStatus,
+              }),
             })
-          : null,
+          : mainNode,
       )
     }
 
@@ -6952,7 +7436,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /** 通讯录：左列表 / 右详情 + 底部内联实时 Agent 协作栏。 */
+    /** 通讯录：左列表 / 右详情 + 可展开/收起的右侧内联实时 AI 协作分屏。 */
     function ContactsView({ t, status, accountId, onSelectAccount }) {
       const accounts = (status && status.accounts) || []
       const blank = { name: '', email: '', phone: '', company: '', title: '', notes: '' }
@@ -6962,6 +7446,8 @@ window.__ModuleLoader__.load({
       const [note, setNote] = React.useState(null)
       const [busy, setBusy] = React.useState(false)
       const [bulkBusy, setBulkBusy] = React.useState(false)
+      const [agentOpen, setAgentOpen, toggleAgentOpen] = useAgentPaneOpen()
+      const [agentStatus, setAgentStatus] = React.useState({ hasSession: false, hasContent: false, running: false })
       const selection = useSelection()
 
       const bulkDelete = async () => {
@@ -7159,13 +7645,25 @@ window.__ModuleLoader__.load({
             '＋',
           ),
         }),
-        right: h(
-          'div',
-          { style: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden' } },
-          h(
+        right: h(AgentSplitPane, {
+          t,
+          open: agentOpen,
+          storageKey: 'agentSideContacts',
+          main: h(
             'form',
             { style: { ...styles.detail, flex: 1, minHeight: 0, overflowY: 'auto' }, onSubmit: save },
-            h('p', { style: styles.sectionTitle }, selectedId ? draft.name || t('contacts') : t('contactNew')),
+            h(
+              'div',
+              { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginBottom: 4 } },
+              h('p', { style: { ...styles.sectionTitle, margin: 0 } }, selectedId ? draft.name || t('contacts') : t('contactNew')),
+              h(AgentPaneToggleButton, {
+                t,
+                open: agentOpen,
+                onToggle: toggleAgentOpen,
+                active: agentStatus.hasSession || agentStatus.hasContent,
+                running: agentStatus.running,
+              }),
+            ),
             h('div', { style: styles.formGrid }, field('contactName', 'name'), field('contactEmail', 'email', { type: 'email' })),
             h('div', { style: styles.formGrid }, field('contactPhone', 'phone'), field('contactCompany', 'company')),
             h('div', { style: styles.formGrid }, field('contactTitle', 'title')),
@@ -7188,21 +7686,23 @@ window.__ModuleLoader__.load({
             ),
             contacts.length === 0 ? h('p', { style: styles.muted }, t('contactsEmpty')) : null,
           ),
-          h(AgentMailComposer, {
+          agent: h(AgentMailComposer, {
             t,
             contactEmail: draft.email,
             contextKey: selectedId || draft.email || 'contact_new',
             accountId: targetAccountId,
             onSend: discussWithAgent,
             sending: agentBusy,
-            storageKey: 'contactAgentDock',
+            layout: 'side',
+            onCollapse: () => setAgentOpen(false),
+            onStatusChange: setAgentStatus,
             title: t('contactChatTitle'),
             placeholder: t('contactChatPlaceholder'),
             copyLabel: t('contactChatCopy'),
             chips: [t('contactChipHistory'), t('contactChipDraftEmail'), t('contactChipFollowUp')],
             buildCopyPrompt: composePrompt,
           }),
-        ),
+        }),
       })
       return h(
         'div',
@@ -8505,8 +9005,54 @@ window.__ModuleLoader__.load({
     }
 
     // ---- AI 工作台 ---------------------------------------------------------
-    /** 单张卡片：上半待处理内容，下半与 Agent 的对话栏。 */
+    /** 单张卡片：左侧待处理内容，右侧可展开/收起的与 Agent 对话栏。 */
     function AiCard({ t, item, onAct, fluid }) {
+      const [agentOpen, setAgentOpen, toggleAgentOpen] = useAgentPaneOpen()
+      const chatPane = h(
+        'div',
+        {
+          style: {
+            flex: 1,
+            minHeight: 0,
+            display: 'flex',
+            flexDirection: 'column',
+            background: 'var(--dsw-alias-bg-base)',
+          },
+        },
+        h(
+          'div',
+          { style: { ...styles.chatList, display: 'flex', flexDirection: 'column', gap: 6 } },
+          h(
+            'div',
+            { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 } },
+            h('p', { style: { ...styles.sectionTitle, margin: 0 } }, t('cardChat')),
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'dm-btn',
+                'data-mail-agent-collapse': 'true',
+                style: { ...styles.iconBtn, width: 24, height: 24 },
+                title: t('agentPaneCollapse'),
+                'aria-label': t('agentPaneCollapse'),
+                onClick: () => setAgentOpen(false),
+              },
+              h(SvgIcon, { name: 'chevronRight', size: 13 }),
+            ),
+          ),
+          h('p', { style: styles.muted }, t('cardChatEmpty')),
+        ),
+        h(
+          'div',
+          { style: styles.chatInputRow },
+          h('input', {
+            style: styles.input,
+            placeholder: t('cardChatPlaceholder'),
+            'aria-label': t('cardChat'),
+            disabled: true,
+          }),
+        ),
+      )
       return h(
         'article',
         { style: fluid ? { ...styles.aiCard, width: '100%', height: '100%' } : styles.aiCard, 'aria-label': item.title },
@@ -8515,36 +9061,23 @@ window.__ModuleLoader__.load({
           { style: styles.aiCardHead },
           h('span', { style: styles.aiCardTitle }, item.title),
           h('span', { style: styles.spacer }),
+          h(AgentPaneToggleButton, { t, open: agentOpen, onToggle: toggleAgentOpen }),
           h('button', { type: 'button', style: styles.btnSmall, onClick: () => onAct && onAct('done', item) }, t('actDone')),
           h('button', { type: 'button', style: styles.btnSmall, onClick: () => onAct && onAct('later', item) }, t('actLater')),
           h('button', { type: 'button', style: styles.btnSmall, onClick: () => onAct && onAct('delete', item) }, t('actDelete')),
         ),
-        h(
-          'div',
-          { style: styles.aiCardTop },
-          h('p', { style: styles.sectionTitle }, t('cardPendingContent')),
-          h('p', { style: styles.muted }, item.summary || t('emptyList')),
-        ),
-        h(
-          'div',
-          { style: styles.aiCardBottom },
-          h(
+        h(AgentSplitPane, {
+          t,
+          open: agentOpen,
+          storageKey: 'agentSideTodo',
+          main: h(
             'div',
-            { style: styles.chatList },
-            h('p', { style: styles.sectionTitle }, t('cardChat')),
-            h('p', { style: styles.muted }, t('cardChatEmpty')),
+            { style: styles.aiCardTop },
+            h('p', { style: styles.sectionTitle }, t('cardPendingContent')),
+            h('p', { style: styles.muted }, item.summary || t('emptyList')),
           ),
-          h(
-            'div',
-            { style: styles.chatInputRow },
-            h('input', {
-              style: styles.input,
-              placeholder: t('cardChatPlaceholder'),
-              'aria-label': t('cardChat'),
-              disabled: true,
-            }),
-          ),
-        ),
+          agent: chatPane,
+        }),
       )
     }
 
@@ -10633,6 +11166,8 @@ window.__ModuleLoader__.load({
         DSH_MAIL_CSS,
         API,
         ComposeModal,
+        AgentSplitPane,
+        AgentPaneToggleButton,
         AgentMailComposer,
         TodoView,
         DraftsView,
