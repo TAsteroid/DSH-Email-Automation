@@ -255,6 +255,8 @@ def _sniff_raster_image_type(raw_bytes: bytes) -> str:
         return "image/gif"
     if len(raw_bytes) >= 12 and raw_bytes[:4] == b"RIFF" and raw_bytes[8:12] == b"WEBP":
         return "image/webp"
+    if len(raw_bytes) >= 12 and raw_bytes[4:8] == b"ftyp" and raw_bytes[8:12] in (b"avif", b"avis"):
+        return "image/avif"
     if len(raw_bytes) >= 14 and raw_bytes.startswith(b"BM"):
         return "image/bmp"
     if raw_bytes.startswith(b"\x00\x00\x01\x00"):

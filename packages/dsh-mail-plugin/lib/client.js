@@ -624,6 +624,8 @@ window.__ModuleLoader__.load({
         minute: '分钟',
         remoteImagesBlocked: '已拦截外部远程图片以保护隐私',
         showRemoteImages: '显示外部图片',
+        inlineImagesFailed: '部分内嵌图片无法加载（原始邮件可能未附带或格式不受支持）',
+        inlineImagesRetry: '重试加载',
         settingsAutoTriage: '自动总结（DSH Schedule）',
         autoTriageEnable: '新邮件到达时自动触发总结',
         autoTriageScheduleId: 'Schedule 任务 ID',
@@ -1028,6 +1030,8 @@ window.__ModuleLoader__.load({
         minute: 'min',
         remoteImagesBlocked: 'Remote images blocked to protect your privacy',
         showRemoteImages: 'Show remote images',
+        inlineImagesFailed: 'Some inline images could not be loaded (missing or unsupported format)',
+        inlineImagesRetry: 'Retry',
         settingsAutoTriage: 'Auto-triage (DSH Schedule)',
         autoTriageEnable: 'Summarize new mail automatically',
         autoTriageScheduleId: 'Schedule task ID',
@@ -2548,6 +2552,17 @@ window.__ModuleLoader__.load({
       </style></head><body>${sanitizeEmailHtml(html)}</body></html>`
     }
 
+    // 记录本次会话中已尝试补拉但后端仍返回 resolved=0 的邮件 ID，避免每次点开重复全量拉取 IMAP 原文
+    const inlineHydrateUnresolved = new Set()
+    const markInlineHydrateUnresolved = (id) => {
+      if (!id) return
+      if (inlineHydrateUnresolved.size >= 500) {
+        const first = inlineHydrateUnresolved.values().next().value
+        if (first) inlineHydrateUnresolved.delete(first)
+      }
+      inlineHydrateUnresolved.add(id)
+    }
+
     /** 只读渲染邮件 HTML：sandbox iframe + 严格 CSP（默认拦截远程追踪图），按内容自适应高度与主题；历史 cid:/Content-Location 内嵌图自动补拉并回写本地缓存。 */
     function MessageHtml({ t, html, messageId = '' }) {
       const theme = React.useContext(ThemeModeContext)
@@ -2555,31 +2570,55 @@ window.__ModuleLoader__.load({
       const [allowRemoteImages, setAllowRemoteImages] = React.useState(false)
       const [domRemoteImgs, setDomRemoteImgs] = React.useState(false)
       const [hydrated, setHydrated] = React.useState(null)
+      const [inlineFailed, setInlineFailed] = React.useState(false)
+      const [inlineRetryTick, setInlineRetryTick] = React.useState(0)
       const renderedHtml = hydrated && hydrated.source === html ? hydrated.html : html
       const staticRemoteImgs = React.useMemo(() => hasRemoteImages(renderedHtml), [renderedHtml])
       const remoteImgs = staticRemoteImgs || domRemoteImgs
+      const remainingCid = React.useMemo(() => hasCidImages(renderedHtml), [renderedHtml])
 
       React.useEffect(() => {
         setAllowRemoteImages(false)
         setDomRemoteImgs(false)
         setHydrated(null)
+        setInlineFailed(Boolean(messageId && inlineHydrateUnresolved.has(messageId) && hasCidImages(html)))
       }, [html, messageId])
 
       // 历史已同步邮件若残留 cid: 或相对路径 Content-Location 内嵌图，后台按需补拉一次并回写 SQLite，无需整箱重同步
       React.useEffect(() => {
         if (!messageId || !hasUnresolvedInlineImages(html)) return undefined
+        if (inlineHydrateUnresolved.has(messageId)) {
+          if (hasCidImages(html)) setInlineFailed(true)
+          return undefined
+        }
         let cancelled = false
         void call('/message/inline', { id: messageId })
           .then((value) => {
-            if (!cancelled && value && value.html && Number(value.resolved) > 0) {
+            if (cancelled) return
+            const resolved = Number((value && value.resolved) || 0)
+            if (value && value.html && resolved > 0) {
+              inlineHydrateUnresolved.delete(messageId)
               setHydrated({ source: html, html: value.html })
+              setInlineFailed(hasCidImages(value.html))
+            } else {
+              markInlineHydrateUnresolved(messageId)
+              if (hasCidImages(html)) setInlineFailed(true)
             }
           })
-          .catch(() => {})
+          .catch(() => {
+            if (!cancelled && hasCidImages(html)) setInlineFailed(true)
+          })
         return () => {
           cancelled = true
         }
-      }, [html, messageId])
+      }, [html, messageId, inlineRetryTick])
+
+      const retryInline = () => {
+        if (!messageId) return
+        inlineHydrateUnresolved.delete(messageId)
+        setInlineFailed(false)
+        setInlineRetryTick((n) => n + 1)
+      }
 
       const measureDoc = (doc) => {
         try {
@@ -2653,6 +2692,40 @@ window.__ModuleLoader__.load({
                 },
                 t('showRemoteImages'),
               ),
+            )
+          : null,
+        inlineFailed && remainingCid
+          ? h(
+              'div',
+              {
+                'data-mail-inline-failed': 'true',
+                style: {
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                  padding: '8px 12px',
+                  marginBottom: 10,
+                  borderRadius: 10,
+                  border: '0.5px solid var(--dsw-alias-border-l2)',
+                  background: 'var(--dsw-alias-bg-layer-2)',
+                  fontSize: 12,
+                  color: 'var(--dsw-alias-label-secondary)',
+                },
+              },
+              h('span', null, t('inlineImagesFailed')),
+              messageId
+                ? h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'dm-btn',
+                      style: styles.btnSmall,
+                      onClick: retryInline,
+                    },
+                    t('inlineImagesRetry'),
+                  )
+                : null,
             )
           : null,
         h('iframe', {
