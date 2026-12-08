@@ -2262,6 +2262,7 @@ class Service:
                 account=account,
                 password=password,
                 on_new_mail=self._idle_sync_inbox,
+                on_reconnect=self._idle_reconnect_sync_inbox,
             )
             self._idle_workers[current_id] = worker
             worker.start()
@@ -2293,7 +2294,9 @@ class Service:
             ]
         }
 
-    def _idle_sync_inbox(self, account_id: str) -> None:
+    def _idle_sync_inbox(
+        self, account_id: str, *, only_emit_if_stored: bool = False
+    ) -> None:
         """IDLE callback: run INBOX sync without blocking SQLite reads during IMAP I/O."""
         with self._account_sync_lock(account_id):
             with self._lock:
@@ -2306,13 +2309,20 @@ class Service:
                 sync.DEFAULT_LIMIT,
                 db_lock=self._lock,
             )
+            stored = int(result.get("stored") or 0)
+            if only_emit_if_stored and stored <= 0:
+                return
             self.emit_event(
                 {
                     "event": "mail.new",
                     "accountId": account_id,
-                    "stored": int(result.get("stored") or 0),
+                    "stored": stored,
                 }
             )
+
+    def _idle_reconnect_sync_inbox(self, account_id: str) -> None:
+        """Catch up INBOX after IDLE reconnects; emit mail.new only if new mail arrived."""
+        self._idle_sync_inbox(account_id, only_emit_if_stored=True)
 
     def _stop_idle_workers(self, *, join: bool) -> None:
         workers = list(self._idle_workers.values())

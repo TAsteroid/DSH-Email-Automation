@@ -9040,7 +9040,10 @@ window.__ModuleLoader__.load({
     }
 
     /** 通用文件夹视图：左侧邮件标题，右侧正文；文件夹名从服务器解码结果里按模式找。 */
-    function MailFolderView({ t, status, storageKey, folderPattern, titleKey, emptyHintKey, composeMode, agentChat, onRefresh, syncTick = 0, accountId, onSelectAccount }) {
+    const FOLDER_AUTO_SYNC_COOLDOWN_MS = 30_000
+    const folderAutoSyncAt = new Map()
+
+    function MailFolderView({ t, status, storageKey, folderFlag = '', folderPattern, titleKey, emptyHintKey, composeMode, agentChat, onRefresh, syncTick = 0, accountId, onSelectAccount }) {
       const accounts = (status && status.accounts) || []
       // 跟着账户栏的选择走：选中某账户时用它发现/同步文件夹，否则退回第一个
       const account = (accountId ? accounts.find((item) => item.id === accountId) : null) || accounts[0] || null
@@ -9187,7 +9190,12 @@ window.__ModuleLoader__.load({
           }
           try {
             const value = await call('/folders', { accountId: account.id })
-            const found = (value.folders || []).find((item) => folderPattern.test(item.name || ''))
+            const list = value.folders || []
+            const targetFlag = String(folderFlag || '').toLowerCase()
+            const found =
+              (targetFlag
+                ? list.find((item) => Array.isArray(item.flags) && item.flags.some((f) => String(f || '').toLowerCase() === targetFlag))
+                : null) || list.find((item) => folderPattern.test(item.name || ''))
             if (cancelled) return
             if (!found) {
               setNote(t('folderMissing'))
@@ -9203,11 +9211,37 @@ window.__ModuleLoader__.load({
         return () => {
           cancelled = true
         }
-      }, [account])
+      }, [account, folderFlag])
 
       React.useEffect(() => {
         if (folder) void load(folder)
       }, [folder, load, syncTick])
+
+      // 切入已发送/草稿/已删除/垃圾邮件页签时，先秒开本地列表并在后台静默增量同步（30 秒内不重复拉取），
+      // 让其它客户端刚发出或刚变更的邮件第一时间出现。
+      React.useEffect(() => {
+        if (!account || !folder) return undefined
+        const cacheKey = `${account.id}:${folder}`
+        const now = Date.now()
+        const last = folderAutoSyncAt.get(cacheKey) || 0
+        if (now - last < FOLDER_AUTO_SYNC_COOLDOWN_MS) return undefined
+        folderAutoSyncAt.set(cacheKey, now)
+        let cancelled = false
+        call('/sync', { accountId: account.id, folder, limit: 50 })
+          .then((res) => {
+            if (cancelled) return
+            if ((Number(res && res.stored) || 0) > 0 || (Number(res && res.fetched) || 0) > 0) {
+              void load(folder)
+              if (onRefresh) void onRefresh()
+            }
+          })
+          .catch(() => {
+            // 后台静默同步失败不打扰阅读，下次进入或手动点刷新可重试
+          })
+        return () => {
+          cancelled = true
+        }
+      }, [account, folder, load, onRefresh])
 
       const select = async (id) => {
         setSelectedId(id)
@@ -9239,6 +9273,7 @@ window.__ModuleLoader__.load({
       const syncNow = async () => {
         if (!account || !folder || busy) return
         setBusy(true)
+        folderAutoSyncAt.set(`${account.id}:${folder}`, Date.now())
         try {
           await call('/sync', { accountId: account.id, folder, limit: 50 })
           await load(folder)
@@ -9405,7 +9440,8 @@ window.__ModuleLoader__.load({
         accountId,
         onSelectAccount,
         storageKey: 'sent',
-        folderPattern: /sent|已发送/i,
+        folderFlag: '\\sent',
+        folderPattern: /sent|已发送|发件箱/i,
         titleKey: 'sent',
         emptyHintKey: 'sentEmptyHint',
         composeMode: 'reply',
@@ -9421,6 +9457,7 @@ window.__ModuleLoader__.load({
         accountId,
         onSelectAccount,
         storageKey: 'draftsMail',
+        folderFlag: '\\drafts',
         folderPattern: /draft|草稿/i,
         titleKey: 'drafts',
         emptyHintKey: 'sentEmptyHint',
@@ -9437,6 +9474,7 @@ window.__ModuleLoader__.load({
         accountId,
         onSelectAccount,
         storageKey: 'deleted',
+        folderFlag: '\\trash',
         folderPattern: /deleted|trash|已删除|废纸/i,
         titleKey: 'deleted',
         emptyHintKey: 'sentEmptyHint',
@@ -9452,6 +9490,7 @@ window.__ModuleLoader__.load({
         accountId,
         onSelectAccount,
         storageKey: 'junk',
+        folderFlag: '\\junk',
         folderPattern: /junk|spam|垃圾/i,
         titleKey: 'junk',
         emptyHintKey: 'sentEmptyHint',

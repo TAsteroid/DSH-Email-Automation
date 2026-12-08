@@ -72,6 +72,7 @@ class IdleWorker(threading.Thread):
         account: dict,
         password: str,
         on_new_mail: Callable[[str], None],
+        on_reconnect: Callable[[str], None] | None = None,
         idle_timeout: float = IDLE_TIMEOUT,
         backoff_initial: float = BACKOFF_INITIAL,
         backoff_max: float = BACKOFF_MAX,
@@ -81,6 +82,7 @@ class IdleWorker(threading.Thread):
         self.account_id = str(account["id"])
         self.password = password
         self._on_new_mail = on_new_mail
+        self._on_reconnect = on_reconnect
         self._idle_timeout = float(idle_timeout)
         self._backoff_initial = float(backoff_initial)
         self._backoff_max = float(backoff_max)
@@ -169,6 +171,8 @@ class IdleWorker(threading.Thread):
                 self._state = "connected"
                 self._error = ""
                 backoff = self._backoff_initial
+                if self._reconnects > 0 and self._on_reconnect is not None:
+                    self._handle_reconnect()
 
                 while not self._stop_event.is_set():
                     self._idle_once(connection)
@@ -313,6 +317,15 @@ class IdleWorker(threading.Thread):
         else:
             if not self._stop_event.is_set():
                 self._state = "idling"
+
+    def _handle_reconnect(self) -> None:
+        """Catch up INBOX after a dropped IDLE connection recovers."""
+        if self._on_reconnect is None:
+            return
+        try:
+            self._on_reconnect(self.account_id)
+        except Exception as exc:
+            self._error = self._redact(f"{type(exc).__name__}: {exc}")
 
     def _close(self, connection) -> None:
         if connection is None:

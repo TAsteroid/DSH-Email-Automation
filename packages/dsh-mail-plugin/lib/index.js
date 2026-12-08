@@ -593,7 +593,7 @@ export function apply(ctx, config) {
     return () => clearInterval(timer)
   }, 'mail: sse heartbeat')
 
-  // 4) 心跳：刷新 Core 状态 + POP3 自动同步兜底（IMAP 走 IDLE 实时推送）
+  // 4) 心跳：刷新 Core 状态 + 同步所有账号核心文件夹（覆盖 POP3、IMAP 非收件箱文件夹及 IDLE 断线兜底）
   ctx.effect(() => {
     const tick = async () => {
       if (core.state === 'failed') {
@@ -608,7 +608,18 @@ export function apply(ctx, config) {
         }
       }
       if (!ready) return
-      await syncHelpers.syncAllAccounts({ auto: true })
+      const syncRes = await syncHelpers.syncAllAccounts({ auto: true })
+      const entries = Array.isArray(syncRes?.accounts) ? syncRes.accounts : []
+      const totalStored = entries.reduce((sum, item) => sum + (Number(item?.stored) || 0), 0)
+      if (totalStored > 0) {
+        broadcastSse('mail', { event: 'mail.synced', stored: totalStored })
+        for (const item of entries) {
+          const stored = Number(item?.stored) || 0
+          if (stored > 0 && /^INBOX$/i.test(String(item?.folder || ''))) {
+            autoTriage?.onNewMail({ accountId: item.accountId, stored })
+          }
+        }
+      }
     }
     void tick()
     const interval = syncIntervalMs(config)
