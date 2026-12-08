@@ -8,6 +8,12 @@
 
 ### 交互与界面改进
 
+- **深度加固邮件内嵌图片解析与远程图片拦截检测（彻底修复部分邮件裂图且无「显示外部图片」提示的问题）**：
+  - **MIME 内嵌图片全面兼容**（`mail_core/mime_parse.py`、`sync.py`）：
+    - 支持通过安全光栅魔数（PNG / JPEG / GIF / WEBP / BMP / ICO，严格拦截 SVG）识别企业邮箱/客户端常标成 `application/octet-stream` 或 `image/x-png` / `image/pjpeg` 的签名与正文图片；
+    - 单图内联上限由 256 KB 提升至 2 MB（单封合计 4 MB），且在 `parse_message` 中先截断原始 HTML 再展开内联 `data:` URI，彻底避免 > 1 MB 带附件邮件把 base64 图片截断致裂图；
+    - 增强 `Content-ID` 归一化（解码 HTML 实体如 `&#64;`、去引号/折行空白/多余 `cid:` 前缀、支持 `@` 前缀匹配与网关改写 `Content-ID` 后的唯一未匹配兜底），并新增 RFC 2557 `Content-Location` 相对路径与同名图片内联及历史邮件 `/message/inline` 按需自愈。
+  - **远程图片检测与加载兜底**（`client.js`）：`sanitizeEmailHtml` 支持按 `<base href>` 补全相对图片链接并兼容实体编码与无引号属性；`emailHtmlDocument` 增加 `<meta name="referrer" content="no-referrer">` 避免点击「显示外部图片」后因 `localhost` Referer 触发防盗链 403；`MessageHtml` 在 iframe 加载后新增真实 DOM 兜底检测，确保任意被拦截的 `http(s)` 图片 100% 弹出「已拦截外部远程图片以保护隐私 / 显示外部图片」提示条。
 - **AI 协作区升级为可展开/收起的左右分屏布局（全页面统一应用）**：
   - 新增通用左右分屏容器 `AgentSplitPane` 与统一的「AI 协作」展开/收起按钮（`AgentPaneToggleButton`），统一应用到 **收件箱（`MessageDetail`）**、**待跟进（`MailTodoCard` 与 `AiCard`）** 及 **联系人（`ContactsView`）** 等全部带 AI 协作区的页面。
   - **左右分屏 + 可拖动宽度**：邮件正文 / 待跟进事项 / 联系人表单位于左侧，AI 协作区独立分屏位于右侧并撑满整列高度（顶部保留标题、模型切换与侧栏收起按钮，中部为全高对话流，底部固定快捷指令、输入框与发送按钮），中间分隔条支持左右拖动调整宽度并双击复位；窄屏（`<= 768px`）自动回退为上下排列。

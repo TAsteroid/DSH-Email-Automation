@@ -2420,13 +2420,35 @@ window.__ModuleLoader__.load({
       return String(header.from).toLowerCase().includes(String(accountAddress).toLowerCase())
     }
 
-    /** 粗略清理邮件 HTML：去掉脚本、内联框架、事件属性与 javascript: 链接，并将协议相对图片链接补全为 https:（srcDoc 基准为 about:srcdoc）。 */
+    /** 解码 HTML 属性中常见实体（如 &#58;、&amp;），便于可靠识别图片协议与链接。 */
+    function decodeHtmlAttrValue(raw) {
+      return String(raw || '')
+        .replace(/&amp;/gi, '&')
+        .replace(/&#(\d+);?/g, (_, n) => {
+          const code = Number(n)
+          return Number.isFinite(code) && code > 0 && code < 0x110000 ? String.fromCharCode(code) : ''
+        })
+        .replace(/&#x([0-9a-f]+);?/gi, (_, hex) => {
+          const code = parseInt(hex, 16)
+          return Number.isFinite(code) && code > 0 && code < 0x110000 ? String.fromCharCode(code) : ''
+        })
+        .trim()
+    }
+
+    /** 粗略清理邮件 HTML：去掉脚本、内联框架、事件属性与 javascript: 链接，补全协议相对链接与 <base href> 相对图片链接（srcDoc 基准为 about:srcdoc）。 */
     function sanitizeEmailHtml(html) {
       const stripBackgrounds = (css) =>
-        String(css).replace(/(?:background(?:-color|-image)?|bgcolor)\s*:\s*[^;]+;?/gi, '')
-      return String(html || '')
-        .replace(/<\s*(script|iframe|object|embed|link|meta)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, '')
-        .replace(/<\s*(script|iframe|object|embed|link|meta)\b[^>]*\/?>/gi, '')
+        String(css).replace(/(?:background(?:-color|-image)?|bgcolor)\s*:\s*(?:"[^"]*"|'[^']*'|[^;])*;?/gi, '')
+      const source = String(html || '')
+      let baseHref = ''
+      const baseMatch = source.match(/<\s*base\b[^>]*\bhref\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>"']+))/i)
+      if (baseMatch) {
+        const candidate = decodeHtmlAttrValue(baseMatch[1] || baseMatch[2] || baseMatch[3] || '')
+        if (/^https?:\/\//i.test(candidate)) baseHref = candidate
+      }
+      let out = source
+        .replace(/<\s*(script|iframe|object|embed|link|meta|base)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, '')
+        .replace(/<\s*(script|iframe|object|embed|link|meta|base)\b[^>]*\/?>/gi, '')
         .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
         .replace(/javascript\s*:/gi, '')
         .replace(/\sbgcolor\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
@@ -2435,22 +2457,41 @@ window.__ModuleLoader__.load({
         .replace(/<style\b[^>]*>([\s\S]*?)<\/style>/gi, (match, css) => `<style>${stripBackgrounds(css)}</style>`)
         .replace(/style\s*=\s*"([^"]*)"/gi, (match, css) => `style="${stripBackgrounds(css)}"`)
         .replace(/style\s*=\s*'([^']*)'/gi, (match, css) => `style="${stripBackgrounds(css)}"`)
-        .trim()
+      if (baseHref) {
+        out = out.replace(
+          /(\b(?:src|background|poster)\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s>"']+))/gi,
+          (match, prefix, dVal, sVal, uVal) => {
+            const rawVal = dVal ?? sVal ?? uVal ?? ''
+            const val = decodeHtmlAttrValue(rawVal)
+            if (!val || /^(?:https?:|data:|cid:|mailto:|#|\/\/)/i.test(val)) return match
+            try {
+              const resolved = new URL(val, baseHref).href
+              return `${prefix}"${resolved}"`
+            } catch {
+              return match
+            }
+          },
+        )
+      }
+      return out.trim()
     }
 
-    /** 检测邮件 HTML 中是否包含外部远程图片（支持 http/https、协议相对 //、srcset、background、VML 及属性内含 > 的标签）。 */
+    /** 检测邮件 HTML 中是否包含外部远程图片（支持 http/https、协议相对 //、<base href> 相对地址、srcset、background、VML、SVG <image> 及实体编码）。 */
     function hasRemoteImages(html) {
-      const source = String(html || '')
+      const source = sanitizeEmailHtml(html)
       if (!source) return false
-      const tagRe = /<\s*(?:img|source|video|input|table|td|th|tr|body|v:imagedata|v:fill)\b((?:[^>"']|"[^"]*"|'[^']*')*)>/gi
-      const attrRe = /\b(?:src|srcset|background|poster)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))/gi
+      const tagRe = /<\s*(img|source|video|input|table|td|th|tr|body|v:imagedata|v:fill|image)\b((?:[^>"']|"[^"]*"|'[^']*'|['"])*?)>/gi
+      const attrRe = /\b(src|srcset|background|poster|xlink:href|href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))/gi
       let tagMatch
       while ((tagMatch = tagRe.exec(source)) !== null) {
-        const attrs = tagMatch[1] || ''
+        const tagName = String(tagMatch[1] || '').toLowerCase()
+        const attrs = tagMatch[2] || ''
         attrRe.lastIndex = 0
         let attrMatch
         while ((attrMatch = attrRe.exec(attrs)) !== null) {
-          const val = (attrMatch[1] ?? attrMatch[2] ?? attrMatch[3] ?? '').trim()
+          const attrName = String(attrMatch[1] || '').toLowerCase()
+          if ((attrName === 'href' || attrName === 'xlink:href') && tagName !== 'image') continue
+          const val = decodeHtmlAttrValue(attrMatch[2] ?? attrMatch[3] ?? attrMatch[4] ?? '')
           if (/^(?:https?:)?\/\//i.test(val) || /(?:^|[\s,])(?:https?:)?\/\//i.test(val)) {
             return true
           }
@@ -2464,7 +2505,24 @@ window.__ModuleLoader__.load({
       return /\b(?:src|background)\s*=\s*["']?\s*cid:/i.test(String(html || ''))
     }
 
-    /** 把邮件 HTML 包成可直接放进 sandbox iframe 的文档（严格 CSP、随 DSH 深浅主题适配、图片自适应）。 */
+    /** 检测邮件 HTML 中是否残留尚未内联的 cid: 或相对路径 Content-Location 内嵌图片引用。 */
+    function hasUnresolvedInlineImages(html) {
+      const source = String(html || '')
+      if (!source) return false
+      if (hasCidImages(source)) return true
+      const sanitized = sanitizeEmailHtml(source)
+      const imgRe = /<\s*(?:img|v:imagedata|v:fill)\b[^>]*\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))/gi
+      let match
+      while ((match = imgRe.exec(sanitized)) !== null) {
+        const val = decodeHtmlAttrValue(match[1] ?? match[2] ?? match[3] ?? '')
+        if (!val) continue
+        if (/^(?:https?:|data:|cid:|mailto:|#|\/\/)/i.test(val)) continue
+        return true
+      }
+      return false
+    }
+
+    /** 把邮件 HTML 包成可直接放进 sandbox iframe 的文档（严格 CSP、no-referrer 防防盗链 403、随 DSH 深浅主题适配、图片自适应）。 */
     function emailHtmlDocument(html, { allowRemoteImages = false, theme = 'dark' } = {}) {
       const imgPolicy = allowRemoteImages ? 'img-src data: https: http:' : 'img-src data:'
       const csp = `default-src 'none'; style-src 'unsafe-inline'; ${imgPolicy}; font-src data:`
@@ -2482,7 +2540,7 @@ window.__ModuleLoader__.load({
         html body a, html body a *{color:#4c9aff !important}
         html body blockquote{border-left:2px solid #444 !important;margin:12px 0 0;padding-left:10px}
         html body *[class]{background-color:transparent !important;background-image:none !important}`
-      return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><style>${themeCss}
+      return `<!doctype html><html><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="${csp}"><style>${themeCss}
         html body img, html body svg, html body video, html body picture, html body canvas{
           max-width:100%;height:auto;background:transparent !important;filter:none !important}
         html body table{max-width:100%!important}
@@ -2490,23 +2548,26 @@ window.__ModuleLoader__.load({
       </style></head><body>${sanitizeEmailHtml(html)}</body></html>`
     }
 
-    /** 只读渲染邮件 HTML：sandbox iframe + 严格 CSP（默认拦截远程追踪图），按内容自适应高度与主题；历史 cid: 内嵌图自动补拉并回写本地缓存。 */
+    /** 只读渲染邮件 HTML：sandbox iframe + 严格 CSP（默认拦截远程追踪图），按内容自适应高度与主题；历史 cid:/Content-Location 内嵌图自动补拉并回写本地缓存。 */
     function MessageHtml({ t, html, messageId = '' }) {
       const theme = React.useContext(ThemeModeContext)
       const [height, setHeight] = React.useState(240)
       const [allowRemoteImages, setAllowRemoteImages] = React.useState(false)
+      const [domRemoteImgs, setDomRemoteImgs] = React.useState(false)
       const [hydrated, setHydrated] = React.useState(null)
       const renderedHtml = hydrated && hydrated.source === html ? hydrated.html : html
-      const remoteImgs = React.useMemo(() => hasRemoteImages(renderedHtml), [renderedHtml])
+      const staticRemoteImgs = React.useMemo(() => hasRemoteImages(renderedHtml), [renderedHtml])
+      const remoteImgs = staticRemoteImgs || domRemoteImgs
 
       React.useEffect(() => {
         setAllowRemoteImages(false)
+        setDomRemoteImgs(false)
         setHydrated(null)
       }, [html, messageId])
 
-      // 历史已同步邮件若残留 cid: 签名/正文内嵌图，后台按需补拉一次并回写 SQLite，无需整箱重同步
+      // 历史已同步邮件若残留 cid: 或相对路径 Content-Location 内嵌图，后台按需补拉一次并回写 SQLite，无需整箱重同步
       React.useEffect(() => {
-        if (!messageId || !hasCidImages(html)) return undefined
+        if (!messageId || !hasUnresolvedInlineImages(html)) return undefined
         let cancelled = false
         void call('/message/inline', { id: messageId })
           .then((value) => {
@@ -2535,13 +2596,22 @@ window.__ModuleLoader__.load({
           const doc = event.currentTarget.contentDocument
           if (!doc) return
           measureDoc(doc)
-          const imgs = doc.querySelectorAll ? doc.querySelectorAll('img') : []
+          const imgs = doc.querySelectorAll ? doc.querySelectorAll('img, image') : []
+          let foundRemoteInDom = false
           for (const img of imgs) {
+            const rawSrc =
+              (typeof img.getAttribute === 'function' && (img.getAttribute('src') || img.getAttribute('href') || img.getAttribute('xlink:href'))) ||
+              ''
+            const resolvedSrc = typeof img.src === 'string' ? img.src : ''
+            if (/^(?:https?:)?\/\//i.test(rawSrc.trim()) || /^https?:\/\//i.test(resolvedSrc)) {
+              foundRemoteInDom = true
+            }
             if (!img.complete && typeof img.addEventListener === 'function') {
               img.addEventListener('load', () => measureDoc(doc), { once: true })
               img.addEventListener('error', () => measureDoc(doc), { once: true })
             }
           }
+          if (foundRemoteInDom) setDomRemoteImgs(true)
         } catch {
           // 读不到内容高度就保持默认
         }
@@ -11143,6 +11213,7 @@ window.__ModuleLoader__.load({
         sanitizeEmailHtml,
         hasRemoteImages,
         hasCidImages,
+        hasUnresolvedInlineImages,
         emailHtmlDocument,
         signaturePreviewDoc,
         createBadgeStore,

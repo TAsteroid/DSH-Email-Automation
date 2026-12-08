@@ -1708,7 +1708,7 @@ def hydrate_inline_images(
     is a fast no-op.
     """
     html = str(message.get("html") or "")
-    if not html or "cid:" not in html.lower():
+    if not html or not mime_parse.has_unresolved_inline_images(html):
         return {"html": html, "resolved": 0}
     if (account.get("protocol") or "imap") != "imap":
         return {"html": html, "resolved": 0}
@@ -1746,6 +1746,13 @@ def hydrate_inline_images(
 
     parsed_msg = _email.message_from_bytes(raw)
     updated_html, resolved = mime_parse.inline_cid_images(parsed_msg, html)
+    if resolved == 0 or mime_parse.has_unresolved_inline_images(updated_html):
+        _, fresh_raw_html = mime_parse._extract_raw_bodies(parsed_msg)
+        if fresh_raw_html:
+            fresh_raw_html, _ = mime_parse._truncate_utf8(fresh_raw_html)
+            fresh_updated, fresh_resolved = mime_parse.inline_cid_images(parsed_msg, fresh_raw_html)
+            if fresh_resolved > resolved:
+                updated_html, resolved = fresh_updated, fresh_resolved
     if resolved > 0 and updated_html != html:
         with _lock_ctx(db_lock):
             store.update_message_html(str(message["id"]), updated_html)
