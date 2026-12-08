@@ -140,18 +140,20 @@ class ServiceTests(unittest.TestCase):
                 "messages",
                 "unread",
                 "unreadByAccount",
+                "unreadByFolder",
                 "drafts",
                 "pendingApprovals",
                 "pendingAi",
             },
         )
         for key, value in status["counters"].items():
-            if key == "unreadByAccount":
+            if key in ("unreadByAccount", "unreadByFolder"):
                 self.assertIsInstance(value, dict)
             else:
                 self.assertIsInstance(value, int)
                 self.assertGreaterEqual(value, 0)
         self.assertEqual(status["counters"]["unreadByAccount"], {})
+        self.assertEqual(status["counters"]["unreadByFolder"], {})
         self.assertEqual(status["counters"]["accounts"], 0)
         self.assertEqual(status["lastSyncAt"], "")
         json.dumps(status)

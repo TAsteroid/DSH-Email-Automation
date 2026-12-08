@@ -1,9 +1,9 @@
 {
   "name": "dsh-mail-plugin",
-  "version": "0.5.0-beta.5",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
-  "description": "DSH 自动化邮箱管理插件：IMAP IDLE 实时同步、待跟进队列、Agent 总结归档、受控审批发信与可选 Schedule 自动总结。",
+  "description": "DSH 自动化邮箱管理插件：IMAP IDLE 与全文件夹实时同步、动态自定义文件夹、DSH 原生嵌入式 AI 协作、知识库文件浏览器、精简 4 工具模式与受控发信审批。",
   "exports": {
     ".": "./lib/index.js",
     "./client": "./lib/client.js",

@@ -2,28 +2,26 @@
 
 English | [中文](README.md)
 
-Brings a real mailbox into DeepSeek Harness: real-time mail push, automatic follow-up items, one-click hand-off of a mail (and its attachments) to an Agent for summarization, and human-approved sending.
+Brings a full-featured, AI-native mailbox into DeepSeek Harness: real-time IMAP IDLE & all-folder sync, dynamic custom mailbox folders, native embedded DSH AI collaboration split-pane, Knowledge Base explorer, compact 4-tool Agent mode, and human-approved Agent sending.
 
 The plugin has two halves: a DSH host plugin (`packages/dsh-mail-plugin/`) and a pure-stdlib Python Core (`mail-core/`, spawned and supervised by the plugin — you never run it yourself). All data lives in a local SQLite database; mailbox passwords are encrypted with Windows DPAPI.
 
-Current version: **v0.4.0** (database schema v15)
+Current version: **v0.5.0** (database schema v17; requires DSH `>=0.2.3-alpha.2`, automatically enables native embedded conversation & new model catalog on DSH `>=0.2.3-alpha.4`)
 
 ## What it does
 
 | Capability | Detail |
 |---|---|
-| Receive | IMAP accounts use **IDLE push** (mail shows up within ~30s); POP3 accounts poll on an interval |
-| Unread & bulk | Inbox marks unread (bold + dot); every tab supports multi-select: mark read/unread, move, delete, select all |
-| Reading | Detail view switches between **HTML and plain text**; HTML renders in a sandboxed iframe with dark-theme adaptation |
-| Composing | **Rich text editor**: bold/italic/lists/links/clear formatting, insert signature, HTML source toggle, save as draft |
-| Follow-up list | New mail becomes a to-do with the body inline; an Agent chat box sits under the body |
-| Agent summaries | One click opens a session and hands the mail (attachments included as files) to an Agent, filed under 8 categories |
-| Send approval | You must click **Allow** in the DSH approval prompt; the agent cannot approve itself and no HTTP approve endpoint exists |
-| Signature | Per-account, HTML with **inline images** (CID, renders in Outlook); at the end for new mail, before the quote for replies |
-| Attachments | Metadata only until you download; once downloaded they can be **passed to the Agent as real files** |
-| Search | FTS5 full-text search (with CJK substring fallback), thread grouping, historical backfill |
-| Knowledge base | Summaries / documents / spreadsheets / images / calendar / archives / videos / other; search, collapse, delete |
-| Data management | Backup / restore / move the database directory / 30-day body cleanup with guards |
+| Realtime sync & dynamic folders | IMAP **IDLE push** + reconnect INBOX catch-up + all-folder heartbeat sync + silent folder tab refresh; auto-discovers custom folders in a collapsible **Other folders** sidebar tree (hides `\All` / All Mail) |
+| Unread & bulk actions | DB-backed All / Unread filter, one-click Mark all read, per-account & per-folder unread badges; multi-select mark read/unread, move to real server folders, delete, select all |
+| Reading & inline images | **HTML / plain-text** toggle in a strict-CSP sandboxed iframe with dark-theme adaptation and per-message remote image toggle; MIME `cid:` raster image inlining with on-demand backfill |
+| Rich composing & direct send | Rich text toolbar, HTML signature (CID inline images), HTML source toggle, save as draft; humans can **send directly** from the compose modal (audited as `direct-user-send`) |
+| Embedded AI split-pane | Collapsible, resizable right-side AI panel across Mail, Knowledge Base, Templates, and Contacts; native DSH embedded conversation, per-account workspaces, model/reasoning switcher, 0ms session retention, and floating suggestion bubbles |
+| Compact Agent tool mode | 25 underlying Agent tools; defaults to **Compact mode exposing 4 core tools** (`mail_help`, `mail_call`, `mail_request_approval`, `mail_send_draft`) to cut tool schema context by ~80%, switchable to Full 25 tools in Settings → AI Model |
+| Agent send approval | Agent sending is strictly restricted to standalone `mail_send_draft`, requiring human **Allow** in the DSH approval dialog; no HTTP approve/execute endpoint exists |
+| Knowledge base explorer | Dual-pane nested folder tree with drag-and-drop filing, native DSH file preview, AI auto-attach, 8-category summaries, and stdlib text extraction (PDF/xlsx/docx/txt) |
+| Templates & contacts | Split-pane AI template editor with Markdown/JSON export; inline sender/recipient contact card popover, custom contact groups, bidirectional blocklist (syncs to IMAP Spam), and drag-to-AI contact creation |
+| Collapsible rail & settings | One-click 56px Icon Rail sidebar collapse; 5-category Settings (Accounts / Sync & Data / AI Model / Auto-Triage / Maintenance & Security), backup/restore, DB relocation, and guarded 30-day body cleanup |
 
 ## Quick start
 
@@ -31,7 +29,7 @@ Current version: **v0.4.0** (database schema v15)
 
 ```powershell
 # download the tgz from https://github.com/TAsteroid/DSH-Email-Automation/releases/latest
-dsh plugin --profile desktop add file:<path>/dsh-mail-plugin-0.4.0.tgz
+dsh plugin --profile desktop add file:<path>/dsh-mail-plugin-0.5.0.tgz
 ```
 
 `dsh` is the CLI shipped with DSH; it installs the package into the profile and registers it in both `dependencies` and `dsh.profile.bundles`.
@@ -40,7 +38,7 @@ dsh plugin --profile desktop add file:<path>/dsh-mail-plugin-0.4.0.tgz
 
 ```powershell
 node scripts/build-package.mjs     # produces dist\dsh-mail-plugin-<version>.tgz
-dsh plugin --profile desktop add file:./dist/dsh-mail-plugin-0.4.0.tgz
+dsh plugin --profile desktop add file:./dist/dsh-mail-plugin-0.5.0.tgz
 ```
 
 > On another machine, copy the `.tgz` over and replace `./dist/...` with its real path.
@@ -55,36 +53,35 @@ The script creates the directory junction, writes the profile configuration and 
 
 ### First configuration
 
-Settings → add account: IMAP/SMTP host and port, address, password (enterprise mailboxes usually need an **app password**), then "Test connection" — you should see the folder count and `smtp ok`.
+Settings → Accounts → Add account: IMAP/SMTP host and port, address, password (enterprise mailboxes usually need an **app password**), then "Test connection" — you should see the folder count and `smtp ok`.
 
 ## How it works
 
 ```
 DSH host plugin (Node, native ESM modules)
- ├── 19 agent tools (read-only queries / draft / request approval / send / summarize; cooperative cancel)
- ├── 68 local HTTP routes (DSH auth: 'required' + same-origin guard)
+ ├── 25 underlying agent tools (default Compact 4-tool mode saves ~80% tokens; switchable to Full 25; cooperative cancel)
+ ├── 91 local HTTP routes (DSH auth: 'required' + same-origin guard)
  ├── SSE real-time event stream & opt-in DSH Schedule auto-triage source
- └── spawns and supervises the Python Core (stdio JSON-RPC)
-        └── SQLite (WAL) · DPAPI credentials · IMAP/POP3/SMTP · FTS5 · attachments · signature images
+ └── spawns and supervises the Python Core (stdio JSON-RPC, ThreadPoolExecutor non-blocking concurrency)
+        └── SQLite (WAL, schema v17, 19 tables) · DPAPI credentials · IMAP/POP3/SMTP · FTS5 · attachments · signature images
 ```
 
-**Security model**: sending can only be started by the agent tool `mail_send_draft`, and only after the harness approval prompt is allowed by a human. There is no HTTP approve/execute endpoint. Approval rows carry a content hash, expiry, idempotency key and an audit field describing how the approval happened.
+**Security model**: Agent sending can only be started by the standalone agent tool `mail_send_draft`, and only after the harness approval prompt is allowed by a human. There is no HTTP approve/execute endpoint (`/actions/execute` always returns `403`). Human-initiated sends from the Compose modal use a strictly guarded UI endpoint (`POST /api/dsh-mail/drafts/send`, requiring authenticated `peer` + same-origin + `X-DSH-Mail-UI: 1`) and are audited separately as `direct-user-send`.
 
 ## Status
 
 | Phase | State |
 |---|---|
-| Plugin reconnaissance / Core / sync | ✅ |
-| Parsing · cache · backup · threads · backfill | ✅ |
-| Drafts · approval · controlled sending · HTML signature | ✅ |
-| Follow-ups · summaries · attachments · realtime | ✅ |
-| Multi-select · unread state · knowledge categories | ✅ |
-| Rich composing · HTML reading · save as draft | ✅ |
-| Install / upgrade / docs / releases | ✅ |
-| Automatic summarization (opt-in via DSH Schedule) | ✅ Disabled by default; enable with an active Schedule task ID |
-| Cross-mail knowledge index | ⏳ not started |
+| Plugin reconnaissance / concurrent Core / IMAP IDLE & all-folder sync | ✅ |
+| Dynamic Other Folders tree · parsing · inline images · cache · backup · backfill | ✅ |
+| Rich composing · human direct send · Agent approval send · HTML signature | ✅ |
+| Native embedded AI split-pane · Compact 4-tool mode · model switcher | ✅ |
+| Knowledge base explorer · Templates AI & export · Contact groups & blocklist | ✅ |
+| Collapsible Icon Rail · 5-category Settings · opt-in Schedule auto-triage | ✅ |
+| Install / upgrade / docs / automated GitHub Release / DSH Market | ✅ |
+| Reopen draft in editor / Cross-mail entity index | ⏳ planned |
 
-Database schema v16 (requires DSH `>=0.2.3-alpha.2`); 242 Python tests plus two JS suites (fake host child process, real React 19 rendering).
+Database schema v17 (requires DSH `>=0.2.3-alpha.2`); **262 Python tests** plus two JS suites (fake host child process, real React 19.3.1 rendering).
 
 ## Documentation
 
@@ -101,14 +98,14 @@ The original requirements plan is a private local document (`docs/PLAN.md`, not 
 ## Known limitations
 
 - Mail is only synced while DSH runs; there is no standalone background service
-- Automatic summarization is opt-in: enable the DSH `schedule` plugin and configure `autoTriageEnabled` + `autoTriageScheduleId` to trigger summaries automatically on new mail
+- Automatic summarization is opt-in: enable the DSH `schedule` plugin and configure it in Settings → Auto-Triage
 - Plain-text mail clients cannot see the HTML signature or formatting
 - HTML reading adapts canvas/foreground colors to the active host theme and blocks remote images by default (with a per-message toggle)
 - Rich text is built on `contenteditable`; pasted complex HTML is only roughly cleaned
 - Drafts can be saved but not reopened for editing from the draft list yet
-- Moving mail deletes the local row; the mail is re-imported when the target folder syncs (its summary/to-do state is lost)
+- Moving mail deletes the local row; the mail is re-imported when the target folder syncs (its summary state is lost)
 - PDF text extraction covers only the text layer — hand scanned files to the agent directly
-- POP3 cannot fetch attachments on demand; deleting only removes the local copy
+- POP3 cannot fetch attachments on demand or discover custom folders; deleting only removes the local copy
 
 ## Development
 

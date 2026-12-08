@@ -2,28 +2,26 @@
 
 [English](README.en.md) | 中文
 
-把邮箱接进 DeepSeek Harness：收信实时推送、邮件自动进待办、把邮件和附件交给 Agent 总结归档、发信必须人工审批。
+把邮箱接进 DeepSeek Harness：IMAP 实时推送与全文件夹同步、动态自定义文件夹树、DSH 原生嵌入式 AI 分屏协作、知识库文件资源管理器、精简 4 工具模式与受控发信审批。
 
 插件由两部分组成：一个 DSH 宿主插件（`packages/dsh-mail-plugin/`）+ 一个纯标准库的 Python Core（`mail-core/`，由插件自动拉起，无需单独运行）。数据全部落本地 SQLite，邮箱密码用 Windows DPAPI 加密。
 
-当前版本：**v0.4.0**（数据库 schema v15）
+当前版本：**v0.5.0**（数据库 schema v17，要求 DSH `>=0.2.3-alpha.2`，在 `>=0.2.3-alpha.4` 上自动激活原生嵌入式会话与新版模型目录）
 
 ## 能做什么
 
 | 能力 | 说明 |
 |---|---|
-| 收信 | IMAP 账号用 **IDLE 实时推送**（约 30 秒内到达）；POP3 账号按间隔轮询 |
-| 未读与批量 | 收件箱区分未读（加粗 + 圆点）；全页签多选：批量已读/未读、移动、删除、全选 |
-| 阅读 | 邮件详情支持 **HTML / 纯文本** 切换，HTML 在 sandbox iframe 中渲染并适配深色主题 |
-| 撰写 | **富文本编辑器**：加粗/斜体/列表/链接/清除格式、插入签名、HTML 源码切换、存为草稿 |
-| 待跟进 | 新邮件自动进待办，直接显示正文；正文下可开 Agent 对话框；附件、总结、已处理一站式处理 |
-| Agent 总结 | 一键建会话，把邮件（含附件文件）交给 Agent，按 8 类归档到本地库 |
-| 发信审批 | 必须你在 DSH 界面点「允许」；Agent 无法自我批准，插件也不提供 HTTP 批准接口 |
-| 签名 | 每个账户单独设置，支持 HTML 与**内嵌图片**（CID，Outlook 可见）；新邮件附末尾，回复/转发附在引用之前 |
-| 附件 | 只存元数据，你确认后才下载；下载后可**作为文件原样传给 Agent** |
-| 检索 | FTS5 全文搜索（含中文子串回退）、线程归并、历史回溯 |
-| 知识库 | 总结 / 文档 / 表格 / 图片 / 日程 / 压缩文件 / 视频 / 其他；可搜索、折叠、删除 |
-| 数据管理 | 备份 / 从备份恢复 / 切换数据目录 / 30 天正文清理（有守卫） |
+| 实时收信与动态目录 | IMAP 支持 **IDLE 实时推送** + 断线补拉 + 全文件夹心跳同步 + 切入静默刷新；自动发现并同步自定义文件夹，在左侧栏可折叠的**「其它文件夹」**树中列出（自动隐藏 `\All` / All Mail） |
+| 未读与批量操作 | 数据库级「全部 / 仅未读」过滤、一键「全部已读」、分账户与分文件夹精确未读角标；支持多选批量已读/未读、移动到真实服务器目录、删除、全选 |
+| 阅读与内嵌图片 | 详情支持 **HTML / 纯文本** 切换，HTML 严格 CSP 沙箱渲染并自适应深浅主题，默认拦截远程图片（可按封开启）；支持 MIME `cid:` 光栅图片内联与历史邮件按需自愈 |
+| 富文本撰写与直接发送 | 富文本格式栏、插入 HTML 签名（CID 内嵌图）、HTML 源码切换、存为草稿；用户在界面中可**直接发送**（写入 `direct-user-send` 审计） |
+| 原生嵌入式 AI 协作 | 收件箱、其他文件夹、知识库、模板、通讯录均配备右侧可拖动/一键收起 AI 协作分屏；支持 DSH 原生嵌入会话、按账户独立工作区、模型与推理深度切换、切邮件 0ms 保活会话与悬浮快捷泡泡 |
+| Compact 精简工具模式 | 25 个底层 Agent 工具，默认启用 **Compact 模式仅注入 4 个核心工具**（`mail_help` / `mail_call` / `mail_request_approval` / `mail_send_draft`，节省 ~80% 上下文 Token），可在「设置 → AI 模型」切换为 Full 25 工具 |
+| Agent 发信审批 | Agent 发信唯一入口为 `mail_send_draft`，必须由你在 DSH 审批弹窗点「允许」；Agent 无法自我批准，HTTP 侧不提供批准/执行接口 |
+| 知识库资源管理器 | 双面板树状目录（支持无限级子文件夹、拖拽归类）、DSH 原生预览、右侧 AI 协作自动附带本地文件；支持 8 类总结与附件正文提取（PDF/xlsx/docx/txt） |
+| 模板与通讯录 | 模板 AI 分屏协作与 Markdown/JSON 导出；邮件内点击地址弹出联系卡片浮窗，支持联系人分组、双向黑名单（同步移入 IMAP 垃圾箱）与拖拽名片 AI 建档 |
+| 可折叠侧栏与 5 分类设置 | 左侧栏可一键折叠为 56px Icon Rail；设置页按「邮箱账户 / 同步与数据 / AI 模型 / 自动总结 / 维护与安全」分类，支持备份恢复、迁库与 30 天正文清理 |
 
 ## 快速开始
 
@@ -31,7 +29,7 @@
 
 ```powershell
 # 下载 https://github.com/TAsteroid/DSH-Email-Automation/releases/latest 里的 tgz
-dsh plugin --profile desktop add file:<下载位置>/dsh-mail-plugin-0.4.0.tgz
+dsh plugin --profile desktop add file:<下载位置>/dsh-mail-plugin-0.5.0.tgz
 ```
 
 `dsh` 是 DSH 自带 CLI，会自动把包装进 profile 并在 `dependencies` 与 `dsh.profile.bundles` 登记。
@@ -40,7 +38,7 @@ dsh plugin --profile desktop add file:<下载位置>/dsh-mail-plugin-0.4.0.tgz
 
 ```powershell
 node scripts/build-package.mjs     # 产出 dist\dsh-mail-plugin-<version>.tgz
-dsh plugin --profile desktop add file:./dist/dsh-mail-plugin-0.4.0.tgz
+dsh plugin --profile desktop add file:./dist/dsh-mail-plugin-0.5.0.tgz
 ```
 
 > 换机器时把 `.tgz` 拷到目标机器，把上面的 `./dist/...` 换成它的实际路径即可。
@@ -55,36 +53,35 @@ pwsh -File scripts/install.ps1 -Profile desktop
 
 ### 首次配置
 
-设置页 → 添加账户：填 IMAP/SMTP 主机端口、邮箱地址、密码（企业邮箱通常要填**客户端授权码**），点「测试连接」确认 IMAP 文件夹数与 `smtp ok`。
+设置 → 邮箱账户 → 添加账户：填 IMAP/SMTP 主机端口、邮箱地址、密码（企业邮箱通常要填**客户端授权码**），点「测试连接」确认 IMAP 文件夹数与 `smtp ok`。
 
 ## 工作方式
 
 ```
 DSH 宿主插件（Node，原生 ESM 模块化）
- ├── 19 个 Agent 工具（只读查询 / 起草 / 提交审批 / 发送 / 总结；支持协作取消）
- ├── 68 条本机 HTTP 路由（DSH auth: 'required' + 同源守门）
+ ├── 25 个底层 Agent 工具（默认 Compact 4 工具模式节省 ~80% Token，可切 Full 25 工具；支持协作取消）
+ ├── 91 条本机 HTTP 路由（DSH auth: 'required' + 同源守门）
  ├── SSE 实时事件推送 & 可选 DSH Schedule 自动总结 Source
- └── 拉起并托管 Python Core（stdio JSON-RPC）
-        └── SQLite（WAL）· DPAPI 凭据 · IMAP/POP3/SMTP · FTS5 · 附件 · 签名图片
+ └── 拉起并托管 Python Core（stdio JSON-RPC，ThreadPoolExecutor 非阻塞并发）
+        └── SQLite（WAL，schema v17，19 张表）· DPAPI 凭据 · IMAP/POP3/SMTP · FTS5 · 附件 · 签名图片
 ```
 
-**安全模型**：发信只能由 Agent 工具 `mail_send_draft` 发起，且必须经过宿主审批弹窗（真人点允许）；HTTP 侧没有批准/执行入口。审批记录带内容哈希、过期时间、幂等键和批准来源审计字段。
+**安全模型**：Agent 发信只能由独立注册的工具 `mail_send_draft` 发起，且必须经过宿主审批弹窗（真人点允许）；HTTP 侧没有批准/执行入口（`/actions/execute` 固定 403）。人工在富文本撰写弹窗中主动点击发送走独立 UI 守门接口（`POST /api/dsh-mail/drafts/send`，校验同源与 `X-DSH-Mail-UI: 1`），与 Agent 路径严格隔离并落库审计。
 
 ## 项目状态
 
 | 阶段 | 状态 |
 |---|---|
-| 插件勘察 / Core / 同步 | ✅ |
-| 解析 · 缓存 · 备份 · 线程 · 回溯 | ✅ |
-| 草稿 · 审批 · 受控发送 · HTML 签名 | ✅ |
-| 待跟进 · 总结归档 · 附件 · 实时推送 | ✅ |
-| 多选批量 · 未读状态 · 知识库分类 | ✅ |
-| 富文本撰写 · HTML 阅读 · 存为草稿 | ✅ |
-| 安装 / 升级 / 文档 / Release | ✅ |
-| 自动总结（可选，基于 DSH Schedule） | ✅ 默认关闭，开启并绑定 Schedule 任务 ID 即可 |
-| 知识库跨邮件实体索引 | ⏳ 未开始 |
+| 插件勘察 / Core 并发架构 / IMAP IDLE 与全文件夹同步 | ✅ |
+| 动态「其它文件夹」树 / 解析 / 内嵌图 / 缓存 / 备份 / 回溯 | ✅ |
+| 富文本撰写 / 人工直发 / Agent 审批发送 / HTML 签名 | ✅ |
+| DSH 原生嵌入式 AI 分屏 / Compact 4 工具模式 / 模型切换 | ✅ |
+| 知识库文件资源管理器 / 模板 AI 协作与导出 / 通讯录分组与黑名单 | ✅ |
+| 可折叠 Icon Rail / 5 分类设置 / 自动总结（DSH Schedule） | ✅ |
+| 安装 / 升级 / 文档 / GitHub 自动 Release / DSH Market | ✅ |
+| 草稿箱点开续写 / 知识库跨邮件实体索引 | ⏳ 规划中 |
 
-数据库 schema v16（要求 DSH `>=0.2.3-alpha.2`）；Python 测试 242 项，另有 JS 双套（宿主假子进程 + 真实 React 19 渲染）。
+数据库 schema v17（要求 DSH `>=0.2.3-alpha.2`）；Python 测试 **262 项**，另有 JS 双套（宿主假子进程 + 真实 React 19.3.1 渲染）。
 
 ## 文档
 
@@ -101,14 +98,14 @@ DSH 宿主插件（Node，原生 ESM 模块化）
 ## 已知限制
 
 - 只有 DSH 运行时才同步，关掉 DSH 即停止收信（不使用独立后台服务）
-- 自动总结默认关闭：如需新邮件自动触发，需启用 DSH `schedule` 插件并在插件配置中绑定活动 Schedule 任务 ID
+- 自动总结默认关闭：如需新邮件自动触发，需启用 DSH `schedule` 插件并在「设置 → 自动总结」绑定活动 Schedule 任务 ID
 - 纯文本邮件客户端看不到 HTML 签名与格式
 - HTML 阅读在深色模式下会自适应调整画布与前景色，默认拦截远程图片（可按封开启）
 - 富文本基于 `contenteditable`，复杂 HTML 粘贴后的清理能力有限
 - 草稿箱暂不支持点开继续编辑（草稿会保存，重新编辑需从撰写窗口）
-- 移动邮件会删掉本地记录，目标文件夹同步后重新入库（该邮件的总结/待办状态会丢失）
+- 移动邮件会删掉本地记录，目标文件夹同步后重新入库（该邮件的总结状态会丢失）
 - PDF 文本提取只覆盖文本层，扫描件请把文件直接交给 Agent
-- POP3 不支持按需取附件，删除只删本地副本
+- POP3 不支持按需取附件与自定义文件夹发现，删除只删本地副本
 
 ## 开发
 
