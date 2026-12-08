@@ -836,17 +836,27 @@ function runRealReactPass() {
       }),
     )
     check(detailWithActions.includes('回复'), '[真实渲染] 详情页应渲染操作按钮')
-    check(detailWithActions.includes('t:mail.agentChatTitle'), '[真实渲染] 详情页底部应渲染 Agent 区')
+    check(detailWithActions.includes('t:mail.agentChatTitle'), '[真实渲染] 详情页右侧应渲染 Agent 协作区')
     check(
-      detailWithActions.includes('data-mail-agent-dock') &&
+      detailWithActions.includes('data-mail-agent-split="true"') &&
+        detailWithActions.includes('data-mail-agent-layout="side"') &&
+        detailWithActions.includes('data-mail-agent-dock') &&
         detailWithActions.indexOf('data-mail-scroll') < detailWithActions.indexOf('data-mail-agent-dock'),
-      '[真实渲染] Agent 区应在滚动容器之外，常驻底部',
+      '[真实渲染] Agent 协作区应与邮件正文左右分屏展示',
     )
     check(
-      detailWithActions.includes('aria-orientation="horizontal"'),
-      '[真实渲染] Agent 区应有可上下拖动的高度手柄',
+      detailWithActions.includes('data-mail-agent-toggle="true"') && detailWithActions.includes('t:mail.agentPaneToggle'),
+      '[真实渲染] 详情页应渲染「AI 协作」展开/收起按钮',
     )
-    check(detailWithActions.includes('t:mail.agentChatResize'), '[真实渲染] 高度手柄应带可访问标签')
+    check(
+      detailWithActions.includes('data-mail-agent-collapse="true"'),
+      '[真实渲染] AI 协作侧栏头部应有收起按钮',
+    )
+    check(
+      detailWithActions.includes('aria-orientation="vertical"'),
+      '[真实渲染] 左右分屏 AI 协作区应有可左右拖动的宽度手柄',
+    )
+    check(detailWithActions.includes('t:mail.agentChatResize'), '[真实渲染] 宽度手柄应带可访问标签')
 
     // 引用拆分与气泡
     const quotedBody = [
@@ -967,17 +977,108 @@ function runRealReactPass() {
     const todoSplitters = (todoWithAccounts.match(/role="separator"/g) || []).length
     check(todoSplitters === 1, `[真实渲染] 待跟进统一左侧栏后应为列表｜工作卡 1 处分隔条，实际 ${todoSplitters}`)
 
-    // 其它视图同样为两栏（1 处垂直分隔条；通讯录额外含底部内联 Agent 协作栏水平拖动条）
-    for (const [label, View] of [
-      ['发件箱', views.SentView],
-      ['模板', views.TemplatesView],
-      ['通讯录', views.ContactsView],
+    // 其它视图：发件箱/模板为两栏（1 处垂直分隔条）；通讯录默认展开右侧 AI 协作分屏（共 2 处垂直分隔条）
+    for (const [label, View, expectedSplitters] of [
+      ['发件箱', views.SentView, 1],
+      ['模板', views.TemplatesView, 1],
+      ['通讯录', views.ContactsView, 2],
     ]) {
       const markup = renderToStaticMarkup(
         h(View, { t, status: { ...statusPayload, accounts: twoAccounts }, accountId: null, onSelectAccount: () => {} }),
       )
       const verticalSplitters = (markup.match(/aria-orientation="vertical"/g) || []).length
-      check(verticalSplitters === 1, `[真实渲染] ${label} 统一左侧栏后应有 1 处垂直分隔条，实际 ${verticalSplitters}`)
+      check(
+        verticalSplitters === expectedSplitters,
+        `[真实渲染] ${label} 应有 ${expectedSplitters} 处垂直分隔条，实际 ${verticalSplitters}`,
+      )
+    }
+
+    // 收件箱 / 待跟进 / 联系人 统一左右分屏与展开/收起状态持久化回归校验
+    {
+      const prevStorage = globalThis.localStorage
+      const mem = new Map()
+      globalThis.localStorage = {
+        getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+        setItem: (k, v) => mem.set(k, String(v)),
+        removeItem: (k) => mem.delete(k),
+      }
+      try {
+        const todoSample = {
+          messageId: 'msg_todo_split',
+          accountId: 'a1',
+          subject: '项目合作方案',
+          fromAddr: 'partner@example.com',
+          date: '2026-12-07T09:00:00Z',
+          bodyExcerpt: '请确认本周五的会议安排。',
+          attachments: [],
+        }
+        const aiCardSample = { id: 'ai_1', title: '待跟进事项', summary: '需要跟进报价' }
+
+        // 1) 展开态（默认）
+        globalThis.localStorage.setItem('dsh-mail:agentPaneOpen', '1')
+        const openInbox = renderToStaticMarkup(
+          h(views.MessageDetail, { t, message: baseMessage, agentChat: true, onAgentSend: () => {} }),
+        )
+        const openTodo = renderToStaticMarkup(
+          h(views.MailTodoCard, { t, item: todoSample, onSummary: () => {}, onDone: () => {}, onAgentSend: () => {} }),
+        )
+        const openAiCard = renderToStaticMarkup(
+          h(views.AiCard, { t, item: aiCardSample, onAct: () => {}, fluid: true }),
+        )
+        const openContacts = renderToStaticMarkup(
+          h(views.ContactsView, { t, status: { ...statusPayload, accounts: twoAccounts } }),
+        )
+        for (const [name, html] of [
+          ['收件箱', openInbox],
+          ['待跟进邮件卡', openTodo],
+          ['待跟进AI卡', openAiCard],
+          ['联系人', openContacts],
+        ]) {
+          check(
+            html.includes('data-mail-agent-split="true"') &&
+              html.includes('data-mail-agent-open="true"') &&
+              html.includes('data-mail-agent-toggle="true"') &&
+              html.includes('aria-expanded="true"'),
+            `[左右分屏展开态] ${name} 应渲染左右分屏容器与已展开的 AI 协作按钮`,
+          )
+        }
+
+        // 2) 收起态（点击 AI 协作按钮或侧栏收起按钮写入 '0' 后）
+        globalThis.localStorage.setItem('dsh-mail:agentPaneOpen', '0')
+        const closedInbox = renderToStaticMarkup(
+          h(views.MessageDetail, { t, message: baseMessage, agentChat: true, onAgentSend: () => {} }),
+        )
+        const closedTodo = renderToStaticMarkup(
+          h(views.MailTodoCard, { t, item: todoSample, onSummary: () => {}, onDone: () => {}, onAgentSend: () => {} }),
+        )
+        const closedAiCard = renderToStaticMarkup(
+          h(views.AiCard, { t, item: aiCardSample, onAct: () => {}, fluid: true }),
+        )
+        const closedContacts = renderToStaticMarkup(
+          h(views.ContactsView, { t, status: { ...statusPayload, accounts: twoAccounts } }),
+        )
+        for (const [name, html] of [
+          ['收件箱', closedInbox],
+          ['待跟进邮件卡', closedTodo],
+          ['待跟进AI卡', closedAiCard],
+          ['联系人', closedContacts],
+        ]) {
+          check(
+            html.includes('data-mail-agent-split="true"') &&
+              html.includes('data-mail-agent-open="false"') &&
+              html.includes('data-mail-agent-toggle="true"') &&
+              html.includes('aria-expanded="false"') &&
+              html.includes('aria-hidden="true"') &&
+              !html.includes('dm-agent-split-handle'),
+            `[左右分屏收起态] ${name} 收起后应隐藏右侧 AI 协作栏与拖动分隔条，且按钮标记为未展开`,
+          )
+        }
+        const closedContactsSplitters = (closedContacts.match(/aria-orientation="vertical"/g) || []).length
+        check(closedContactsSplitters === 1, `[左右分屏收起态] 联系人收起 AI 协作区后应恢复 1 处垂直分隔条，实际 ${closedContactsSplitters}`)
+      } finally {
+        if (prevStorage === undefined) delete globalThis.localStorage
+        else globalThis.localStorage = prevStorage
+      }
     }
 
     check(pageMarkup.includes('t:mail.composeNew'), '[真实渲染] 面板应有新建邮件主按钮')
