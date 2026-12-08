@@ -835,6 +835,12 @@ window.__ModuleLoader__.load({
         // 侧栏折叠
         sidebarCollapse: '收起侧栏',
         sidebarExpand: '展开侧栏',
+        // Agent 工具注入模式
+        settingsToolMode: 'Agent 工具注入模式',
+        toolModeCompact: '精简模式 · 4 工具（推荐，省 ~80% 上下文）',
+        toolModeFull: '完整模式 · 25 个独立工具',
+        toolModeHint: '精简模式仅注入 mail_help、mail_call 与独立发信审批工具（mail_request_approval / mail_send_draft），大幅减少非邮件会话的上下文占用；切换后将自动重载插件生效。',
+        toolModeSaved: '已保存工具注入模式',
       },
       en: {
         nav: 'Mail',
@@ -1343,6 +1349,12 @@ window.__ModuleLoader__.load({
         // Collapsible sidebar
         sidebarCollapse: 'Collapse sidebar',
         sidebarExpand: 'Expand sidebar',
+        // Agent tool injection mode
+        settingsToolMode: 'Agent tool injection mode',
+        toolModeCompact: 'Compact · 4 tools (Recommended, saves ~80% context)',
+        toolModeFull: 'Full · 25 standalone tools',
+        toolModeHint: 'Compact mode registers only mail_help, mail_call, and standalone send-approval tools (mail_request_approval / mail_send_draft), cutting tool schema context by ~80%; reloads automatically after saving.',
+        toolModeSaved: 'Tool injection mode saved',
       },
     }
 
@@ -6771,10 +6783,12 @@ window.__ModuleLoader__.load({
         if (!detail || agentBusy) return { ok: false }
         setAgentBusy(true)
         try {
+          const triageToolHint =
+            status && status.toolMode === 'full' ? 'mail_triage_context' : 'mail_call({ action: "triage_context", params: { messageId } })'
           const base = [
             `请基于这封邮件帮我处理（messageId: ${detail.id}，主题：${detail.subject || '(无主题)'}，发件人：${detail.fromAddr || '未知'}）。`,
             '',
-            '先调用 mail_triage_context 拉取上下文（同线程、相关邮件、历史总结、附件），再按下面的要求处理。',
+            `先调用 ${triageToolHint} 拉取上下文（同线程、相关邮件、历史总结、附件），再按下面的要求处理。`,
           ].join('\n')
           const isFollowUp = Boolean(options && options.isFollowUp && custom)
           const prompt = isFollowUp ? custom : custom ? `${base}\n\n我的要求：${custom}` : base
@@ -8790,10 +8804,12 @@ window.__ModuleLoader__.load({
         if (!selected || agentBusy) return { ok: false }
         setAgentBusy(true)
         try {
+          const isFullMode = Boolean(status && status.toolMode === 'full')
+          const triageHint = isFullMode ? 'mail_triage_context' : 'mail_call({ action: "triage_context", params: { messageId } })'
           const base = [
             `请基于这封邮件帮我处理（messageId: ${selected.messageId}，主题：${selected.subject || '(无主题)'}，发件人：${selected.fromAddr || '未知'}）。`,
             '',
-            '先调用 mail_triage_context 拉取上下文（同线程、相关邮件、历史总结、附件），再按下面的要求处理。',
+            `先调用 ${triageHint} 拉取上下文（同线程、相关邮件、历史总结、附件），再按下面的要求处理。`,
           ].join('\n')
           const isFollowUp = Boolean(options && options.isFollowUp && custom)
           const prompt = isFollowUp ? custom : custom ? `${base}\n\n我的要求：${custom}` : base
@@ -8826,14 +8842,16 @@ window.__ModuleLoader__.load({
 
       /** 把邮件交给 Agent：先按发件人复用会话，否则在专用工作区新建。 */
       const openSummarySession = async (item) => {
+        const isFullMode = Boolean(status && status.toolMode === 'full')
+        const ref = (action) => (isFullMode ? `mail_${action}` : `mail_call({ action: "${action}", ... })`)
         const prompt = [
           `请总结这封邮件（messageId: ${item.messageId}，主题：${item.subject || '(无主题)'}，发件人：${item.fromAddr || '未知'}）。`,
           '',
           '步骤：',
-          '1. 先调用 mail_triage_context 拉取上下文（同线程、相关邮件、历史总结、附件）。',
+          `1. 先调用 ${ref('triage_context')} 拉取上下文（同线程、相关邮件、历史总结、附件）。`,
           '2. 若 hasHistory 为 true：先把历史总结列出来，并询问我如何处理（合并 / 覆盖 / 保留旧版），等我回答后再继续。',
-          '3. 总结完成后调用 mail_summary_save，category 只能从【报价询价/合同协议/会议安排/项目进展/发票付款/人事招聘/通知公告/其他】中选择。',
-          '4. 我确认处理完毕后，调用 mail_mark_done。',
+          `3. 总结完成后调用 ${ref('summary_save')}，category 只能从【报价询价/合同协议/会议安排/项目进展/发票付款/人事招聘/通知公告/其他】中选择。`,
+          `4. 我确认处理完毕后，调用 ${ref('mark_done')}。`,
         ].join('\n')
 
         const email = extractEmail(item.fromAddr)
@@ -13618,6 +13636,57 @@ window.__ModuleLoader__.load({
       )
     }
 
+    function ToolModeField({ t, status, onRefresh }) {
+      const serverMode = status && status.toolMode === 'full' ? 'full' : 'compact'
+      const [mode, setMode] = React.useState(serverMode)
+      const [busy, setBusy] = React.useState(false)
+      const [note, setNote] = React.useState(null)
+
+      React.useEffect(() => {
+        setMode(serverMode)
+      }, [serverMode])
+
+      const save = async (nextMode) => {
+        setMode(nextMode)
+        setBusy(true)
+        setNote(null)
+        try {
+          await call('/config/tool-mode', { toolMode: nextMode })
+          setNote(t('toolModeSaved'))
+          if (onRefresh) onRefresh()
+        } catch (error) {
+          setNote(error.message)
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      return h(
+        'div',
+        { 'data-settings-tool-mode': 'true', style: { display: 'flex', flexDirection: 'column', gap: 8 } },
+        h(
+          'div',
+          { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+          h(
+            'select',
+            {
+              className: 'dsh-mail-select',
+              'data-mail-tool-mode-select': 'true',
+              'aria-label': t('settingsToolMode'),
+              value: mode,
+              disabled: busy,
+              onChange: (event) => void save(event.target.value),
+              style: { ...styles.textInput, width: 320, maxWidth: '100%', padding: '6px 10px', cursor: 'pointer' },
+            },
+            h('option', { value: 'compact' }, t('toolModeCompact')),
+            h('option', { value: 'full' }, t('toolModeFull')),
+          ),
+        ),
+        h('p', { style: { ...styles.muted, margin: 0 } }, t('toolModeHint')),
+        note ? h('p', { style: { ...styles.muted, margin: 0 } }, note) : null,
+      )
+    }
+
     const SETTINGS_CATEGORIES = [
       { id: 'general', labelKey: 'settingsCatGeneral', icon: 'sliders' },
       { id: 'accounts', labelKey: 'settingsCatAccounts', icon: 'users' },
@@ -13699,6 +13768,8 @@ window.__ModuleLoader__.load({
             h('p', { style: styles.sectionTitle }, t('settingsCatAi')),
             h('p', { style: { ...styles.sectionHead, marginTop: 4 } }, t('settingsDefaultModel')),
             h(DefaultModelField, { t, status, onRefresh }),
+            h('p', { style: styles.sectionHead }, t('settingsToolMode')),
+            h(ToolModeField, { t, status, onRefresh }),
             h('p', { style: styles.sectionHead }, t('settingsAutoTriage')),
             h(AutoTriageField, { t, status, onRefresh }),
           )

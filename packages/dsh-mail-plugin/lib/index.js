@@ -226,10 +226,14 @@ export function apply(ctx, config) {
     }
     return { sessionId, active: true, kind, updatedAt: entry.updatedAt }
   }
+  const toolMode = config?.toolMode === 'full' ? 'full' : 'compact'
+  const toolRef = (action) => (toolMode === 'full' ? `\`mail_${action}\`` : `\`mail_call({ action: "${action}", ... })\``)
+
   const formatSessionMailContext = (sessionId) => {
     if (typeof sessionId !== 'string' || !sessionId) return ''
     const entry = sessionContexts.get(sessionId)
     if (!entry) return ''
+    const compactTip = toolMode === 'compact' ? ' (call `mail_help` if you need exact parameter schemas)' : ''
     if (entry.kind === 'knowledge') {
       const lines = [
         '[DSH Mail Active Knowledge Base Context]',
@@ -250,7 +254,7 @@ export function apply(ctx, config) {
       if (entry.snippet) lines.push('', 'Notes:', entry.snippet)
       lines.push(
         '',
-        'Inspect the selected files directly (via their file paths or `mail_attachment_text` with `attachmentId`) and help the user summarize, compare, draft reports/emails, or recommend organization.',
+        `Inspect the selected files directly (via their file paths or ${toolRef('attachment_text')} with \`attachmentId\`) and help the user summarize, compare, draft reports/emails, or recommend organization${compactTip}.`,
       )
       return lines.join('\n')
     }
@@ -266,7 +270,7 @@ export function apply(ctx, config) {
       if (entry.templateBody) lines.push('', 'Current template body:', entry.templateBody)
       lines.push(
         '',
-        'You can inspect existing templates with `mail_templates`, create or update templates with `mail_template_save`, delete with `mail_template_delete`, export templates to the mail workspace with `mail_template_export`, or send an email from a template via `mail_draft_save` + `mail_send_draft` (which always asks the user for approval).',
+        `You can inspect existing templates with ${toolRef('templates')}, create or update templates with ${toolRef('template_save')}, delete with ${toolRef('template_delete')}, export templates to the mail workspace with ${toolRef('template_export')}, or send an email from a template via ${toolRef('draft_save')} + \`mail_send_draft\` (which always asks the user for approval)${compactTip}.`,
       )
       return lines.join('\n')
     }
@@ -281,8 +285,8 @@ export function apply(ctx, config) {
           '',
           'When the user provides a business card, image, or contact text:',
           '1. Extract name, email, phone, company, title, and notes accurately.',
-          '2. Call `mail_contact_save` to create the contact immediately.',
-          '3. CRITICAL CATEGORY RULE: Unless the user explicitly specifies a contact category in their request, you MUST omit `groupId` and `groupName` so the contact is fixedly saved to Uncategorized ("未分类"). Never guess a category. If the user explicitly names a category, call `mail_contact_groups` first to match it.',
+          `2. Call ${toolRef('contact_save')} to create the contact immediately${compactTip}.`,
+          `3. CRITICAL CATEGORY RULE: Unless the user explicitly specifies a contact category in their request, you MUST omit \`groupId\` and \`groupName\` so the contact is fixedly saved to Uncategorized ("未分类"). Never guess a category. If the user explicitly names a category, call ${toolRef('contact_groups')} first to match it.`,
         )
         return lines.join('\n')
       }
@@ -297,7 +301,7 @@ export function apply(ctx, config) {
       if (entry.snippet) lines.push('', 'Details:', entry.snippet)
       lines.push(
         '',
-        'When the user refers to "this contact" or asks about history, drafting an email, updating details, or follow-ups, use this contact directly and call `mail_search`, `mail_list_messages`, or `mail_contact_save` as needed.',
+        `When the user refers to "this contact" or asks about history, drafting an email, updating details, or follow-ups, use this contact directly and call ${toolRef('search')}, ${toolRef('messages')}, or ${toolRef('contact_save')} as needed${compactTip}.`,
       )
       return lines.join('\n')
     }
@@ -314,7 +318,7 @@ export function apply(ctx, config) {
     if (entry.snippet) lines.push('', 'Excerpt:', entry.snippet)
     lines.push(
       '',
-      'When the user refers to "this email" or asks to summarize, draft a reply, or extract action items, use this email directly. For full body, thread history, or attachments, call `mail_triage_context` or `mail_read_message` with the `messageId` above.',
+      `When the user refers to "this email" or asks to summarize, draft a reply, or extract action items, use this email directly. For full body, thread history, or attachments, call ${toolRef('triage_context')} or ${toolRef('message')} with the \`messageId\` above${compactTip}.`,
     )
     return lines.join('\n')
   }
@@ -493,6 +497,7 @@ export function apply(ctx, config) {
       },
       autoTriage: autoTriage.status(),
       defaultModel: defaultModelConfig(),
+      toolMode,
     }
   }
 
@@ -518,6 +523,7 @@ export function apply(ctx, config) {
     getUiState,
     broadcastSse,
     mailWorkspacePath,
+    toolMode,
   })
 
   // 3) 本机 HTTP 通道

@@ -349,6 +349,21 @@ export function registerMailRoutes({
       return saved
     })
 
+    // ---- Agent 工具注入模式（compact: 4 工具 / full: 25 工具）----------------
+    route('/config/tool-mode', async (body) => {
+      const nextMode = typeof body.toolMode === 'string' ? body.toolMode.trim() : ''
+      if (nextMode !== 'compact' && nextMode !== 'full') {
+        throw Object.assign(new Error('toolMode must be "compact" or "full"'), { code: 'BAD_REQUEST' })
+      }
+      const entry = findConfigEntry()
+      if (!entry) throw new Error('mail plugin config entry not found; edit cordis.patch.yml manually')
+      await ctx.configEditor.edit(entry, (current) => ({
+        ...current,
+        toolMode: nextMode,
+      }))
+      return { toolMode: nextMode }
+    })
+
     route('/accounts', async () => ({ accounts: requireCoreResult(await callCore('account.list'))?.accounts ?? [] }))
 
     route('/accounts/add', async (body) => {

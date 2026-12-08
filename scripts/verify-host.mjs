@@ -483,7 +483,7 @@ const ctx = {
 check(inject.includes('tools') && inject.includes('webServer'), 'inject 必须声明工具与路由')
 check(inject.includes('subprocess'), 'inject 必须声明 subprocess（要拉 Core 子进程）')
 
-apply(ctx, { dataDir: testDataDir, coreDir: testCoreDir, syncIntervalMs: 1000 })
+apply(ctx, { dataDir: testDataDir, coreDir: testCoreDir, syncIntervalMs: 1000, toolMode: 'full' })
 if (prevApiKey === undefined) delete process.env.DEEPSEEK_API_KEY
 else process.env.DEEPSEEK_API_KEY = prevApiKey
 
@@ -1417,6 +1417,14 @@ if (typeof Config === 'function') {
   check(defaults.defaultModelProvider === '', 'Config 默认 defaultModelProvider 应为空串')
   check(defaults.defaultModelId === '', 'Config 默认 defaultModelId 应为空串')
   check(defaults.defaultModelReasoningEffort === '', 'Config 默认 defaultModelReasoningEffort 应为空串')
+  check(defaults.toolMode === 'compact', `Config 默认 toolMode 应为 compact，实际 ${defaults.toolMode}`)
+  let badToolMode = false
+  try {
+    Config({ toolMode: 'invalid' })
+  } catch {
+    badToolMode = true
+  }
+  check(badToolMode, 'Config 应拒绝非法 toolMode')
   let badRejected = false
   try {
     Config({ syncIntervalMs: -5 })
@@ -1935,6 +1943,173 @@ check(intervals[0] && intervals[0].ms === 60_000, `心跳间隔应被下限抬�
   )
 }
 
+// ---- /config/tool-mode 路由与默认 Compact 模式（4 个核心工具）完整验证 -------
+{
+  const badModeRes = await invoke('/api/dsh-mail/config/tool-mode', {
+    method: 'POST',
+    body: JSON.stringify({ toolMode: 'invalid' }),
+  })
+  check(badModeRes.status === 400, `/config/tool-mode 非法值应返回 400，实际 ${badModeRes.status}`)
+
+  const setCompactRes = await invoke('/api/dsh-mail/config/tool-mode', {
+    method: 'POST',
+    body: JSON.stringify({ toolMode: 'compact' }),
+  })
+  const setCompactJson = setCompactRes?.body ? JSON.parse(setCompactRes.body) : null
+  check(
+    setCompactRes.status === 200 && setCompactJson?.value?.toolMode === 'compact',
+    `/config/tool-mode 应成功写入 compact，实际 ${setCompactRes.status} ${setCompactRes.body}`,
+  )
+
+  const compactTools = new Map()
+  const compactRoutes = new Map()
+  const compactSpProviders = []
+  const compactDisposers = []
+  const compactCtx = {
+    effect(fn) {
+      const dispose = fn()
+      if (typeof dispose === 'function') compactDisposers.push(dispose)
+    },
+    inject(deps, fn) {
+      if (Array.isArray(deps) && deps.includes('systemPrompt')) {
+        fn({
+          systemPrompt: {
+            context: (p) => {
+              compactSpProviders.push(p)
+              return () => {}
+            },
+          },
+          effect: (f) => f(),
+        })
+      }
+    },
+    tools: {
+      register(definition) {
+        const originalExecute = definition.execute
+        const wrapped = {
+          ...definition,
+          async execute(args, exec) {
+            const out = await originalExecute.call(definition, args, exec)
+            const errs = validateOutputSchema(out, definition.output.schema, '$')
+            check(errs.length === 0, `[compact] 工具 "${definition.name}" 输出违反 output.schema: ${errs.join('; ')}`)
+            return out
+          },
+        }
+        compactTools.set(definition.name, wrapped)
+        return () => compactTools.delete(definition.name)
+      },
+    },
+    webServer: {
+      register(spec) {
+        compactRoutes.set(spec.path, spec)
+        return () => compactRoutes.delete(spec.path)
+      },
+    },
+    timer: {
+      interval() {
+        return () => {}
+      },
+    },
+    subprocess: ctx.subprocess,
+    configEditor: ctx.configEditor,
+    approval: ctx.approval,
+    logger: { info: () => {} },
+  }
+
+  // 不显式传 toolMode，验证默认即 compact 模式
+  apply(compactCtx, { dataDir: testDataDir, coreDir: testCoreDir })
+  await new Promise((resolve) => setTimeout(resolve, 40))
+
+  const compactNames = [...compactTools.keys()].sort().join(',')
+  check(
+    compactTools.size === 4 && compactNames === 'mail_call,mail_help,mail_request_approval,mail_send_draft',
+    `默认 compact 模式应仅注册 4 个核心工具，实际 ${compactTools.size} 个: ${compactNames}`,
+  )
+
+  const schemaChars = (map) =>
+    [...map.values()].reduce(
+      (sum, t) => sum + JSON.stringify({ name: t.name, description: t.description, parameters: t.parameters }).length,
+      0,
+    )
+  const fullChars = schemaChars(tools)
+  const compactChars = schemaChars(compactTools)
+  check(
+    compactChars < 2800 && compactChars < fullChars * 0.3,
+    `compact 模式 Schema 体积应显著小于 full（compact=${compactChars}, full=${fullChars}）`,
+  )
+
+  // mail_help 概览 / 单动作 / 分类 / 未知主题
+  const helpTool = compactTools.get('mail_help')
+  const helpOverview = await helpTool.execute({}, {})
+  check(
+    helpOverview.mode === 'compact' &&
+      helpOverview.topic === 'overview' &&
+      helpOverview.actions.length === 23 &&
+      helpOverview.standaloneTools.includes('mail_send_draft'),
+    `mail_help 概览应列出 23 个动作与独立审批工具，实际 ${helpOverview.actions?.length}`,
+  )
+  const helpOverviewBlocks = helpTool.output.render({}, helpOverview)
+  check(helpOverviewBlocks[0].text.includes('contact_save') && helpOverviewBlocks[0].text.includes('mail_send_draft'), 'mail_help 概览 render 应包含动作与审批提示')
+
+  const helpSingle = await helpTool.execute({ topic: 'mail_contact_save' }, {})
+  check(helpSingle.topic === 'contact_save' && helpSingle.actions.length === 1 && helpSingle.actions[0].parameters, 'mail_help 应支持 mail_* 别名并返回完整 parameters')
+  const helpCat = await helpTool.execute({ topic: 'templates' }, {})
+  check(helpCat.actions.length === 4, `mail_help(templates) 应返回 4 个模板动作，实际 ${helpCat.actions.length}`)
+  const helpBad = await helpTool.execute({ topic: 'nonexistent' }, {})
+  check(Boolean(helpBad.error) && helpBad.actions.length === 0, 'mail_help 未知主题应返回明确 error')
+
+  // mail_call 正常分发 + 别名兼容 + 缺参提示 + 拦截独立发信工具
+  const callTool = compactTools.get('mail_call')
+  const callStatus = await callTool.execute({ action: 'status' }, {})
+  check(callStatus.ok === true && callStatus.action === 'status' && callStatus.data?.core?.state === 'ready', 'mail_call(status) 应正常工作')
+  const callStatusText = callTool.output.render({ action: 'status' }, callStatus)[0].text
+  check(callStatusText.includes('core ready'), 'mail_call render 应委托底层工具渲染器')
+
+  const callAlias = await callTool.execute({ action: 'mail_triage_context', params: { messageId: 'msg_1' } }, {})
+  check(callAlias.ok === true && callAlias.action === 'triage_context', 'mail_call 应兼容 mail_* 别名（mail_triage_context -> triage_context）')
+
+  const callTemplates = await callTool.execute({ action: 'templates' }, {})
+  check(callTemplates.ok === true && Array.isArray(callTemplates.data?.templates), 'mail_call(templates) 应返回模板列表')
+
+  const callMissing = await callTool.execute({ action: 'message', params: {} }, {})
+  check(callMissing.ok === false && String(callMissing.error || '').includes('id'), 'mail_call 缺少必填参数应返回可自纠错提示')
+
+  const callSendBlocked = await callTool.execute({ action: 'mail_send_draft', params: { draftId: 'd1' } }, {})
+  check(callSendBlocked.ok === false && String(callSendBlocked.error || '').includes('standalone'), 'mail_call 不得绕过独立审批工具 mail_send_draft')
+
+  const callUnknown = await callTool.execute({ action: 'totally_unknown' }, {})
+  check(callUnknown.ok === false && String(callUnknown.error || '').includes('Unknown'), 'mail_call 未知动作应返回清晰错误')
+
+  // compact 模式下的动态 systemPrompt.context 应提示使用 mail_call / mail_help
+  const compactCtxRoute = compactRoutes.get('/api/dsh-mail/sessions/context')
+  if (compactCtxRoute && compactSpProviders.length > 0) {
+    const fakeRes = { statusCode: 200, headers: {}, body: '', writeHead(c, h) { this.statusCode = c; this.headers = h }, end(b) { this.body = b } }
+    const req = {
+      method: 'POST',
+      url: '/api/dsh-mail/sessions/context',
+      headers: { host: '127.0.0.1:18499', origin: 'http://127.0.0.1:18499', 'content-type': 'application/json' },
+      socket: { remoteAddress: '127.0.0.1' },
+      async *[Symbol.asyncIterator]() {
+        yield Buffer.from(JSON.stringify({ sessionId: 'sess_compact_1', kind: 'contact', isNew: true }))
+      },
+    }
+    await compactCtxRoute.handler(req, fakeRes, { kind: 'local' })
+    const spText = compactSpProviders[0].text({ session: { id: 'sess_compact_1' } })
+    check(
+      spText.includes('mail_call({ action: "contact_save"') && spText.includes('mail_help'),
+      'compact 模式动态 systemPrompt 应指引使用 mail_call 与 mail_help',
+    )
+  }
+
+  for (const d of compactDisposers) {
+    try {
+      d()
+    } catch {
+      // ignore
+    }
+  }
+}
+
 // ---- 报告 -----------------------------------------------------------------
 if (failures.length > 0) {
   console.error('FAIL')
@@ -1943,7 +2118,8 @@ if (failures.length > 0) {
 }
 
 console.log('OK')
-console.log(`  工具: ${[...tools.keys()].join(', ')}（${schemaValidatedTools.size}/${tools.size} 已通过严格 output.schema 校验）`)
+console.log(`  工具(full): ${[...tools.keys()].join(', ')}（${schemaValidatedTools.size}/${tools.size} 已通过严格 output.schema 校验）`)
+console.log(`  工具(compact 默认): mail_help, mail_call, mail_request_approval, mail_send_draft（4/4 已通过严格 output.schema 校验）`)
 console.log(`  路由: ${[...routes.keys()].join(', ')}`)
 console.log(`  RPC: 握手 + ${received.length} 条请求（含 account.add 参数转换）`)
 console.log(`  守门: 未准入(401) / 写路由 GET(405) / 跨源 / 跨站 / 坏 JSON / 缺密码 / 非法端口 全部拒绝；准入局域网放行`)

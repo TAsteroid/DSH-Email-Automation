@@ -1,5 +1,10 @@
 /**
- * dsh-mail-plugin Agent 工具注册（25 个工具）。
+ * dsh-mail-plugin Agent 工具注册。
+ *
+ * 支持两种注入模式（Config.toolMode）：
+ * - `compact`（默认）：仅注册 4 个核心工具（mail_help、mail_call、mail_request_approval、mail_send_draft），
+ *   将 23 个常规邮件动作收口到 mail_call 按需分发，常驻 Schema 体积降低 ~80%，同时保持发信审批边界独立。
+ * - `full`：将全部 25 个独立工具直接注册到 DSH。
  */
 
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -7,6 +12,43 @@ import { join, resolve, sep } from 'node:path'
 import { SUMMARY_CATEGORIES, SYNC_TIMEOUT_MS, messageBrief, subjectCore } from './utils.js'
 
 const BLACKLIST_GROUP_ID = '__blacklist__'
+
+const APPROVAL_STANDALONE_TOOLS = new Set(['mail_request_approval', 'mail_send_draft'])
+
+const ACTION_CATEGORIES = {
+  status: 'read',
+  accounts: 'read',
+  folders: 'read',
+  current: 'read',
+  messages: 'read',
+  message: 'read',
+  search: 'read',
+  thread: 'read',
+  related: 'read',
+  attachments: 'read',
+  attachment_text: 'read',
+  triage_context: 'read',
+  sync: 'sync',
+  summary_save: 'sync',
+  mark_done: 'sync',
+  draft_save: 'draft',
+  contacts: 'contacts',
+  contact_groups: 'contacts',
+  contact_save: 'contacts',
+  templates: 'templates',
+  template_save: 'templates',
+  template_delete: 'templates',
+  template_export: 'templates',
+}
+
+const ACTION_ALIASES = {
+  read_message: 'message',
+  mail_read_message: 'message',
+  list_messages: 'messages',
+  mail_list_messages: 'messages',
+  list_contacts: 'contacts',
+  list_templates: 'templates',
+}
 
 const sanitizeToolFilename = (raw, fallback = 'mail-templates') => {
   const base = String(raw || '')
@@ -60,7 +102,7 @@ const formatTemplatesExportText = (templates, format) => {
 }
 
 export function registerMailTools({
-  ctx,
+  ctx: hostCtx,
   callCore,
   snapshot,
   syncSentFolders,
@@ -68,9 +110,29 @@ export function registerMailTools({
   getUiState,
   broadcastSse,
   mailWorkspacePath,
+  toolMode = 'compact',
 }) {
+  const mode = toolMode === 'full' ? 'full' : 'compact'
   const callCoreFor = (exec, method, params, options) =>
     callCore(method, params, { ...options, signal: exec?.signal })
+
+  // 先收集全部 25 个标准工具定义（复用完整参数、输出 schema、渲染器与执行体），再按 toolMode 决定注册形态。
+  const collected = []
+  const ctx = {
+    effect(fn, label) {
+      const def = fn()
+      if (def) collected.push({ def, label })
+    },
+    tools: {
+      register(def) {
+        return def
+      },
+    },
+    get approval() {
+      return hostCtx.approval
+    },
+  }
+
   ctx.effect(
     () =>
       ctx.tools.register({
@@ -1751,4 +1813,323 @@ export function registerMailTools({
       }),
     'mail: register mail_template_export tool',
   )
+
+  if (mode === 'full') {
+    for (const item of collected) {
+      hostCtx.effect(() => hostCtx.tools.register(item.def), item.label)
+    }
+    return
+  }
+
+  // ---- Compact 模式（默认）：4 个核心工具 -----------------------------------
+  // 1) mail_help — 按需查询动作列表与参数 Schema
+  // 2) mail_call — 分发 23 个常规邮件动作（复刻底层工具的 execute 与 output.render）
+  // 3) mail_request_approval / 4) mail_send_draft — 独立保留，确保发信审批策略边界清晰
+  const actionMap = new Map()
+  const standaloneItems = []
+  for (const item of collected) {
+    if (APPROVAL_STANDALONE_TOOLS.has(item.def.name)) {
+      standaloneItems.push(item)
+      continue
+    }
+    const shortName = item.def.name.startsWith('mail_') ? item.def.name.slice(5) : item.def.name
+    actionMap.set(shortName, {
+      action: shortName,
+      toolName: item.def.name,
+      category: ACTION_CATEGORIES[shortName] || 'other',
+      def: item.def,
+    })
+  }
+
+  const resolveAction = (raw) => {
+    const clean = typeof raw === 'string' ? raw.trim() : ''
+    if (!clean) return null
+    if (actionMap.has(clean)) return actionMap.get(clean)
+    if (ACTION_ALIASES[clean] && actionMap.has(ACTION_ALIASES[clean])) {
+      return actionMap.get(ACTION_ALIASES[clean])
+    }
+    if (clean.startsWith('mail_')) {
+      const stripped = clean.slice(5)
+      if (actionMap.has(stripped)) return actionMap.get(stripped)
+    }
+    return null
+  }
+
+  const shortSentence = (desc) => {
+    const text = String(desc || '').trim()
+    const idx = text.indexOf('.')
+    const first = idx > 0 ? text.slice(0, idx + 1) : text
+    return first.length > 140 ? `${first.slice(0, 137)}...` : first
+  }
+
+  const formatParamSummary = (schema) => {
+    const props = (schema && schema.properties) || {}
+    const req = new Set(Array.isArray(schema?.required) ? schema.required : [])
+    const keys = Object.keys(props)
+    if (keys.length === 0) return '(no params)'
+    return keys.map((k) => (req.has(k) ? `${k}*` : k)).join(', ')
+  }
+
+  const formatDetailedAction = (entry) => {
+    const lines = [`### ${entry.action} [${entry.category}]`, entry.def.description || '']
+    const props = (entry.def.parameters && entry.def.parameters.properties) || {}
+    const req = new Set(Array.isArray(entry.def.parameters?.required) ? entry.def.parameters.required : [])
+    const keys = Object.keys(props)
+    if (keys.length === 0) {
+      lines.push('Params: none (omit params or pass {})')
+    } else {
+      lines.push('Params:')
+      for (const key of keys) {
+        const spec = props[key] || {}
+        const typeStr = spec.enum ? `enum(${spec.enum.join('|')})` : spec.type || 'any'
+        lines.push(`- ${key}${req.has(key) ? ' (required)' : ''}: ${typeStr}${spec.description ? ` — ${spec.description}` : ''}`)
+      }
+    }
+    return lines.join('\n')
+  }
+
+  const actionListLine = [...actionMap.keys()].join(', ')
+
+  hostCtx.effect(
+    () =>
+      hostCtx.tools.register({
+        name: 'mail_help',
+        description:
+          'Inspect available DSH Mail actions and exact parameter schemas for `mail_call`. Omit `topic` for a compact overview, or pass a category (`read`, `sync`, `draft`, `contacts`, `templates`) or action name for full parameter details.',
+        parameters: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            topic: {
+              type: 'string',
+              description: 'Optional action name (e.g. "search", "contact_save") or category ("read", "sync", "draft", "contacts", "templates", "all").',
+            },
+          },
+        },
+        output: {
+          schema: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              mode: { type: 'string' },
+              topic: { type: 'string' },
+              actions: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  additionalProperties: false,
+                  properties: {
+                    action: { type: 'string' },
+                    category: { type: 'string' },
+                    summary: { type: 'string' },
+                    description: { type: 'string' },
+                    required: { type: 'array', items: { type: 'string' } },
+                    parameters: { type: 'object' },
+                  },
+                  required: ['action', 'category', 'summary'],
+                },
+              },
+              standaloneTools: { type: 'array', items: { type: 'string' } },
+              error: { type: 'string' },
+            },
+            required: ['mode', 'topic', 'actions', 'standaloneTools'],
+          },
+          render(_args, value) {
+            if (value.error) {
+              return [{ type: 'text', text: value.error }]
+            }
+            const lines = [`DSH Mail compact tool reference (topic: ${value.topic})`]
+            if (value.topic === 'overview') {
+              const byCat = new Map()
+              for (const item of value.actions) {
+                if (!byCat.has(item.category)) byCat.set(item.category, [])
+                byCat.get(item.category).push(item)
+              }
+              for (const [cat, items] of byCat.entries()) {
+                lines.push('', `[${cat}]`)
+                for (const item of items) {
+                  const entry = actionMap.get(item.action)
+                  const sig = entry ? formatParamSummary(entry.def.parameters) : ''
+                  lines.push(`- ${item.action}(${sig}): ${item.summary}`)
+                }
+              }
+              lines.push(
+                '',
+                `Standalone approval-gated tools: ${value.standaloneTools.join(', ')}`,
+                'Tip: call mail_help({ topic: "<action>" }) for full parameter types & descriptions.',
+              )
+            } else {
+              for (const item of value.actions) {
+                const entry = actionMap.get(item.action)
+                lines.push('', entry ? formatDetailedAction(entry) : `- ${item.action}: ${item.summary}`)
+              }
+            }
+            return [{ type: 'text', text: lines.join('\n') }]
+          },
+        },
+        async execute(args) {
+          const rawTopic = typeof args?.topic === 'string' ? args.topic.trim() : ''
+          const standaloneTools = standaloneItems.map((it) => it.def.name)
+          if (!rawTopic) {
+            return {
+              mode: 'compact',
+              topic: 'overview',
+              actions: [...actionMap.values()].map((entry) => ({
+                action: entry.action,
+                category: entry.category,
+                summary: shortSentence(entry.def.description),
+                required: Array.isArray(entry.def.parameters?.required) ? [...entry.def.parameters.required] : [],
+              })),
+              standaloneTools,
+            }
+          }
+          if (rawTopic === 'all') {
+            return {
+              mode: 'compact',
+              topic: 'all',
+              actions: [...actionMap.values()].map((entry) => ({
+                action: entry.action,
+                category: entry.category,
+                summary: shortSentence(entry.def.description),
+                description: entry.def.description || '',
+                required: Array.isArray(entry.def.parameters?.required) ? [...entry.def.parameters.required] : [],
+                parameters: entry.def.parameters || { type: 'object', properties: {} },
+              })),
+              standaloneTools,
+            }
+          }
+          const byCategory = [...actionMap.values()].filter((entry) => entry.category === rawTopic)
+          if (byCategory.length > 0) {
+            return {
+              mode: 'compact',
+              topic: rawTopic,
+              actions: byCategory.map((entry) => ({
+                action: entry.action,
+                category: entry.category,
+                summary: shortSentence(entry.def.description),
+                description: entry.def.description || '',
+                required: Array.isArray(entry.def.parameters?.required) ? [...entry.def.parameters.required] : [],
+                parameters: entry.def.parameters || { type: 'object', properties: {} },
+              })),
+              standaloneTools,
+            }
+          }
+          const matchedAction = resolveAction(rawTopic)
+          if (matchedAction) {
+            return {
+              mode: 'compact',
+              topic: matchedAction.action,
+              actions: [
+                {
+                  action: matchedAction.action,
+                  category: matchedAction.category,
+                  summary: shortSentence(matchedAction.def.description),
+                  description: matchedAction.def.description || '',
+                  required: Array.isArray(matchedAction.def.parameters?.required) ? [...matchedAction.def.parameters.required] : [],
+                  parameters: matchedAction.def.parameters || { type: 'object', properties: {} },
+                },
+              ],
+              standaloneTools,
+            }
+          }
+          return {
+            mode: 'compact',
+            topic: rawTopic,
+            actions: [],
+            standaloneTools,
+            error: `Unknown topic "${rawTopic}". Valid categories: read, sync, draft, contacts, templates, all. Valid actions: ${actionListLine}.`,
+          }
+        },
+      }),
+    'mail: register mail_help compact tool',
+  )
+
+  hostCtx.effect(
+    () =>
+      hostCtx.tools.register({
+        name: 'mail_call',
+        description:
+          `Execute a DSH Mail action (compact mode). Actions: ${actionListLine}. Call \`mail_help\` first if unsure about params. Note: sending email still requires standalone \`mail_send_draft\` (user approval).`,
+        parameters: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            action: {
+              type: 'string',
+              description: 'Action name from the list above.',
+            },
+            params: {
+              type: 'object',
+              description: 'Action-specific parameters object (omit or {} if none).',
+            },
+          },
+          required: ['action'],
+        },
+        output: {
+          schema: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              action: { type: 'string' },
+              ok: { type: 'boolean' },
+              data: { type: 'object' },
+              error: { type: 'string' },
+            },
+            required: ['action', 'ok'],
+          },
+          render(args, value) {
+            if (!value.ok) {
+              return [{ type: 'text', text: `[mail_call:${value.action || 'unknown'}] error: ${value.error || 'failed'}` }]
+            }
+            const entry = resolveAction(value.action)
+            if (entry && typeof entry.def.output?.render === 'function') {
+              return entry.def.output.render(args?.params || {}, value.data)
+            }
+            return [{ type: 'text', text: JSON.stringify(value.data ?? {}) }]
+          },
+        },
+        async execute(args, exec) {
+          const rawAction = typeof args?.action === 'string' ? args.action.trim() : ''
+          if (APPROVAL_STANDALONE_TOOLS.has(rawAction) || rawAction === 'send_draft' || rawAction === 'request_approval') {
+            return {
+              action: rawAction || 'unknown',
+              ok: false,
+              error: `"${rawAction}" is an approval-gated standalone tool; call \`mail_request_approval\` or \`mail_send_draft\` directly.`,
+            }
+          }
+          const entry = resolveAction(rawAction)
+          if (!entry) {
+            return {
+              action: rawAction || 'unknown',
+              ok: false,
+              error: `Unknown mail action "${rawAction}". Valid actions: ${actionListLine}. Call mail_help() for parameter details.`,
+            }
+          }
+          const params = args?.params === undefined ? {} : args.params
+          if (params === null || typeof params !== 'object' || Array.isArray(params)) {
+            return {
+              action: entry.action,
+              ok: false,
+              error: `Invalid "params" for "${entry.action}": expected an object. Call mail_help({ topic: "${entry.action}" }) for schema.`,
+            }
+          }
+          const required = Array.isArray(entry.def.parameters?.required) ? entry.def.parameters.required : []
+          const missing = required.filter((key) => params[key] === undefined)
+          if (missing.length > 0) {
+            return {
+              action: entry.action,
+              ok: false,
+              error: `Missing required params for "${entry.action}": ${missing.join(', ')}. Call mail_help({ topic: "${entry.action}" }) for schema.`,
+            }
+          }
+          const data = await entry.def.execute(params, exec)
+          return { action: entry.action, ok: true, data }
+        },
+      }),
+    'mail: register mail_call compact tool',
+  )
+
+  for (const item of standaloneItems) {
+    hostCtx.effect(() => hostCtx.tools.register(item.def), item.label)
+  }
 }

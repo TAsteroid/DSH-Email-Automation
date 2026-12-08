@@ -1602,6 +1602,13 @@ function runRealReactPass() {
     check(settingsWithModels.includes('data-mail-default-model-select="true"'), '[真实渲染] 设置页 AI 分类应渲染默认模型下拉框')
     check(settingsWithModels.includes('<optgroup label="DeepSeek">') && settingsWithModels.includes('Claude Sonnet 4'), '[真实渲染] 设置页默认模型下拉框应按提供方分组展示模型')
     check(settingsWithModels.includes('data-mail-default-reasoning-select="true"'), '[真实渲染] 选中支持推理深度的模型时应显示推理深度下拉框')
+    check(
+      settingsWithModels.includes('data-settings-tool-mode="true"') &&
+        settingsWithModels.includes('data-mail-tool-mode-select="true"') &&
+        settingsWithModels.includes('t:mail.toolModeCompact') &&
+        settingsWithModels.includes('t:mail.toolModeFull'),
+      '[真实渲染] 设置页 AI 分类应渲染 Agent 工具注入模式切换器（compact/full）',
+    )
 
     const agentWithModels = renderToStaticMarkup(
       h(

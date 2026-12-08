@@ -23,7 +23,12 @@ const EXPECTED_REFUSAL_CODES = new Set([
   'INACTIVE_EFFECT',
 ])
 
-function formatCandidateText(event, pendingTodos) {
+function formatCandidateText(event, pendingTodos, toolMode = 'compact') {
+  const compact = toolMode !== 'full'
+  const ref = (action, argHint = '') =>
+    compact
+      ? `mail_call({ action: "${action}"${argHint ? `, params: ${argHint}` : ''} })`
+      : `mail_${action}(${argHint ? argHint.replace(/^\{|\}$/g, '').trim() : ''})`
   const lines = [
     '[dsh-mail-plugin 自动总结事件]',
     `收到新邮件通知（accountId=${event.accountId || 'unknown'}, stored=${event.stored ?? 0}）。`,
@@ -42,10 +47,10 @@ function formatCandidateText(event, pendingTodos) {
   }
   lines.push(
     '请对以上尚未总结的新邮件依次执行：',
-    '1. 调用 mail_triage_context(messageId) 拉取正文、同线程、相关邮件与附件元数据。',
+    `1. 调用 ${ref('triage_context', '{ messageId }')} 拉取正文、同线程、相关邮件与附件元数据。`,
     '2. 若 hasHistory 为 true，先保留历史并说明差异，不覆盖旧记录。',
-    '3. 调用 mail_summary_save 按 8 类（报价询价/合同协议/会议安排/项目进展/发票付款/人事招聘/通知公告/其他）归档摘要与关键点。',
-    '4. 不要调用 mail_send_draft，也不要在未经用户确认前调用 mail_mark_done。',
+    `3. 调用 ${ref('summary_save')} 按 8 类（报价询价/合同协议/会议安排/项目进展/发票付款/人事招聘/通知公告/其他）归档摘要与关键点。`,
+    `4. 不要调用 mail_send_draft，也不要在未经用户确认前调用 ${ref('mark_done')}。`,
   )
   return lines.join('\n').slice(0, MAX_CANDIDATE_CHARS)
 }
@@ -62,6 +67,7 @@ function formatCandidateText(event, pendingTodos) {
  */
 export function createAutoTriageSource({ ctx, config, callCore, log, debounceMs = DEFAULT_DEBOUNCE_MS }) {
   const enabled = config?.autoTriageEnabled === true
+  const toolMode = config?.toolMode === 'full' ? 'full' : 'compact'
   const scheduleId = typeof config?.autoTriageScheduleId === 'string' ? config.autoTriageScheduleId.trim() : ''
   const rawMinInterval = Number(config?.autoTriageMinIntervalMs)
   const minIntervalMs = Number.isFinite(rawMinInterval)
@@ -99,7 +105,7 @@ export function createAutoTriageSource({ ctx, config, callCore, log, debounceMs 
       pendingTodos = []
     }
 
-    const text = formatCandidateText(event, pendingTodos)
+    const text = formatCandidateText(event, pendingTodos, toolMode)
     const schedule = activeSchedule
     const submission = Promise.resolve()
       .then(() => schedule.submit(scheduleId, { text }))
