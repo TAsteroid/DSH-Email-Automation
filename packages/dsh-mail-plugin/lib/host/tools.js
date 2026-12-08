@@ -1,12 +1,138 @@
 /**
- * dsh-mail-plugin Agent 工具注册（19 个工具）。
+ * dsh-mail-plugin Agent 工具注册。
+ *
+ * 支持两种注入模式（Config.toolMode）：
+ * - `compact`（默认）：仅注册 4 个核心工具（mail_help、mail_call、mail_request_approval、mail_send_draft），
+ *   将 23 个常规邮件动作收口到 mail_call 按需分发，常驻 Schema 体积降低 ~80%，同时保持发信审批边界独立。
+ * - `full`：将全部 25 个独立工具直接注册到 DSH。
  */
 
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join, resolve, sep } from 'node:path'
 import { SUMMARY_CATEGORIES, SYNC_TIMEOUT_MS, messageBrief, subjectCore } from './utils.js'
 
-export function registerMailTools({ ctx, callCore, snapshot, syncSentFolders, approvalPolicy, getUiState }) {
+const BLACKLIST_GROUP_ID = '__blacklist__'
+
+const APPROVAL_STANDALONE_TOOLS = new Set(['mail_request_approval', 'mail_send_draft'])
+
+const ACTION_CATEGORIES = {
+  status: 'read',
+  accounts: 'read',
+  folders: 'read',
+  current: 'read',
+  messages: 'read',
+  message: 'read',
+  search: 'read',
+  thread: 'read',
+  related: 'read',
+  attachments: 'read',
+  attachment_text: 'read',
+  triage_context: 'read',
+  sync: 'sync',
+  summary_save: 'sync',
+  mark_done: 'sync',
+  draft_save: 'draft',
+  contacts: 'contacts',
+  contact_groups: 'contacts',
+  contact_save: 'contacts',
+  templates: 'templates',
+  template_save: 'templates',
+  template_delete: 'templates',
+  template_export: 'templates',
+}
+
+const ACTION_ALIASES = {
+  read_message: 'message',
+  mail_read_message: 'message',
+  list_messages: 'messages',
+  mail_list_messages: 'messages',
+  list_contacts: 'contacts',
+  list_templates: 'templates',
+}
+
+const sanitizeToolFilename = (raw, fallback = 'mail-templates') => {
+  const base = String(raw || '')
+    .replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')
+    .replace(/[. ]+$/g, '')
+    .trim()
+  if (!base || base === '.' || base === '..') return fallback
+  return base.slice(0, 120)
+}
+
+const sanitizeAccountFolder = (address, fallbackId = '') => {
+  const raw = typeof address === 'string' && address.trim() ? address.trim() : String(fallbackId || '').trim()
+  const cleaned = raw
+    .replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')
+    .replace(/[. ]+$/g, '')
+    .trim()
+  if (!cleaned || cleaned === '.' || cleaned === '..') {
+    const safe = String(fallbackId || 'default').replace(/[^A-Za-z0-9._@-]/g, '_')
+    return safe && safe !== '.' && safe !== '..' ? safe : 'default'
+  }
+  return cleaned
+}
+
+const formatTemplatesExportText = (templates, format) => {
+  if (format === 'json') {
+    return JSON.stringify(
+      {
+        exportedAt: new Date().toISOString(),
+        count: templates.length,
+        templates: templates.map((item) => ({
+          id: item.id,
+          name: item.name,
+          subject: item.subject || '',
+          body: item.body || '',
+          createdAt: item.createdAt || '',
+          updatedAt: item.updatedAt || '',
+        })),
+      },
+      null,
+      2,
+    )
+  }
+  return templates
+    .map((item) => {
+      const lines = [`# ${item.name || 'Untitled Template'}`]
+      if (item.subject) lines.push('', `**Subject:** ${item.subject}`)
+      lines.push('', item.body || '')
+      return lines.join('\n')
+    })
+    .join('\n\n---\n\n')
+}
+
+export function registerMailTools({
+  ctx: hostCtx,
+  callCore,
+  snapshot,
+  syncSentFolders,
+  approvalPolicy,
+  getUiState,
+  broadcastSse,
+  mailWorkspacePath,
+  toolMode = 'compact',
+}) {
+  const mode = toolMode === 'full' ? 'full' : 'compact'
   const callCoreFor = (exec, method, params, options) =>
     callCore(method, params, { ...options, signal: exec?.signal })
+
+  // 先收集全部 25 个标准工具定义（复用完整参数、输出 schema、渲染器与执行体），再按 toolMode 决定注册形态。
+  const collected = []
+  const ctx = {
+    effect(fn, label) {
+      const def = fn()
+      if (def) collected.push({ def, label })
+    },
+    tools: {
+      register(def) {
+        return def
+      },
+    },
+    get approval() {
+      return hostCtx.approval
+    },
+  }
+
   ctx.effect(
     () =>
       ctx.tools.register({
@@ -405,7 +531,7 @@ export function registerMailTools({ ctx, callCore, snapshot, syncSentFolders, ap
       ctx.tools.register({
         name: 'mail_contacts',
         description:
-          'List saved contacts (name, email, phone, company, title, notes). Use it to resolve a person before acting on their mail. Read-only.',
+          'List saved contacts (name, email, phone, company, title, notes, groupId, groupName). Use it to resolve a person before acting on their mail. Read-only.',
         parameters: { type: 'object', additionalProperties: false, properties: {} },
         output: {
           schema: {
@@ -425,6 +551,7 @@ export function registerMailTools({ ctx, callCore, snapshot, syncSentFolders, ap
               [
                 contact.name || '(no name)',
                 contact.email,
+                contact.groupName ? `[${contact.groupName}]` : '',
                 contact.company,
                 contact.phone,
               ]
@@ -439,7 +566,25 @@ export function registerMailTools({ ctx, callCore, snapshot, syncSentFolders, ap
         async execute(_args, exec) {
           const result = await callCoreFor(exec, 'contact.list', {})
           if (!result.available) return { available: false, reason: result.reason.message, contacts: [] }
-          return { available: true, reason: '', contacts: result.value?.contacts ?? [] }
+          const groupRes = await callCoreFor(exec, 'contactGroup.list', {})
+          const groupNames = new Map([
+            ['', '未分类'],
+            [BLACKLIST_GROUP_ID, '黑名单'],
+          ])
+          if (groupRes.available && Array.isArray(groupRes.value?.groups)) {
+            for (const g of groupRes.value.groups) {
+              if (g?.id) groupNames.set(g.id, g.name || g.id)
+            }
+          }
+          const contacts = (result.value?.contacts ?? []).map((contact) => {
+            const gid = typeof contact?.groupId === 'string' ? contact.groupId : ''
+            return {
+              ...contact,
+              groupId: gid,
+              groupName: groupNames.get(gid) || '未分类',
+            }
+          })
+          return { available: true, reason: '', contacts }
         },
       }),
     'mail: register mail_contacts tool',
@@ -1256,4 +1401,735 @@ export function registerMailTools({ ctx, callCore, snapshot, syncSentFolders, ap
       }),
     'mail: register mail_mark_done tool',
   )
+
+  ctx.effect(
+    () =>
+      ctx.tools.register({
+        name: 'mail_contact_groups',
+        description:
+          'List all contact categories (built-in Uncategorized and Blacklist plus custom groups). Read-only.',
+        parameters: { type: 'object', additionalProperties: false, properties: {} },
+        output: {
+          schema: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              available: { type: 'boolean' },
+              reason: { type: 'string' },
+              groups: { type: 'array', items: { type: 'object' } },
+            },
+            required: ['available', 'groups'],
+          },
+          render(_args, value) {
+            if (!value.available) return [{ type: 'text', text: `cannot list contact groups: ${value.reason ?? 'unknown'}` }]
+            const lines = value.groups.map((g) => `${g.name} (${g.id || 'uncategorized'}, ${g.contactCount ?? 0})`)
+            return [{ type: 'text', text: lines.join('\n') || 'no groups' }]
+          },
+        },
+        timeoutMs: 20_000,
+        isConcurrencySafe: () => true,
+        async execute(_args, exec) {
+          const result = await callCoreFor(exec, 'contactGroup.list', {})
+          if (!result.available) return { available: false, reason: result.reason.message, groups: [] }
+          const custom = Array.isArray(result.value?.groups) ? result.value.groups : []
+          const groups = [
+            ...custom,
+            { id: '', name: '未分类', contactCount: Number(result.value?.uncategorizedCount) || 0, builtin: true },
+            { id: BLACKLIST_GROUP_ID, name: '黑名单', contactCount: Number(result.value?.blacklistCount) || 0, builtin: true },
+          ]
+          return { available: true, reason: '', groups }
+        },
+      }),
+    'mail: register mail_contact_groups tool',
+  )
+
+  ctx.effect(
+    () =>
+      ctx.tools.register({
+        name: 'mail_contact_save',
+        description:
+          'Create a new contact or update an existing one (name, email, phone, company, title, notes). ' +
+          'CRITICAL CATEGORY RULE: Unless the user explicitly specifies a contact category, OMIT groupId and groupName so the contact is fixedly placed in Uncategorized (""). Never guess a category.',
+        parameters: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            id: { type: 'string', description: 'Existing contact id to update; omit to create a new contact' },
+            name: { type: 'string', description: 'Contact full name (required)' },
+            email: { type: 'string', description: 'Email address' },
+            phone: { type: 'string', description: 'Phone number' },
+            company: { type: 'string', description: 'Company or organization' },
+            title: { type: 'string', description: 'Job title or role' },
+            notes: { type: 'string', description: 'Additional notes' },
+            groupId: {
+              type: 'string',
+              description: 'Optional exact category id from mail_contact_groups. Omit unless explicitly specified by user.',
+            },
+            groupName: {
+              type: 'string',
+              description: 'Optional exact category name explicitly specified by user. Omit when unspecified (defaults to Uncategorized).',
+            },
+          },
+          required: ['name'],
+        },
+        output: {
+          schema: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              available: { type: 'boolean' },
+              reason: { type: 'string' },
+              id: { type: 'string' },
+              groupId: { type: 'string' },
+              groupName: { type: 'string' },
+              updated: { type: 'boolean' },
+            },
+            required: ['available'],
+          },
+          render(_args, value) {
+            if (!value.available) return [{ type: 'text', text: `contact not saved: ${value.reason ?? 'unknown'}` }]
+            return [{ type: 'text', text: `contact ${value.id} ${value.updated ? 'updated' : 'created'} [${value.groupName || '未分类'}]` }]
+          },
+        },
+        timeoutMs: 20_000,
+        isConcurrencySafe: () => false,
+        async execute(args, exec) {
+          const name = typeof args.name === 'string' ? args.name.trim() : ''
+          if (!name) return { available: false, reason: 'name is required', id: '', groupId: '', groupName: '未分类', updated: false }
+
+          let resolvedGroupId = ''
+          let resolvedGroupName = '未分类'
+          const rawGroupId = typeof args.groupId === 'string' ? args.groupId.trim() : ''
+          const rawGroupName = typeof args.groupName === 'string' ? args.groupName.trim() : ''
+
+          if (rawGroupId || rawGroupName) {
+            const groupRes = await callCoreFor(exec, 'contactGroup.list', {})
+            const custom = groupRes.available && Array.isArray(groupRes.value?.groups) ? groupRes.value.groups : []
+            if (rawGroupId) {
+              if (rawGroupId === BLACKLIST_GROUP_ID) {
+                resolvedGroupId = BLACKLIST_GROUP_ID
+                resolvedGroupName = '黑名单'
+              } else if (rawGroupId === '__uncategorized__') {
+                resolvedGroupId = ''
+                resolvedGroupName = '未分类'
+              } else {
+                const match = custom.find((g) => g && g.id === rawGroupId)
+                if (match) {
+                  resolvedGroupId = match.id
+                  resolvedGroupName = match.name || match.id
+                }
+              }
+            } else if (rawGroupName) {
+              const lower = rawGroupName.toLowerCase()
+              if (lower === '黑名单' || lower === 'blacklist') {
+                resolvedGroupId = BLACKLIST_GROUP_ID
+                resolvedGroupName = '黑名单'
+              } else if (lower === '未分类' || lower === 'uncategorized') {
+                resolvedGroupId = ''
+                resolvedGroupName = '未分类'
+              } else {
+                const match = custom.find((g) => g && String(g.name || '').trim().toLowerCase() === lower)
+                if (match) {
+                  resolvedGroupId = match.id
+                  resolvedGroupName = match.name || match.id
+                }
+              }
+            }
+          }
+
+          const params = {
+            name,
+            email: typeof args.email === 'string' ? args.email.trim() : '',
+            phone: typeof args.phone === 'string' ? args.phone.trim() : '',
+            company: typeof args.company === 'string' ? args.company.trim() : '',
+            title: typeof args.title === 'string' ? args.title.trim() : '',
+            notes: typeof args.notes === 'string' ? args.notes.trim() : '',
+            groupId: resolvedGroupId,
+          }
+          if (typeof args.id === 'string' && args.id.trim()) params.id = args.id.trim()
+          const result = await callCoreFor(exec, 'contact.add', params)
+          if (!result.available) {
+            return { available: false, reason: result.reason.message, id: '', groupId: resolvedGroupId, groupName: resolvedGroupName, updated: false }
+          }
+          const contactId = result.value?.id || params.id || ''
+          const updated = Boolean(params.id || result.value?.updated)
+          broadcastSse?.('contacts', { action: updated ? 'updated' : 'created', contactId, groupId: resolvedGroupId })
+          return {
+            available: true,
+            reason: '',
+            id: contactId,
+            groupId: resolvedGroupId,
+            groupName: resolvedGroupName,
+            updated,
+          }
+        },
+      }),
+    'mail: register mail_contact_save tool',
+  )
+
+  ctx.effect(
+    () =>
+      ctx.tools.register({
+        name: 'mail_templates',
+        description:
+          'List saved local email templates or read a single template by id. Optionally filter by keyword. Read-only.',
+        parameters: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            id: { type: 'string', description: 'Optional template id to fetch full details' },
+            query: { type: 'string', description: 'Optional substring filter on name, subject, or body' },
+          },
+        },
+        output: {
+          schema: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              available: { type: 'boolean' },
+              reason: { type: 'string' },
+              templates: { type: 'array', items: { type: 'object' } },
+            },
+            required: ['available', 'templates'],
+          },
+          render(_args, value) {
+            if (!value.available) return [{ type: 'text', text: `cannot list templates: ${value.reason ?? 'unknown'}` }]
+            if (value.templates.length === 0) return [{ type: 'text', text: 'no templates found' }]
+            const lines = value.templates.map((tpl) => `${tpl.name} (${tpl.id}) — ${tpl.subject || '(no subject)'}`)
+            return [{ type: 'text', text: lines.join('\n') }]
+          },
+        },
+        timeoutMs: 20_000,
+        isConcurrencySafe: () => true,
+        async execute(args, exec) {
+          const id = typeof args.id === 'string' ? args.id.trim() : ''
+          if (id) {
+            const res = await callCoreFor(exec, 'template.get', { id })
+            if (!res.available) return { available: false, reason: res.reason.message, templates: [] }
+            return { available: true, reason: '', templates: res.value?.template ? [res.value.template] : [] }
+          }
+          const res = await callCoreFor(exec, 'template.list', {})
+          if (!res.available) return { available: false, reason: res.reason.message, templates: [] }
+          let templates = Array.isArray(res.value?.templates) ? res.value.templates : []
+          const q = typeof args.query === 'string' ? args.query.trim().toLowerCase() : ''
+          if (q) {
+            templates = templates.filter(
+              (tpl) =>
+                String(tpl.name || '').toLowerCase().includes(q) ||
+                String(tpl.subject || '').toLowerCase().includes(q) ||
+                String(tpl.body || '').toLowerCase().includes(q),
+            )
+          }
+          return { available: true, reason: '', templates }
+        },
+      }),
+    'mail: register mail_templates tool',
+  )
+
+  ctx.effect(
+    () =>
+      ctx.tools.register({
+        name: 'mail_template_save',
+        description:
+          'Create a new local email template or update an existing one by id. Immediately refreshes the Templates view.',
+        parameters: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            id: { type: 'string', description: 'Existing template id to update; omit to create a new template' },
+            name: { type: 'string', description: 'Template name (required)' },
+            subject: { type: 'string', description: 'Default email subject line' },
+            body: { type: 'string', description: 'Template body content' },
+          },
+          required: ['name', 'body'],
+        },
+        output: {
+          schema: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              available: { type: 'boolean' },
+              reason: { type: 'string' },
+              id: { type: 'string' },
+              updated: { type: 'boolean' },
+            },
+            required: ['available'],
+          },
+          render(_args, value) {
+            if (!value.available) return [{ type: 'text', text: `template not saved: ${value.reason ?? 'unknown'}` }]
+            return [{ type: 'text', text: `template ${value.id} ${value.updated ? 'updated' : 'created'}` }]
+          },
+        },
+        timeoutMs: 20_000,
+        isConcurrencySafe: () => false,
+        async execute(args, exec) {
+          const name = typeof args.name === 'string' ? args.name.trim() : ''
+          if (!name) return { available: false, reason: 'name is required', id: '', updated: false }
+          const params = {
+            name,
+            subject: typeof args.subject === 'string' ? args.subject.trim() : '',
+            body: typeof args.body === 'string' ? args.body : '',
+          }
+          if (typeof args.id === 'string' && args.id.trim()) params.id = args.id.trim()
+          const result = await callCoreFor(exec, 'template.add', params)
+          if (!result.available) return { available: false, reason: result.reason.message, id: '', updated: false }
+          const id = result.value?.id || params.id || ''
+          const updated = Boolean(params.id || result.value?.updated)
+          broadcastSse?.('template', { action: updated ? 'updated' : 'created', id })
+          return { available: true, reason: '', id, updated }
+        },
+      }),
+    'mail: register mail_template_save tool',
+  )
+
+  ctx.effect(
+    () =>
+      ctx.tools.register({
+        name: 'mail_template_delete',
+        description: 'Delete a local email template by id. Immediately refreshes the Templates view.',
+        parameters: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            id: { type: 'string', description: 'Template id to delete' },
+          },
+          required: ['id'],
+        },
+        output: {
+          schema: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              available: { type: 'boolean' },
+              reason: { type: 'string' },
+              id: { type: 'string' },
+              removed: { type: 'boolean' },
+            },
+            required: ['available'],
+          },
+          render(_args, value) {
+            if (!value.available) return [{ type: 'text', text: `template not deleted: ${value.reason ?? 'unknown'}` }]
+            return [{ type: 'text', text: `template ${value.id} deleted` }]
+          },
+        },
+        timeoutMs: 20_000,
+        isConcurrencySafe: () => false,
+        async execute(args, exec) {
+          const id = typeof args.id === 'string' ? args.id.trim() : ''
+          if (!id) return { available: false, reason: 'id is required', id: '', removed: false }
+          const result = await callCoreFor(exec, 'template.remove', { id })
+          if (!result.available) return { available: false, reason: result.reason.message, id, removed: false }
+          broadcastSse?.('template', { action: 'deleted', id })
+          return { available: true, reason: '', id, removed: true }
+        },
+      }),
+    'mail: register mail_template_delete tool',
+  )
+
+  ctx.effect(
+    () =>
+      ctx.tools.register({
+        name: 'mail_template_export',
+        description:
+          'Export one email template (by id) or all templates to a Markdown (.md) or JSON (.json) file inside the mail workspace directory.',
+        parameters: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            id: { type: 'string', description: 'Optional template id; omit to export all templates' },
+            format: { type: 'string', enum: ['md', 'json'], description: 'Output format (default md)' },
+            filename: { type: 'string', description: 'Optional file name (no path separators)' },
+            accountId: { type: 'string', description: 'Optional account id to export under that account workspace folder' },
+          },
+        },
+        output: {
+          schema: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              available: { type: 'boolean' },
+              reason: { type: 'string' },
+              path: { type: 'string' },
+              filename: { type: 'string' },
+              format: { type: 'string' },
+              count: { type: 'number' },
+            },
+            required: ['available'],
+          },
+          render(_args, value) {
+            if (!value.available) return [{ type: 'text', text: `template export failed: ${value.reason ?? 'unknown'}` }]
+            return [{ type: 'text', text: `exported ${value.count} template(s) to ${value.path}` }]
+          },
+        },
+        timeoutMs: 20_000,
+        isConcurrencySafe: () => false,
+        async execute(args, exec) {
+          if (typeof mailWorkspacePath !== 'function') {
+            return { available: false, reason: 'mail workspace path is unavailable', path: '', filename: '', format: 'md', count: 0 }
+          }
+          const format = args.format === 'json' ? 'json' : 'md'
+          const rawName = typeof args.filename === 'string' ? args.filename.trim() : ''
+          if (rawName && (rawName.includes('/') || rawName.includes('\\') || rawName.includes('..'))) {
+            return { available: false, reason: 'filename must not contain path separators or traversal', path: '', filename: '', format, count: 0 }
+          }
+          let templates = []
+          const id = typeof args.id === 'string' ? args.id.trim() : ''
+          if (id) {
+            const res = await callCoreFor(exec, 'template.get', { id })
+            if (!res.available) return { available: false, reason: res.reason.message, path: '', filename: '', format, count: 0 }
+            templates = res.value?.template ? [res.value.template] : []
+          } else {
+            const res = await callCoreFor(exec, 'template.list', {})
+            if (!res.available) return { available: false, reason: res.reason.message, path: '', filename: '', format, count: 0 }
+            templates = Array.isArray(res.value?.templates) ? res.value.templates : []
+          }
+          const ext = format === 'json' ? 'json' : 'md'
+          const stem = templates.length === 1 ? sanitizeToolFilename(templates[0].name, 'template') : 'mail-templates'
+          const safeName = sanitizeToolFilename(rawName || `${stem}.${ext}`, stem)
+          const filename = safeName.toLowerCase().endsWith(`.${ext}`) ? safeName : `${safeName}.${ext}`
+
+          const rootPath = resolve(mailWorkspacePath())
+          let baseDir = join(rootPath, 'templates')
+          const accountId = typeof args.accountId === 'string' ? args.accountId.trim() : ''
+          if (accountId) {
+            const listed = await callCoreFor(exec, 'account.list', {})
+            const accounts = (listed.available && listed.value?.accounts) || []
+            const acc = accounts.find((item) => item && item.id === accountId) || null
+            baseDir = join(rootPath, sanitizeAccountFolder(acc?.address || '', accountId), 'templates')
+          }
+          const targetPath = resolve(baseDir, filename)
+          const rootPrefix = rootPath.endsWith(sep) ? rootPath : `${rootPath}${sep}`
+          if (!targetPath.startsWith(rootPrefix)) {
+            return { available: false, reason: 'export path escapes mail workspace', path: '', filename, format, count: 0 }
+          }
+          try {
+            mkdirSync(baseDir, { recursive: true })
+            writeFileSync(targetPath, formatTemplatesExportText(templates, format), 'utf8')
+          } catch (error) {
+            return { available: false, reason: error?.message || String(error), path: '', filename, format, count: 0 }
+          }
+          return { available: true, reason: '', path: targetPath, filename, format, count: templates.length }
+        },
+      }),
+    'mail: register mail_template_export tool',
+  )
+
+  if (mode === 'full') {
+    for (const item of collected) {
+      hostCtx.effect(() => hostCtx.tools.register(item.def), item.label)
+    }
+    return
+  }
+
+  // ---- Compact 模式（默认）：4 个核心工具 -----------------------------------
+  // 1) mail_help — 按需查询动作列表与参数 Schema
+  // 2) mail_call — 分发 23 个常规邮件动作（复刻底层工具的 execute 与 output.render）
+  // 3) mail_request_approval / 4) mail_send_draft — 独立保留，确保发信审批策略边界清晰
+  const actionMap = new Map()
+  const standaloneItems = []
+  for (const item of collected) {
+    if (APPROVAL_STANDALONE_TOOLS.has(item.def.name)) {
+      standaloneItems.push(item)
+      continue
+    }
+    const shortName = item.def.name.startsWith('mail_') ? item.def.name.slice(5) : item.def.name
+    actionMap.set(shortName, {
+      action: shortName,
+      toolName: item.def.name,
+      category: ACTION_CATEGORIES[shortName] || 'other',
+      def: item.def,
+    })
+  }
+
+  const resolveAction = (raw) => {
+    const clean = typeof raw === 'string' ? raw.trim() : ''
+    if (!clean) return null
+    if (actionMap.has(clean)) return actionMap.get(clean)
+    if (ACTION_ALIASES[clean] && actionMap.has(ACTION_ALIASES[clean])) {
+      return actionMap.get(ACTION_ALIASES[clean])
+    }
+    if (clean.startsWith('mail_')) {
+      const stripped = clean.slice(5)
+      if (actionMap.has(stripped)) return actionMap.get(stripped)
+    }
+    return null
+  }
+
+  const shortSentence = (desc) => {
+    const text = String(desc || '').trim()
+    const idx = text.indexOf('.')
+    const first = idx > 0 ? text.slice(0, idx + 1) : text
+    return first.length > 140 ? `${first.slice(0, 137)}...` : first
+  }
+
+  const formatParamSummary = (schema) => {
+    const props = (schema && schema.properties) || {}
+    const req = new Set(Array.isArray(schema?.required) ? schema.required : [])
+    const keys = Object.keys(props)
+    if (keys.length === 0) return '(no params)'
+    return keys.map((k) => (req.has(k) ? `${k}*` : k)).join(', ')
+  }
+
+  const formatDetailedAction = (entry) => {
+    const lines = [`### ${entry.action} [${entry.category}]`, entry.def.description || '']
+    const props = (entry.def.parameters && entry.def.parameters.properties) || {}
+    const req = new Set(Array.isArray(entry.def.parameters?.required) ? entry.def.parameters.required : [])
+    const keys = Object.keys(props)
+    if (keys.length === 0) {
+      lines.push('Params: none (omit params or pass {})')
+    } else {
+      lines.push('Params:')
+      for (const key of keys) {
+        const spec = props[key] || {}
+        const typeStr = spec.enum ? `enum(${spec.enum.join('|')})` : spec.type || 'any'
+        lines.push(`- ${key}${req.has(key) ? ' (required)' : ''}: ${typeStr}${spec.description ? ` — ${spec.description}` : ''}`)
+      }
+    }
+    return lines.join('\n')
+  }
+
+  const actionListLine = [...actionMap.keys()].join(', ')
+
+  hostCtx.effect(
+    () =>
+      hostCtx.tools.register({
+        name: 'mail_help',
+        description:
+          'Inspect available DSH Mail actions and exact parameter schemas for `mail_call`. Omit `topic` for a compact overview, or pass a category (`read`, `sync`, `draft`, `contacts`, `templates`) or action name for full parameter details.',
+        parameters: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            topic: {
+              type: 'string',
+              description: 'Optional action name (e.g. "search", "contact_save") or category ("read", "sync", "draft", "contacts", "templates", "all").',
+            },
+          },
+        },
+        output: {
+          schema: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              mode: { type: 'string' },
+              topic: { type: 'string' },
+              actions: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  additionalProperties: false,
+                  properties: {
+                    action: { type: 'string' },
+                    category: { type: 'string' },
+                    summary: { type: 'string' },
+                    description: { type: 'string' },
+                    required: { type: 'array', items: { type: 'string' } },
+                    parameters: { type: 'object' },
+                  },
+                  required: ['action', 'category', 'summary'],
+                },
+              },
+              standaloneTools: { type: 'array', items: { type: 'string' } },
+              error: { type: 'string' },
+            },
+            required: ['mode', 'topic', 'actions', 'standaloneTools'],
+          },
+          render(_args, value) {
+            if (value.error) {
+              return [{ type: 'text', text: value.error }]
+            }
+            const lines = [`DSH Mail compact tool reference (topic: ${value.topic})`]
+            if (value.topic === 'overview') {
+              const byCat = new Map()
+              for (const item of value.actions) {
+                if (!byCat.has(item.category)) byCat.set(item.category, [])
+                byCat.get(item.category).push(item)
+              }
+              for (const [cat, items] of byCat.entries()) {
+                lines.push('', `[${cat}]`)
+                for (const item of items) {
+                  const entry = actionMap.get(item.action)
+                  const sig = entry ? formatParamSummary(entry.def.parameters) : ''
+                  lines.push(`- ${item.action}(${sig}): ${item.summary}`)
+                }
+              }
+              lines.push(
+                '',
+                `Standalone approval-gated tools: ${value.standaloneTools.join(', ')}`,
+                'Tip: call mail_help({ topic: "<action>" }) for full parameter types & descriptions.',
+              )
+            } else {
+              for (const item of value.actions) {
+                const entry = actionMap.get(item.action)
+                lines.push('', entry ? formatDetailedAction(entry) : `- ${item.action}: ${item.summary}`)
+              }
+            }
+            return [{ type: 'text', text: lines.join('\n') }]
+          },
+        },
+        async execute(args) {
+          const rawTopic = typeof args?.topic === 'string' ? args.topic.trim() : ''
+          const standaloneTools = standaloneItems.map((it) => it.def.name)
+          if (!rawTopic) {
+            return {
+              mode: 'compact',
+              topic: 'overview',
+              actions: [...actionMap.values()].map((entry) => ({
+                action: entry.action,
+                category: entry.category,
+                summary: shortSentence(entry.def.description),
+                required: Array.isArray(entry.def.parameters?.required) ? [...entry.def.parameters.required] : [],
+              })),
+              standaloneTools,
+            }
+          }
+          if (rawTopic === 'all') {
+            return {
+              mode: 'compact',
+              topic: 'all',
+              actions: [...actionMap.values()].map((entry) => ({
+                action: entry.action,
+                category: entry.category,
+                summary: shortSentence(entry.def.description),
+                description: entry.def.description || '',
+                required: Array.isArray(entry.def.parameters?.required) ? [...entry.def.parameters.required] : [],
+                parameters: entry.def.parameters || { type: 'object', properties: {} },
+              })),
+              standaloneTools,
+            }
+          }
+          const byCategory = [...actionMap.values()].filter((entry) => entry.category === rawTopic)
+          if (byCategory.length > 0) {
+            return {
+              mode: 'compact',
+              topic: rawTopic,
+              actions: byCategory.map((entry) => ({
+                action: entry.action,
+                category: entry.category,
+                summary: shortSentence(entry.def.description),
+                description: entry.def.description || '',
+                required: Array.isArray(entry.def.parameters?.required) ? [...entry.def.parameters.required] : [],
+                parameters: entry.def.parameters || { type: 'object', properties: {} },
+              })),
+              standaloneTools,
+            }
+          }
+          const matchedAction = resolveAction(rawTopic)
+          if (matchedAction) {
+            return {
+              mode: 'compact',
+              topic: matchedAction.action,
+              actions: [
+                {
+                  action: matchedAction.action,
+                  category: matchedAction.category,
+                  summary: shortSentence(matchedAction.def.description),
+                  description: matchedAction.def.description || '',
+                  required: Array.isArray(matchedAction.def.parameters?.required) ? [...matchedAction.def.parameters.required] : [],
+                  parameters: matchedAction.def.parameters || { type: 'object', properties: {} },
+                },
+              ],
+              standaloneTools,
+            }
+          }
+          return {
+            mode: 'compact',
+            topic: rawTopic,
+            actions: [],
+            standaloneTools,
+            error: `Unknown topic "${rawTopic}". Valid categories: read, sync, draft, contacts, templates, all. Valid actions: ${actionListLine}.`,
+          }
+        },
+      }),
+    'mail: register mail_help compact tool',
+  )
+
+  hostCtx.effect(
+    () =>
+      hostCtx.tools.register({
+        name: 'mail_call',
+        description:
+          `Execute a DSH Mail action (compact mode). Actions: ${actionListLine}. Call \`mail_help\` first if unsure about params. Note: sending email still requires standalone \`mail_send_draft\` (user approval).`,
+        parameters: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            action: {
+              type: 'string',
+              description: 'Action name from the list above.',
+            },
+            params: {
+              type: 'object',
+              description: 'Action-specific parameters object (omit or {} if none).',
+            },
+          },
+          required: ['action'],
+        },
+        output: {
+          schema: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              action: { type: 'string' },
+              ok: { type: 'boolean' },
+              data: { type: 'object' },
+              error: { type: 'string' },
+            },
+            required: ['action', 'ok'],
+          },
+          render(args, value) {
+            if (!value.ok) {
+              return [{ type: 'text', text: `[mail_call:${value.action || 'unknown'}] error: ${value.error || 'failed'}` }]
+            }
+            const entry = resolveAction(value.action)
+            if (entry && typeof entry.def.output?.render === 'function') {
+              return entry.def.output.render(args?.params || {}, value.data)
+            }
+            return [{ type: 'text', text: JSON.stringify(value.data ?? {}) }]
+          },
+        },
+        async execute(args, exec) {
+          const rawAction = typeof args?.action === 'string' ? args.action.trim() : ''
+          if (APPROVAL_STANDALONE_TOOLS.has(rawAction) || rawAction === 'send_draft' || rawAction === 'request_approval') {
+            return {
+              action: rawAction || 'unknown',
+              ok: false,
+              error: `"${rawAction}" is an approval-gated standalone tool; call \`mail_request_approval\` or \`mail_send_draft\` directly.`,
+            }
+          }
+          const entry = resolveAction(rawAction)
+          if (!entry) {
+            return {
+              action: rawAction || 'unknown',
+              ok: false,
+              error: `Unknown mail action "${rawAction}". Valid actions: ${actionListLine}. Call mail_help() for parameter details.`,
+            }
+          }
+          const params = args?.params === undefined ? {} : args.params
+          if (params === null || typeof params !== 'object' || Array.isArray(params)) {
+            return {
+              action: entry.action,
+              ok: false,
+              error: `Invalid "params" for "${entry.action}": expected an object. Call mail_help({ topic: "${entry.action}" }) for schema.`,
+            }
+          }
+          const required = Array.isArray(entry.def.parameters?.required) ? entry.def.parameters.required : []
+          const missing = required.filter((key) => params[key] === undefined)
+          if (missing.length > 0) {
+            return {
+              action: entry.action,
+              ok: false,
+              error: `Missing required params for "${entry.action}": ${missing.join(', ')}. Call mail_help({ topic: "${entry.action}" }) for schema.`,
+            }
+          }
+          const data = await entry.def.execute(params, exec)
+          return { action: entry.action, ok: true, data }
+        },
+      }),
+    'mail: register mail_call compact tool',
+  )
+
+  for (const item of standaloneItems) {
+    hostCtx.effect(() => hostCtx.tools.register(item.def), item.label)
+  }
 }

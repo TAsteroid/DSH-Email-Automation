@@ -30,6 +30,7 @@ export function registerMailRoutes({
   snapshot,
   syncHelpers,
   sseClients,
+  broadcastSse,
   findConfigEntry,
   mailWorkspacePath,
   mailWorkspaceId,
@@ -43,7 +44,7 @@ export function registerMailRoutes({
   log,
   markNotReady,
 }) {
-  const { syncTrashFolders, syncFolderByName, syncAllAccounts } = syncHelpers
+  const { syncTrashFolders, syncSentFolders, syncFolderByName, syncAllAccounts } = syncHelpers
 
   /** 将邮箱地址清洗为合法目录名（保留 @ 与 .，仅替换跨平台非法路径字符）。 */
   const sanitizeWorkspaceFolderName = (address, fallbackId = '') => {
@@ -66,6 +67,69 @@ export function registerMailRoutes({
     } catch (error) {
       log(`mkdir workspace skipped (${dirPath}): ${error?.message ?? error}`)
     }
+  }
+
+  const sanitizeFilename = (raw, fallback = 'mail-templates') => {
+    const base = String(raw || '')
+      .replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')
+      .replace(/[. ]+$/g, '')
+      .trim()
+    if (!base || base === '.' || base === '..') return fallback
+    return base.slice(0, 120)
+  }
+
+  const formatTemplatesExport = (templates, format) => {
+    if (format === 'json') {
+      return JSON.stringify(
+        {
+          exportedAt: new Date().toISOString(),
+          count: templates.length,
+          templates: templates.map((item) => ({
+            id: item.id,
+            name: item.name,
+            subject: item.subject || '',
+            body: item.body || '',
+            createdAt: item.createdAt || '',
+            updatedAt: item.updatedAt || '',
+          })),
+        },
+        null,
+        2,
+      )
+    }
+    return templates
+      .map((item) => {
+        const lines = [`# ${item.name || 'Untitled Template'}`]
+        if (item.subject) lines.push('', `**Subject:** ${item.subject}`)
+        lines.push('', item.body || '')
+        return lines.join('\n')
+      })
+      .join('\n\n---\n\n')
+  }
+
+  const resolveWorkspaceExportPath = async ({ accountId, filename }) => {
+    const rootPath = resolve(mailWorkspacePath())
+    ensureDirSafe(rootPath)
+    let baseDir = join(rootPath, 'templates')
+    if (accountId) {
+      let account = null
+      try {
+        const listed = await callCore('account.list')
+        const accounts = (listed.available && listed.value?.accounts) || []
+        account = accounts.find((item) => item && item.id === accountId) || null
+      } catch {
+        account = null
+      }
+      const folderName = sanitizeWorkspaceFolderName(account?.address || '', accountId)
+      baseDir = join(rootPath, folderName, 'templates')
+    }
+    const target = resolve(baseDir, filename)
+    const rootPrefix = rootPath.endsWith(sep) ? rootPath : `${rootPath}${sep}`
+    if (!target.startsWith(rootPrefix)) {
+      throw Object.assign(new Error('export path escapes mail workspace'), { code: 'BAD_REQUEST' })
+    }
+    ensureDirSafe(baseDir)
+    return target
   }
 
   // 3) 本机 HTTP 通道（DSH 0.2.3 webServer 默认 auth: 'required'，由宿主 Connection 统一做 Host/Origin 与凭据准入）
@@ -285,6 +349,21 @@ export function registerMailRoutes({
       return saved
     })
 
+    // ---- Agent 工具注入模式（compact: 4 工具 / full: 25 工具）----------------
+    route('/config/tool-mode', async (body) => {
+      const nextMode = typeof body.toolMode === 'string' ? body.toolMode.trim() : ''
+      if (nextMode !== 'compact' && nextMode !== 'full') {
+        throw Object.assign(new Error('toolMode must be "compact" or "full"'), { code: 'BAD_REQUEST' })
+      }
+      const entry = findConfigEntry()
+      if (!entry) throw new Error('mail plugin config entry not found; edit cordis.patch.yml manually')
+      await ctx.configEditor.edit(entry, (current) => ({
+        ...current,
+        toolMode: nextMode,
+      }))
+      return { toolMode: nextMode }
+    })
+
     route('/accounts', async () => ({ accounts: requireCoreResult(await callCore('account.list'))?.accounts ?? [] }))
 
     route('/accounts/add', async (body) => {
@@ -387,34 +466,123 @@ export function registerMailRoutes({
         company: typeof body.company === 'string' ? body.company.trim() : '',
         title: typeof body.title === 'string' ? body.title.trim() : '',
         notes: typeof body.notes === 'string' ? body.notes.trim() : '',
+        groupId: typeof body.groupId === 'string' ? body.groupId.trim() : '',
       }
-      return requireCoreResult(await callCore('contact.add', params))
+      if (typeof body.id === 'string' && body.id.trim()) params.id = body.id.trim()
+      const res = requireCoreResult(await callCore('contact.add', params))
+      broadcastSse?.('contacts', { action: params.id ? 'updated' : 'created', contactId: res?.id || params.id || '' })
+      return res
+    })
+
+    route('/contacts/update', async (body) => {
+      const id = requireText(body.id, 'id')
+      const params = { id }
+      for (const field of ['name', 'email', 'phone', 'company', 'title', 'notes', 'groupId']) {
+        if (typeof body[field] === 'string') params[field] = body[field].trim()
+      }
+      const res = requireCoreResult(await callCore('contact.update', params))
+      broadcastSse?.('contacts', { action: 'updated', contactId: id })
+      return res
     })
 
     route('/contacts/remove', async (body) => {
       const id = requireText(body.id, 'id')
-      return requireCoreResult(await callCore('contact.remove', { id }))
+      const res = requireCoreResult(await callCore('contact.remove', { id }))
+      broadcastSse?.('contacts', { action: 'deleted', contactId: id })
+      return res
+    })
+
+    route('/contacts/groups', async () => requireCoreResult(await callCore('contactGroup.list', {})))
+
+    route('/contacts/groups/create', async (body) => {
+      const name = requireText(body.name, 'name')
+      const res = requireCoreResult(await callCore('contactGroup.create', { name }))
+      broadcastSse?.('contacts', { action: 'group_created', groupId: res?.group?.id || '' })
+      return res
+    })
+
+    route('/contacts/groups/delete', async (body) => {
+      const id = requireText(body.id, 'id')
+      const res = requireCoreResult(await callCore('contactGroup.delete', { id }))
+      broadcastSse?.('contacts', { action: 'group_deleted', groupId: id })
+      return res
+    })
+
+    route('/blocklist', async () => requireCoreResult(await callCore('blocklist.list', {})))
+
+    route('/blocklist/add', async (body) => {
+      const email = requireText(body.email, 'email')
+      const params = {
+        email,
+        name: typeof body.name === 'string' ? body.name.trim() : '',
+        reason: typeof body.reason === 'string' ? body.reason.trim() : '',
+        moveExisting: body.moveExisting !== false,
+      }
+      if (typeof body.accountId === 'string' && body.accountId.trim()) params.accountId = body.accountId.trim()
+      const res = requireCoreResult(await callCore('blocklist.add', params, { timeoutMs: 60_000 }))
+      broadcastSse?.('contacts', { action: 'blocked', email: res?.email || email, contactId: res?.contactId || '' })
+      if ((res?.movedMessages || 0) > 0) {
+        broadcastSse?.('mail', { event: 'mail.blocked', email: res?.email || email })
+      }
+      return res
+    })
+
+    route('/blocklist/remove', async (body) => {
+      const email = requireText(body.email, 'email')
+      const res = requireCoreResult(await callCore('blocklist.remove', { email }))
+      broadcastSse?.('contacts', { action: 'unblocked', email: res?.email || email })
+      return res
     })
 
     route('/templates', async () => requireCoreResult(await callCore('template.list', {})))
 
     route('/templates/add', async (body) => {
       const name = requireText(body.name, 'name')
-      return requireCoreResult(
-        await callCore('template.add', {
-          name,
-          subject: typeof body.subject === 'string' ? body.subject.trim() : '',
-          body: typeof body.body === 'string' ? body.body : '',
-        }),
-      )
+      const params = {
+        name,
+        subject: typeof body.subject === 'string' ? body.subject.trim() : '',
+        body: typeof body.body === 'string' ? body.body : '',
+      }
+      if (typeof body.id === 'string' && body.id.trim()) params.id = body.id.trim()
+      const res = requireCoreResult(await callCore('template.add', params))
+      broadcastSse?.('template', { action: params.id ? 'updated' : 'created', id: res?.id || params.id || '' })
+      return res
     })
 
     route('/templates/remove', async (body) => {
       const id = requireText(body.id, 'id')
-      return requireCoreResult(await callCore('template.remove', { id }))
+      const res = requireCoreResult(await callCore('template.remove', { id }))
+      broadcastSse?.('template', { action: 'deleted', id })
+      return res
     })
 
-    // ---- 草稿 / 审批 / 发送（批准与执行是用户操作，不暴露给 Agent）----------
+    route('/templates/export', async (body) => {
+      const format = body.format === 'json' ? 'json' : 'md'
+      const id = typeof body.id === 'string' ? body.id.trim() : ''
+      const accountId = typeof body.accountId === 'string' ? body.accountId.trim() : ''
+      let templates = []
+      if (id) {
+        const res = requireCoreResult(await callCore('template.get', { id }))
+        templates = res?.template ? [res.template] : []
+      } else {
+        const res = requireCoreResult(await callCore('template.list', {}))
+        templates = Array.isArray(res?.templates) ? res.templates : []
+      }
+      const ext = format === 'json' ? 'json' : 'md'
+      const defaultStem = templates.length === 1 ? sanitizeFilename(templates[0].name, 'template') : 'mail-templates'
+      const rawName = typeof body.filename === 'string' && body.filename.trim() ? body.filename.trim() : `${defaultStem}.${ext}`
+      const safeBase = sanitizeFilename(rawName, defaultStem)
+      const filename = safeBase.toLowerCase().endsWith(`.${ext}`) ? safeBase : `${safeBase}.${ext}`
+      const content = formatTemplatesExport(templates, format)
+      if (body.saveToWorkspace === true) {
+        const filePath = await resolveWorkspaceExportPath({ accountId, filename })
+        writeFileSync(filePath, content, 'utf8')
+        return { filename, format, count: templates.length, content, path: filePath }
+      }
+      return { filename, format, count: templates.length, content, path: '' }
+    })
+
+    // ---- 草稿 / 审批 / 发送（人工 UI 直发走 /drafts/send，Agent 发信必须走 mail_send_draft 审批）----
     route('/drafts', async (body) => {
       const params = {}
       if (typeof body.accountId === 'string' && body.accountId.trim()) params.accountId = body.accountId.trim()
@@ -438,6 +606,59 @@ export function registerMailRoutes({
       const id = requireText(body.id, 'id')
       return requireCoreResult(await callCore('draft.remove', { id }))
     })
+
+    // 仅限人类在邮箱界面点击「发送」直接发信（要求 DSH peer 认证 + 同源守门 + 显式 UI 请求头；绝不注册为 Agent 工具）
+    disposers.push(
+      ctx.webServer.register({
+        kind: 'exact',
+        path: `${API_PREFIX}/drafts/send`,
+        auth: 'required',
+        handler: async (req, res, peer) => {
+          if (!peer) return writeJson(res, 401, { ok: false, code: 'UNAUTHORIZED', message: 'authentication required' })
+          const denied = rejectReason(req)
+          if (denied) return writeJson(res, 403, { ok: false, code: 'FORBIDDEN', message: denied })
+          if (req.method !== 'POST') return writeJson(res, 405, { ok: false, code: 'METHOD', message: 'POST only' })
+          if (String(req.headers['x-dsh-mail-ui'] || '').trim() !== '1') {
+            return writeJson(res, 403, { ok: false, code: 'FORBIDDEN', message: 'direct send requires UI header' })
+          }
+          let body = {}
+          try {
+            body = await readJsonBody(req)
+          } catch (error) {
+            return writeJson(res, 400, {
+              ok: false,
+              code: 'BAD_BODY',
+              message: error instanceof Error ? error.message : String(error),
+            })
+          }
+          try {
+            const draftId = requireText(body.draftId, 'draftId')
+            const params = { draftId }
+            if (typeof body.idempotencyKey === 'string' && body.idempotencyKey.trim()) {
+              params.idempotencyKey = body.idempotencyKey.trim()
+            }
+            const value = requireCoreResult(await callCore('draft.sendDirect', params, { timeoutMs: 60_000 }))
+            const accountId = typeof body.accountId === 'string' ? body.accountId.trim() : ''
+            if (typeof syncSentFolders === 'function') {
+              void syncSentFolders(accountId).catch((err) => log(`syncSentFolders skipped: ${err?.message ?? err}`))
+            }
+            broadcastSse?.('mail', { event: 'mail.sent', accountId })
+            return writeJson(res, 200, { ok: true, value })
+          } catch (error) {
+            const code = error?.code ?? 'BAD_REQUEST'
+            const status =
+              code === 'NOT_FOUND'
+                ? 404
+                : code === 'BAD_REQUEST'
+                  ? 400
+                  : code === 'FORBIDDEN'
+                    ? 403
+                    : 502
+            return writeJson(res, status, { ok: false, code, message: error?.message ?? String(error) })
+          }
+        },
+      }),
+    )
 
     route('/approvals', async () => requireCoreResult(await callCore('approval.list', {})))
 
@@ -624,13 +845,21 @@ export function registerMailRoutes({
       return requireCoreResult(await callCore('kbFolder.rename', { id, name }))
     })
 
+    route('/kb/folders/move', async (body) => {
+      const id = requireText(body.id, 'id')
+      const parentId = typeof body.parentId === 'string' ? body.parentId.trim() : ''
+      return requireCoreResult(await callCore('kbFolder.move', { id, parentId }))
+    })
+
     route('/kb/folders/delete', async (body) => {
       const id = requireText(body.id, 'id')
       return requireCoreResult(await callCore('kbFolder.delete', { id }))
     })
 
     route('/kb/folders/assign', async (body) => {
-      const folderId = requireText(body.folderId, 'folderId')
+      const rawFolderId = typeof body.folderId === 'string' ? body.folderId.trim() : ''
+      const clearMode = body.folderId === '' || body.folderId === '__unfiled__'
+      const folderId = clearMode ? '' : requireText(body.folderId, 'folderId')
       const replace = body.replace === true
       if (Array.isArray(body.items)) {
         const items = body.items
@@ -642,11 +871,17 @@ export function registerMailRoutes({
         if (items.length === 0) {
           throw Object.assign(new Error('items must not be empty'), { code: 'BAD_REQUEST' })
         }
+        if (clearMode) {
+          return requireCoreResult(await callCore('kbFolder.clearItems', { items }))
+        }
         return requireCoreResult(await callCore('kbFolder.assign', { folderId, items, replace }))
       }
       const itemKind = requireText(body.itemKind, 'itemKind')
       const itemId = requireText(body.itemId, 'itemId')
-      return requireCoreResult(await callCore('kbFolder.assign', { folderId, itemKind, itemId, replace }))
+      if (clearMode) {
+        return requireCoreResult(await callCore('kbFolder.clearItems', { itemKind, itemId }))
+      }
+      return requireCoreResult(await callCore('kbFolder.assign', { folderId: rawFolderId || folderId, itemKind, itemId, replace }))
     })
 
     route('/kb/folders/unassign', async (body) => {

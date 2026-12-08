@@ -255,6 +255,14 @@ async function runShimPass() {
       await flush()
       tree = render(reactShim.createElement(Panel, { t }))
     }
+    const generalTexts = texts(tree)
+    check(generalTexts.includes('t:mail.settingsCatGeneral') && generalTexts.includes('t:mail.settingsCatStatus'), '设置页应渲染 5 分类左侧导航')
+    const statusCatBtn = findButtonByText(tree, 't:mail.settingsCatStatus')
+    check(Boolean(statusCatBtn), '设置页应能找到「系统状态」分类按钮')
+    if (statusCatBtn) {
+      statusCatBtn.props.onClick()
+      tree = render(reactShim.createElement(Panel, { t }))
+    }
     const settings = texts(tree)
     check(settings.includes('t:mail.coreDb'), '设置页应显示数据库行')
     check(settings.includes('t:mail.settingsCredsValue'), '设置页应显示凭据存储说明')
@@ -626,37 +634,50 @@ function runRealReactPass() {
     check(sidebarWithAccount.includes('me@example.com'), '[真实渲染] 有账户时左侧栏应显示账户地址')
     check(!sidebarWithAccount.includes('t:mail.noAccount'), '[真实渲染] 有账户时不应再显示空账户态')
 
-    const settings = renderToStaticMarkup(h(views.SettingsView, { t, status: statusPayload }))
-    check(settings.includes('C:\\data\\mail.db'), '[真实渲染] 设置页应回显 Core 数据库路径')
-    check(settings.includes('t:mail.settingsCredsValue'), '[真实渲染] 设置页应说明凭据存储')
-    check(settings.includes('t:mail.settingsSyncInterval'), '[真实渲染] 设置页应显示自动同步间隔')
-    check(/value="5"/.test(settings), '[真实渲染] 同步间隔应回显 5 分钟')
-    check(settings.includes('t:mail.settingsSyncIntervalHint'), '[真实渲染] 同步间隔应有 0=关闭 的说明')
-    check(settings.includes('t:mail.backupTitle'), '[真实渲染] 设置页应有备份区')
-    check(settings.includes('t:mail.backupNow'), '[真实渲染] 设置页应有立即备份按钮')
-    check(settings.includes('t:mail.accountAdd'), '[真实渲染] 设置页应有添加账户表单')
-    check(settings.includes('t:mail.passwordHint'), '[真实渲染] 设置页应说明密码如何保存')
-    check(settings.includes('type="password"'), '[真实渲染] 密码输入框应为 password 类型')
-    check(settings.includes('t:mail.accountsEmpty'), '[真实渲染] 无账户时应显示空态')
-    check(settings.includes('t:mail.protocolLabel'), '[真实渲染] 应有收信协议选择')
-    check(settings.includes('t:mail.protocolImap'), '[真实渲染] 协议应有 IMAP 选项')
-    check(settings.includes('t:mail.protocolPop3'), '[真实渲染] 协议应有 POP3 选项')
-    check(settings.includes('t:mail.smtpSection'), '[真实渲染] 应有 SMTP 发信分组')
-    check(settings.includes('t:mail.smtpHost'), '[真实渲染] 应有 SMTP 服务器输入')
-    check(settings.includes('t:mail.usernameHint'), '[真实渲染] 应说明用户名默认等于邮箱地址')
-    check(settings.includes('t:mail.smtpSecurity'), '[真实渲染] 应有 SMTP 加密选择')
+    const settingsGeneral = renderToStaticMarkup(h(views.SettingsView, { t, status: statusPayload, initialCategory: 'general' }))
+    check(settingsGeneral.includes('data-settings-layout="true"'), '[真实渲染] 设置页应使用左右两栏布局')
+    for (const catKey of ['settingsCatGeneral', 'settingsCatAccounts', 'settingsCatAi', 'settingsCatStorage', 'settingsCatStatus']) {
+      check(settingsGeneral.includes(`t:mail.${catKey}`), `[真实渲染] 设置页左侧导航缺少分类 ${catKey}`)
+    }
+    check(settingsGeneral.includes('t:mail.settingsSyncInterval'), '[真实渲染] 通用分类应显示自动同步间隔')
+    check(/value="5"/.test(settingsGeneral), '[真实渲染] 同步间隔应回显 5 分钟')
+    check(settingsGeneral.includes('t:mail.settingsSyncIntervalHint'), '[真实渲染] 同步间隔应有 0=关闭 的说明')
+
+    const settingsStatus = renderToStaticMarkup(h(views.SettingsView, { t, status: statusPayload, initialCategory: 'status' }))
+    check(settingsStatus.includes('C:\\data\\mail.db'), '[真实渲染] 系统状态分类应回显 Core 数据库路径')
+    check(settingsStatus.includes('t:mail.settingsCredsValue'), '[真实渲染] 系统状态分类应说明凭据存储')
+    check(settingsStatus.includes('data-settings-bento="true"'), '[真实渲染] 系统状态分类应渲染 4 格 Bento 运行状态卡')
+
+    const settingsStorage = renderToStaticMarkup(h(views.SettingsView, { t, status: statusPayload, initialCategory: 'storage' }))
+    check(settingsStorage.includes('t:mail.backupTitle'), '[真实渲染] 数据与存储分类应有备份区')
+    check(settingsStorage.includes('t:mail.backupNow'), '[真实渲染] 数据与存储分类应有立即备份按钮')
+
+    const settingsAccountsEmpty = renderToStaticMarkup(h(views.SettingsView, { t, status: statusPayload, initialCategory: 'accounts' }))
+    check(settingsAccountsEmpty.includes('t:mail.accountAdd'), '[真实渲染] 无账户时账户分类应默认展开添加账户表单')
+    check(settingsAccountsEmpty.includes('t:mail.passwordHint'), '[真实渲染] 设置页应说明密码如何保存')
+    check(settingsAccountsEmpty.includes('type="password"'), '[真实渲染] 密码输入框应为 password 类型')
+    check(settingsAccountsEmpty.includes('t:mail.accountsEmpty'), '[真实渲染] 无账户时应显示空态')
+    check(settingsAccountsEmpty.includes('t:mail.protocolLabel'), '[真实渲染] 应有收信协议选择')
+    check(settingsAccountsEmpty.includes('t:mail.protocolImap'), '[真实渲染] 协议应有 IMAP 选项')
+    check(settingsAccountsEmpty.includes('t:mail.protocolPop3'), '[真实渲染] 协议应有 POP3 选项')
+    check(settingsAccountsEmpty.includes('t:mail.smtpSection'), '[真实渲染] 应有 SMTP 发信分组')
+    check(settingsAccountsEmpty.includes('t:mail.smtpHost'), '[真实渲染] 应有 SMTP 服务器输入')
+    check(settingsAccountsEmpty.includes('t:mail.usernameHint'), '[真实渲染] 应说明用户名默认等于邮箱地址')
+    check(settingsAccountsEmpty.includes('t:mail.smtpSecurity'), '[真实渲染] 应有 SMTP 加密选择')
 
     const withAccountSettings = renderToStaticMarkup(
       h(views.SettingsView, {
         t,
+        initialCategory: 'accounts',
         status: {
           ...statusPayload,
           accounts: [{ id: 'a1', address: 'me@example.com', imapHost: 'imap.example.com', imapPort: 993, imapSecurity: 'ssl', hasCredential: true }],
         },
       }),
     )
-    check(withAccountSettings.includes('me@example.com'), '[真实渲染] 设置页应列出已配置账户')
+    check(withAccountSettings.includes('me@example.com'), '[真实渲染] 账户分类应列出已配置账户')
     check(withAccountSettings.includes('t:mail.accountTest'), '[真实渲染] 账户行应有测试连接按钮')
+    check(withAccountSettings.includes('t:mail.settingsAddAccountToggle'), '[真实渲染] 已有账户时应折叠新增表单并显示展开按钮')
 
     const pane = renderToStaticMarkup(h(views.EmptyPane, { title: 'X', hint: 'Y' }))
     check(pane.includes('X') && pane.includes('Y'), '[真实渲染] EmptyPane 应渲染标题与提示')
@@ -854,7 +875,7 @@ function runRealReactPass() {
     check(composeMarkup.includes('t:mail.composeBody'), '[真实渲染] 编辑页应有正文')
     check(composeMarkup.includes('a@b.com'), '[真实渲染] 编辑页应回显预填收件人')
     check(composeMarkup.includes('t:mail.composeSubmit'), '[真实渲染] 编辑页应有发送按钮')
-    check(composeMarkup.includes('t:mail.composeSendBlocked'), '[真实渲染] 编辑页应说明要先审批')
+    check(!composeMarkup.includes('t:mail.composeSendBlocked'), '[真实渲染] 人类编辑页已支持直接发送，不应再显示旧版先审批误导提示')
 
     // 审批栏：待审批项要能批准发送 / 拒绝
     const pendingStatus = {
@@ -1043,10 +1064,10 @@ function runRealReactPass() {
     const todoSplitters = (todoWithAccounts.match(/role="separator"/g) || []).length
     check(todoSplitters === 1, `[真实渲染] 待跟进统一左侧栏后应为列表｜工作卡 1 处分隔条，实际 ${todoSplitters}`)
 
-    // 其它视图：发件箱/模板为两栏（1 处垂直分隔条）；通讯录默认展开右侧 AI 协作分屏（共 2 处垂直分隔条）
+    // 其它视图：发件箱为两栏（1 处垂直分隔条）；模板与通讯录默认展开右侧 AI 协作分屏（共 2 处垂直分隔条）
     for (const [label, View, expectedSplitters] of [
       ['发件箱', views.SentView, 1],
-      ['模板', views.TemplatesView, 1],
+      ['模板', views.TemplatesView, 2],
       ['通讯录', views.ContactsView, 2],
     ]) {
       const markup = renderToStaticMarkup(
@@ -1235,11 +1256,39 @@ function runRealReactPass() {
     check(attachmentCard.includes('t:mail.attachmentAnalyze'), '[真实渲染] 附件卡片应有下载并分析按钮')
     check(attachmentCard.includes('t:mail.attachmentHint'), '[真实渲染] 附件卡片应说明下载后才能分析')
 
-    // 通讯录：字段 + 底部内联实时 Agent 协作栏（不再展示旧版「无公开接口」提示）
-    const contactsMarkup = renderToStaticMarkup(h(views.ContactsView, { t, status: statusPayload }))
-    for (const key of ['contactName', 'contactEmail', 'contactPhone', 'contactCompany', 'contactTitle', 'contactNotes']) {
-      check(contactsMarkup.includes(`t:mail.${key}`), `[真实渲染] 通讯录缺少字段 ${key}`)
+    // 通讯录：可折叠分类（内置未分类/黑名单不可删 + 自定义分类）+ 新建名片导入提示 + 选中联系人内联实时 Agent 协作栏
+    const sampleContacts = [
+      { id: 'c1', name: '张三', email: 'zhang@example.com', company: '星辰科技', title: '总监', groupId: 'grp_vip' },
+      { id: 'c2', name: '李四', email: 'li@example.com', groupId: '' },
+      { id: 'c3', name: '广告号', email: 'spam@bad.com', groupId: '__blacklist__' },
+    ]
+    const sampleContactGroups = [{ id: 'grp_vip', name: '重要客户' }]
+    const contactsNewMarkup = renderToStaticMarkup(
+      h(views.ContactsView, { t, status: statusPayload, initialContacts: sampleContacts, initialGroups: sampleContactGroups }),
+    )
+    for (const key of ['contactName', 'contactEmail', 'contactPhone', 'contactCompany', 'contactTitle', 'contactNotes', 'contactGroupLabel']) {
+      check(contactsNewMarkup.includes(`t:mail.${key}`), `[真实渲染] 通讯录缺少字段 ${key}`)
     }
+    check(contactsNewMarkup.includes('t:mail.contactGroupUncategorized') && contactsNewMarkup.includes('t:mail.contactGroupBlacklist'), '[真实渲染] 通讯录左侧应展示内置分类「未分类」与「黑名单」')
+    check(contactsNewMarkup.includes('重要客户'), '[真实渲染] 通讯录左侧应展示自定义分类')
+    check((contactsNewMarkup.match(/data-contact-group-builtin="true"/g) || []).length === 2, '[真实渲染] 通讯录应将未分类与黑名单标记为内置不可删分类')
+    check(contactsNewMarkup.includes('t:mail.contactNewAiHint'), '[真实渲染] 新建联系人态应显示名片/图文拖入 AI 建档提示')
+    check(
+      contactsNewMarkup.includes('t:mail.contactNewChipCard') &&
+        contactsNewMarkup.includes('t:mail.contactNewChipText') &&
+        contactsNewMarkup.includes('t:mail.contactNewChipFromMail'),
+      '[真实渲染] 新建联系人态应提供名片识别快捷泡泡',
+    )
+
+    const contactsMarkup = renderToStaticMarkup(
+      h(views.ContactsView, {
+        t,
+        status: statusPayload,
+        initialContacts: sampleContacts,
+        initialGroups: sampleContactGroups,
+        initialSelectedId: 'c1',
+      }),
+    )
     check(contactsMarkup.includes('data-mail-agent-dock="true"'), '[真实渲染] 通讯录应挂载内联实时 Agent 协作栏')
     check(contactsMarkup.includes('t:mail.contactChatTitle'), '[真实渲染] 通讯录应有 Agent 区标题')
     check(contactsMarkup.includes('t:mail.contactChatCopy'), '[真实渲染] 通讯录 Agent 区应保留复制提示词按钮')
@@ -1254,10 +1303,12 @@ function runRealReactPass() {
       '[i18n] contactChatHint 不得再残留「无公开接口」过时文案',
     )
 
-    // 模板：本地保存
-    const templatesMarkup = renderToStaticMarkup(h(views.TemplatesView, { t }))
+    // 模板：本地保存 + 右侧 AI 协作分屏 + 导出（Markdown/JSON）
+    const templatesMarkup = renderToStaticMarkup(h(views.TemplatesView, { t, status: statusPayload }))
     check(templatesMarkup.includes('t:mail.templateName'), '[真实渲染] 模板页应有名称字段')
     check(templatesMarkup.includes('t:mail.templateSave'), '[真实渲染] 模板页应有保存按钮')
+    check(templatesMarkup.includes('data-mail-agent-dock="true"'), '[真实渲染] 模板页应挂载右侧 AI 协作分屏')
+    check(templatesMarkup.includes('t:mail.templateExportMd') && templatesMarkup.includes('t:mail.templateExportJson'), '[真实渲染] 模板页应有导出 Markdown/JSON 按钮')
 
     // 搜索结果空态
     const searchMarkup = renderToStaticMarkup(h(views.SearchView, { t, query: '合同', status: statusPayload }))
@@ -1317,12 +1368,13 @@ function runRealReactPass() {
     check(formMarkup.includes('t:mail.accountPasswordField'), '[真实渲染] 新增账户的密码字段应标为「密码」')
     check(!formMarkup.includes('t:mail.accountPassword\b'), '[真实渲染] 新增账户不应显示「改密码」')
 
-    check(kbMarkup.includes('▾'), '[真实渲染] 知识库分类应可折叠（有折叠箭头）')
-    check(kbMarkup.includes('aria-expanded="true"'), '[真实渲染] 知识库分类默认展开')
     check(kbMarkup.includes('t:mail.kbViewByType') && kbMarkup.includes('t:mail.kbViewByFolder'), '[真实渲染] 知识库应显示按类型分类与文件夹视图并行切换器')
+    check(kbMarkup.includes('t:mail.kbViewDetails') && kbMarkup.includes('t:mail.kbViewLarge') && kbMarkup.includes('t:mail.kbViewMedium') && kbMarkup.includes('t:mail.kbViewSmall'), '[真实渲染] 知识库右侧工具栏应支持详细信息与大/中/小图标 4 种视图切换')
+    check(kbMarkup.includes('t:mail.kbAiCollab'), '[真实渲染] 知识库右侧工具栏应有 AI 协作按钮')
+    check(kbMarkup.includes('t:mail.kbSelectAll'), '[真实渲染] 知识库右侧工具栏应有全选按钮')
 
     for (const key of ['kbSummaries', 'kbDocs', 'kbSheets', 'kbImages', 'kbCalendar', 'kbArchives', 'kbVideos', 'kbOther']) {
-      check(kbMarkup.includes(`t:mail.${key}`), `[真实渲染] 知识库缺少分类 ${key}`)
+      check(kbMarkup.includes(`t:mail.${key}`), `[真实渲染] 知识库左侧类型切换缺少 ${key}`)
     }
 
     const kbFolderMarkup = renderToStaticMarkup(
@@ -1332,6 +1384,7 @@ function runRealReactPass() {
         initialViewMode: 'folder',
         initialFolders: [
           { id: 'kbf_1', name: '重点项目合同', parentId: '', itemCount: 1 },
+          { id: 'kbf_1_sub', name: '补充协议', parentId: 'kbf_1', itemCount: 0 },
           { id: 'kbf_2', name: '财务发票', parentId: '', itemCount: 0 },
         ],
         initialFolderLinks: [{ folderId: 'kbf_1', itemKind: 'attachment', itemId: 'att_1' }],
@@ -1341,9 +1394,9 @@ function runRealReactPass() {
     )
     check(kbFolderMarkup.includes('data-kb-folder-view="true"'), '[真实渲染] 知识库文件夹视图应正常渲染')
     check(kbFolderMarkup.includes('t:mail.kbFolderAll') && kbFolderMarkup.includes('t:mail.kbFolderUnfiled'), '[真实渲染] 文件夹视图应包含全部资料与未归类')
-    check(kbFolderMarkup.includes('重点项目合同') && kbFolderMarkup.includes('财务发票'), '[真实渲染] 文件夹视图应列出自定义文件夹')
-    check(kbFolderMarkup.includes('t:mail.kbFolderCreate') && kbFolderMarkup.includes('t:mail.kbFolderRename'), '[真实渲染] 文件夹视图应有新建与重命名控件')
-    check(kbFolderMarkup.includes('t:mail.kbFolderAssignAdd') && kbFolderMarkup.includes('t:mail.kbFolderAssignMove'), '[真实渲染] 文件夹视图应有批量加入与移动按钮')
+    check(kbFolderMarkup.includes('重点项目合同') && kbFolderMarkup.includes('财务发票') && kbFolderMarkup.includes('t:mail.clickToExpand'), '[真实渲染] 文件夹视图应列出自定义文件夹树并显示可展开子文件夹箭头')
+    check(kbFolderMarkup.includes('t:mail.kbFolderCreate'), '[真实渲染] 文件夹视图应有新建文件夹控件')
+    check(kbFolderMarkup.includes('t:mail.kbMoveTo'), '[真实渲染] 文件夹视图工具栏应有「移动至」按钮')
     check(kbFolderMarkup.includes('合作协议.pdf') && kbFolderMarkup.includes('周会纪要'), '[真实渲染] 文件夹视图应同时展示附件与总结')
     check(kbFolderMarkup.includes('draggable="true"'), '[真实渲染] 知识库条目应支持拖拽归类')
 
@@ -1446,27 +1499,25 @@ function runRealReactPass() {
       '[内嵌图] hasUnresolvedInlineImages 应识别 cid: 与相对路径 Content-Location 引用且排除 data:/https:',
     )
 
+    const autoTriageStatus = {
+      ...statusPayload,
+      autoTriage: {
+        enabled: true,
+        scheduleId: 'sched-inbox-01',
+        attached: true,
+        minIntervalMs: 120_000,
+        submittedCount: 4,
+        lastSubmittedAt: '2026-12-01T00:00:00Z',
+        lastError: 'SOURCE_TASK_BUSY: task busy',
+      },
+    }
     const settingsAutoTriage = renderToStaticMarkup(
-      h(views.SettingsView, {
-        t,
-        status: {
-          ...statusPayload,
-          autoTriage: {
-            enabled: true,
-            scheduleId: 'sched-inbox-01',
-            attached: true,
-            minIntervalMs: 120_000,
-            submittedCount: 4,
-            lastSubmittedAt: '2026-12-01T00:00:00Z',
-            lastError: 'SOURCE_TASK_BUSY: task busy',
-          },
-        },
-      }),
+      h(views.SettingsView, { t, status: autoTriageStatus, initialCategory: 'ai' }),
     )
-    check(settingsAutoTriage.includes('t:mail.settingsAutoTriage'), '[真实渲染] 设置页应显示自动总结区块')
-    check(settingsAutoTriage.includes('sched-inbox-01'), '[真实渲染] 设置页应回显 Schedule 任务 ID')
-    check(settingsAutoTriage.includes('t:mail.autoTriageAttached'), '[真实渲染] 设置页应显示已挂载 Schedule 状态')
-    check(settingsAutoTriage.includes('SOURCE_TASK_BUSY'), '[真实渲染] 设置页应展示最近一次 Schedule 拒绝/错误')
+    check(settingsAutoTriage.includes('t:mail.settingsAutoTriage'), '[真实渲染] 设置页 AI 分类应显示自动总结区块')
+    check(settingsAutoTriage.includes('sched-inbox-01'), '[真实渲染] 设置页 AI 分类应回显 Schedule 任务 ID')
+    check(settingsAutoTriage.includes('t:mail.autoTriageAttached'), '[真实渲染] 设置页 AI 分类应显示已挂载 Schedule 状态')
+    check(settingsAutoTriage.includes('SOURCE_TASK_BUSY'), '[真实渲染] 设置页 AI 分类应展示最近一次 Schedule 拒绝/错误')
 
     // 内联 Agent 协作栏：快捷芯片、会话状态与「打开完整会话」按钮
     check(agentMarkup.includes('t:mail.agentChipSummarize'), '[真实渲染] Agent 区应显示快捷指令芯片（总结）')
@@ -1542,14 +1593,22 @@ function runRealReactPass() {
         { value: sampleModelCtx },
         h(views.SettingsView, {
           t,
+          initialCategory: 'ai',
           status: { ...statusPayload, defaultModel: sampleModelCtx.defaultModel },
         }),
       ),
     )
-    check(settingsWithModels.includes('data-settings-default-model="true"'), '[真实渲染] 设置页应渲染默认模型配置区')
-    check(settingsWithModels.includes('data-mail-default-model-select="true"'), '[真实渲染] 设置页应渲染默认模型下拉框')
+    check(settingsWithModels.includes('data-settings-default-model="true"'), '[真实渲染] 设置页 AI 分类应渲染默认模型配置区')
+    check(settingsWithModels.includes('data-mail-default-model-select="true"'), '[真实渲染] 设置页 AI 分类应渲染默认模型下拉框')
     check(settingsWithModels.includes('<optgroup label="DeepSeek">') && settingsWithModels.includes('Claude Sonnet 4'), '[真实渲染] 设置页默认模型下拉框应按提供方分组展示模型')
     check(settingsWithModels.includes('data-mail-default-reasoning-select="true"'), '[真实渲染] 选中支持推理深度的模型时应显示推理深度下拉框')
+    check(
+      settingsWithModels.includes('data-settings-tool-mode="true"') &&
+        settingsWithModels.includes('data-mail-tool-mode-select="true"') &&
+        settingsWithModels.includes('t:mail.toolModeCompact') &&
+        settingsWithModels.includes('t:mail.toolModeFull'),
+      '[真实渲染] 设置页 AI 分类应渲染 Agent 工具注入模式切换器（compact/full）',
+    )
 
     const agentWithModels = renderToStaticMarkup(
       h(
@@ -1578,9 +1637,46 @@ function runRealReactPass() {
     check(views.resolveThemeMode({ active: { colorScheme: 'dark' }, resolved: 'light' }) === 'dark', '[主题] 应优先读取 active.colorScheme=dark')
     check(views.resolveThemeMode({ resolved: 'light' }) === 'light', '[主题] 无 active 字段时应回退到 resolved')
 
-    // SettingsView 4 格 Bento 状态卡 + AutoTriageField role="switch"
-    check(settingsAutoTriage.includes('data-settings-bento="true"'), '[真实渲染] 设置页应渲染 4 格 Bento 运行状态卡')
+    // SettingsView 4 格 Bento 状态卡（系统状态分类）+ AutoTriageField role="switch"（AI 模型分类）
+    const settingsStatusBento = renderToStaticMarkup(
+      h(views.SettingsView, { t, status: autoTriageStatus, initialCategory: 'status' }),
+    )
+    check(settingsStatusBento.includes('data-settings-bento="true"'), '[真实渲染] 设置页系统状态分类应渲染 4 格 Bento 运行状态卡')
     check(settingsAutoTriage.includes('role="switch"') && settingsAutoTriage.includes('aria-checked="true"'), '[真实渲染] AutoTriage 开关应使用 role="switch" 与 aria-checked')
+
+    // ContactCardPopover 发件人名片浮窗：外域提示 + 查看往来邮件 + 写信/拉黑/添加联系人三栏动作
+    const contactCardHtml = renderToStaticMarkup(
+      h(views.ContactCardPopover, {
+        t,
+        rawAddress: '王总 <wang@partner.io>',
+        accountAddress: 'me@company.com',
+        onClose: () => {},
+      }),
+    )
+    check(contactCardHtml.includes('data-contact-card-popover="true"'), '[真实渲染] ContactCardPopover 应正常渲染')
+    check(contactCardHtml.includes('王总') && contactCardHtml.includes('wang@partner.io'), '[真实渲染] 名片浮窗应显示姓名与邮箱')
+    check(contactCardHtml.includes('t:mail.cardExternalWarning'), '[真实渲染] 外域发件人名片应显示外域提示')
+    check(
+      contactCardHtml.includes('t:mail.cardViewHistory') &&
+        contactCardHtml.includes('t:mail.cardCompose') &&
+        contactCardHtml.includes('t:mail.cardBlock') &&
+        contactCardHtml.includes('t:mail.cardAddContact'),
+      '[真实渲染] 名片浮窗应具备查看往来邮件、写信、拉黑、添加联系人功能',
+    )
+
+    // LeftSidebar 折叠大图标精简侧栏（Icon Rail）
+    const collapsedSidebarHtml = renderToStaticMarkup(
+      h(views.LeftSidebar, {
+        t,
+        status: { ...statusPayload, accounts: twoAccounts, counters: { ...statusPayload.counters, unread: 7 } },
+        tab: 'inbox',
+        collapsed: true,
+        onToggleCollapse: () => {},
+      }),
+    )
+    check(collapsedSidebarHtml.includes('dm-sidebar-collapsed') && collapsedSidebarHtml.includes('data-sidebar-collapsed="true"'), '[真实渲染] 侧栏收起态应应用 dm-sidebar-collapsed 类')
+    check(collapsedSidebarHtml.includes('dm-sidebar-rail-compose') && collapsedSidebarHtml.includes('dm-sidebar-rail-badge') && collapsedSidebarHtml.includes('>7<'), '[真实渲染] 收起态应显示圆形写信按钮与收件箱未读角标')
+    check(collapsedSidebarHtml.includes('dm-sidebar-rail-divider') && collapsedSidebarHtml.includes('t:mail.sidebarExpand'), '[真实渲染] 收起态应包含分组分隔线与展开按钮')
 
     // ApprovalsRail 受控抽屉：关闭时不占阅读宽度，展开时不带硬编码十六进制色值
     const closedRail = renderToStaticMarkup(h(views.ApprovalsRail, { t, status: statusPayload, open: false, onClose: () => {} }))
@@ -2634,6 +2730,43 @@ async function runNativeConversationPass() {
         attachChips.map((c) => c.label).join('|') === '总结邮件|生成回复|提取待办与时间|查历史往来|解析附件要点',
         `[悬浮泡泡] 带附件邮件应自动追加「解析附件要点」泡泡，实际 ${attachChips.map((c) => c.label).join('|')}`,
       )
+    }
+
+    // 6) 知识库 AI 协作自动投递选中文件至 DSH 原生输入框（addReferences）
+    {
+      const addedRefs = []
+      const kbCtx = {
+        get: (name) => {
+          if (name === 'sessions') {
+            return { scope: (sid) => (sid === 'sess_kb_1' ? { id: sid } : null) }
+          }
+          if (name === 'conversation') {
+            return {
+              input: {
+                for: () => ({
+                  addReferences: (refs) => addedRefs.push(...refs),
+                }),
+              },
+            }
+          }
+          return null
+        },
+      }
+      const kbActions = views.createHostActions(kbCtx, views.createBadgeStore(), views.createMailDockStore())
+      const attached = await kbActions.attachFilesToNativeInput('sess_kb_1', [
+        { kind: 'file', id: 'att_1', path: '/tmp/a.pdf', name: 'a.pdf' },
+        { kind: 'file', id: 'att_2', path: '/tmp/b.xlsx', name: 'b.xlsx' },
+      ])
+      check(
+        attached &&
+          attached.ok === true &&
+          attached.count === 2 &&
+          addedRefs.length === 2 &&
+          addedRefs[0].ref === '@/tmp/a.pdf' &&
+          addedRefs[1].label === 'b.xlsx',
+        `[知识库 AI 协作] attachFilesToNativeInput 应把选中文件路径自动投入 DSH 输入框，实际 attached=${JSON.stringify(attached)} refs=${JSON.stringify(addedRefs)}`,
+      )
+      kbActions.dispose()
     }
 
     // dispose 释放空白槽位、清空 dockStore 并回收热池
