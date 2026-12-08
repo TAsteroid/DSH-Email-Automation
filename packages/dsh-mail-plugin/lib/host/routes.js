@@ -36,6 +36,7 @@ export function registerMailRoutes({
   defaultModelConfig,
   setDefaultModelConfig,
   setUiState,
+  setSessionContext,
   log,
   markNotReady,
 }) {
@@ -710,6 +711,15 @@ export function registerMailRoutes({
       if (typeof body.workspaceId === 'string') params.workspaceId = body.workspaceId
       if (typeof body.title === 'string') params.title = body.title
       return requireCoreResult(await callCore('contactSession.set', params))
+    })
+
+    // ---- 按 DSH Session 同步当前邮件/联系人上下文（供宿主 systemPrompt.context 动态注入）----
+    route('/sessions/context', async (body) => {
+      const sessionId = requireText(body.sessionId, 'sessionId')
+      if (typeof setSessionContext !== 'function') {
+        return { sessionId, active: false }
+      }
+      return setSessionContext({ ...body, sessionId })
     })
 
     // ---- 维护：附件路径重定位（切库后修复历史记录）--------------------------

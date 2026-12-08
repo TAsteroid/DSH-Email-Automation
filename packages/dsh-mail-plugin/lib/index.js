@@ -168,6 +168,82 @@ export function apply(ctx, config) {
     return { ...uiState }
   }
 
+  /** 按 DSH Session 维护的当前邮件/联系人动态上下文（供原生嵌入式输入框自动注入 systemPrompt.context）。 */
+  const MAX_SESSION_CONTEXTS = 100
+  const sessionContexts = new Map()
+  const clampText = (value, maxLen) => {
+    if (typeof value !== 'string') return ''
+    const trimmed = value.trim()
+    return trimmed.length > maxLen ? `${trimmed.slice(0, maxLen)}…` : trimmed
+  }
+  const setSessionContext = (payload) => {
+    const sessionId = typeof payload?.sessionId === 'string' ? payload.sessionId.trim() : ''
+    if (!sessionId) return { sessionId: '', active: false }
+    if (payload?.clear === true) {
+      sessionContexts.delete(sessionId)
+      return { sessionId, active: false }
+    }
+    const kind = payload?.kind === 'contact' ? 'contact' : 'message'
+    const entry = {
+      sessionId,
+      kind,
+      messageId: clampText(payload?.messageId, 200),
+      accountId: clampText(payload?.accountId, 200),
+      subject: clampText(payload?.subject, 500),
+      fromAddr: clampText(payload?.fromAddr, 300),
+      toAddr: clampText(payload?.toAddr, 500),
+      date: clampText(payload?.date, 100),
+      contactEmail: clampText(payload?.contactEmail, 300),
+      contactName: clampText(payload?.contactName, 200),
+      snippet: clampText(payload?.snippet, 3000),
+      updatedAt: new Date().toISOString(),
+    }
+    sessionContexts.delete(sessionId)
+    sessionContexts.set(sessionId, entry)
+    while (sessionContexts.size > MAX_SESSION_CONTEXTS) {
+      const oldest = sessionContexts.keys().next().value
+      if (oldest === undefined) break
+      sessionContexts.delete(oldest)
+    }
+    return { sessionId, active: true, kind, updatedAt: entry.updatedAt }
+  }
+  const formatSessionMailContext = (sessionId) => {
+    if (typeof sessionId !== 'string' || !sessionId) return ''
+    const entry = sessionContexts.get(sessionId)
+    if (!entry) return ''
+    if (entry.kind === 'contact') {
+      const lines = [
+        '[DSH Mail Active Contact Context]',
+        'The user is collaborating with you inside the DSH Mail workspace about the following contact:',
+      ]
+      if (entry.contactName) lines.push(`- name: ${entry.contactName}`)
+      if (entry.contactEmail) lines.push(`- email: ${entry.contactEmail}`)
+      if (entry.accountId) lines.push(`- accountId: ${entry.accountId}`)
+      if (entry.snippet) lines.push('', 'Details:', entry.snippet)
+      lines.push(
+        '',
+        'When the user refers to "this contact" or asks about history, drafting an email, or follow-ups, use this contact directly and call `mail_search` or `mail_list_messages` as needed.',
+      )
+      return lines.join('\n')
+    }
+    const lines = [
+      '[DSH Mail Active Email Context]',
+      'The user is viewing and collaborating with you inside the DSH Mail workspace on the following email:',
+    ]
+    if (entry.messageId) lines.push(`- messageId: ${entry.messageId}`)
+    if (entry.accountId) lines.push(`- accountId: ${entry.accountId}`)
+    if (entry.subject) lines.push(`- subject: ${entry.subject}`)
+    if (entry.fromAddr) lines.push(`- from: ${entry.fromAddr}`)
+    if (entry.toAddr) lines.push(`- to: ${entry.toAddr}`)
+    if (entry.date) lines.push(`- date: ${entry.date}`)
+    if (entry.snippet) lines.push('', 'Excerpt:', entry.snippet)
+    lines.push(
+      '',
+      'When the user refers to "this email" or asks to summarize, draft a reply, or extract action items, use this email directly. For full body, thread history, or attachments, call `mail_triage_context` or `mail_read_message` with the `messageId` above.',
+    )
+    return lines.join('\n')
+  }
+
   const syncHelpers = createSyncHelpers({
     getCore: () => core,
     ensureCore,
@@ -350,11 +426,36 @@ export function apply(ctx, config) {
     defaultModelConfig,
     setDefaultModelConfig,
     setUiState,
+    setSessionContext,
     log,
     markNotReady: () => {
       ready = false
     },
   })
+
+  // 3b) 可选挂载 DSH systemPrompt 动态上下文：仅为邮件工作区绑定的 Session 注入当前邮件/联系人元数据，
+  // 其它普通 DSH 会话返回空串（零 token 成本、零干扰），且 interpolate: false 避免主题中的 {{...}} 报错。
+  if (typeof ctx.inject === 'function') {
+    try {
+      ctx.inject(['systemPrompt'], (scope) => {
+        const sp = scope?.systemPrompt
+        if (!sp || typeof sp.context !== 'function') return
+        scope.effect(
+          () =>
+            sp.context({
+              name: 'dsh-mail:active-context',
+              order: 5000,
+              required: true,
+              interpolate: false,
+              text: (assembleCtx) => formatSessionMailContext(assembleCtx?.session?.id),
+            }),
+          'mail: session dynamic context',
+        )
+      })
+    } catch (error) {
+      log(`systemPrompt dynamic context skipped: ${error?.message ?? error}`)
+    }
+  }
 
   // SSE 心跳：定期发注释行，保持连接并探测断线
   ctx.effect(() => {
