@@ -1237,6 +1237,27 @@ class Store:
             )
         return folders
 
+    def list_all_folders(self) -> dict[str, list[dict]]:
+        """Return cached folders grouped by ``account_id``."""
+        rows = self._conn.execute(
+            "SELECT account_id, name, delimiter, flags FROM folders ORDER BY account_id ASC, id ASC"
+        ).fetchall()
+        grouped: dict[str, list[dict]] = {}
+        for row in rows:
+            try:
+                flags = json.loads(row["flags"]) if row["flags"] else []
+            except json.JSONDecodeError:
+                flags = []
+            acc_id = str(row["account_id"])
+            grouped.setdefault(acc_id, []).append(
+                {
+                    "name": row["name"],
+                    "delimiter": row["delimiter"],
+                    "flags": list(flags),
+                }
+            )
+        return grouped
+
     def count_folders(self) -> int:
         row = self._conn.execute("SELECT COUNT(*) AS n FROM folders").fetchone()
         return int(row["n"])
@@ -2089,6 +2110,22 @@ class Store:
             for row in rows
             if int(row["n"]) > 0
         }
+
+    def count_unread_by_folder(self) -> dict[str, dict[str, int]]:
+        """Return unread counts grouped as ``{account_id: {folder: count}}``."""
+        rows = self._conn.execute(
+            "SELECT account_id, folder, COUNT(*) AS n FROM messages "
+            "WHERE seen = 0 GROUP BY account_id, folder"
+        ).fetchall()
+        grouped: dict[str, dict[str, int]] = {}
+        for row in rows:
+            count = int(row["n"])
+            if count <= 0:
+                continue
+            acc_id = str(row["account_id"])
+            folder = str(row["folder"])
+            grouped.setdefault(acc_id, {})[folder] = count
+        return grouped
 
     def list_unread_messages(
         self,

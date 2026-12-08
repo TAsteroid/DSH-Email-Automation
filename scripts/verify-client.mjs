@@ -1678,6 +1678,138 @@ function runRealReactPass() {
     check(collapsedSidebarHtml.includes('dm-sidebar-rail-compose') && collapsedSidebarHtml.includes('dm-sidebar-rail-badge') && collapsedSidebarHtml.includes('>7<'), '[真实渲染] 收起态应显示圆形写信按钮与收件箱未读角标')
     check(collapsedSidebarHtml.includes('dm-sidebar-rail-divider') && collapsedSidebarHtml.includes('t:mail.sidebarExpand'), '[真实渲染] 收起态应包含分组分隔线与展开按钮')
 
+    // 动态邮箱文件夹分类、嵌套树构造与侧栏可折叠「其它文件夹」渲染
+    {
+      const sampleRawFolders = [
+        { name: 'INBOX', delimiter: '/', flags: [] },
+        { name: '发件箱', delimiter: '/', flags: ['\\Sent'] },
+        { name: 'Drafts', delimiter: '/', flags: ['\\Drafts'] },
+        { name: 'Deleted Messages', delimiter: '/', flags: ['\\Trash'] },
+        { name: 'Spam', delimiter: '/', flags: ['\\Junk'] },
+        { name: '[Gmail]', delimiter: '/', flags: ['\\Noselect'] },
+        { name: '[Gmail]/All Mail', delimiter: '/', flags: ['\\All'] },
+        { name: '[Gmail]/Starred', delimiter: '/', flags: ['\\Flagged'] },
+        { name: '所有邮件', delimiter: '/', flags: [] },
+        { name: 'EmptyContainer', delimiter: '/', flags: ['\\Noselect'] },
+        { name: 'Archive', delimiter: '/', flags: ['\\Archive'] },
+        { name: '客户/华东', delimiter: '/', flags: [] },
+        { name: '客户/华南', delimiter: '/', flags: [] },
+      ]
+      const classified = views.classifyMailboxFolders(sampleRawFolders)
+      check(
+        classified.system.sent === '发件箱' && classified.system.junk === 'Spam',
+        `[动态文件夹] classifyMailboxFolders 应按 SPECIAL-USE 识别系统目录，实际 ${JSON.stringify(classified.system)}`,
+      )
+      const customNames = classified.customFolders.map((f) => f.name)
+      check(
+        !customNames.includes('[Gmail]/All Mail') &&
+          !customNames.includes('所有邮件') &&
+          !customNames.includes('发件箱') &&
+          customNames.includes('Archive') &&
+          customNames.includes('客户/华东'),
+        `[动态文件夹] 应过滤 \\All 与 5 大系统目录并保留自定义文件夹，实际 ${JSON.stringify(customNames)}`,
+      )
+      const tree = views.buildMailboxFolderTree(classified.customFolders)
+      const gmailNode = tree.find((n) => n.label === '[Gmail]')
+      const clientNode = tree.find((n) => n.label === '客户')
+      const archiveNode = tree.find((n) => n.label === 'Archive')
+      check(
+        Boolean(gmailNode) && !gmailNode.selectable && gmailNode.children.length === 1 && gmailNode.children[0].label === 'Starred' && gmailNode.children[0].icon === 'sparkles',
+        '[动态文件夹] buildMailboxFolderTree 应保留含子节点的 \\Noselect 父目录并为 \\Flagged 选配图标',
+      )
+      check(
+        !tree.some((n) => n.label === 'EmptyContainer'),
+        '[动态文件夹] buildMailboxFolderTree 应裁剪无子节点的 \\Noselect 空容器',
+      )
+      check(
+        Boolean(clientNode) && clientNode.children.length === 2 && Boolean(archiveNode) && archiveNode.icon === 'archive',
+        '[动态文件夹] 应按 delimiter 构造多级树并为 \\Archive 选配归档图标',
+      )
+
+      const dynamicStatus = {
+        ...statusPayload,
+        accounts: twoAccounts,
+        foldersByAccount: {
+          a1: sampleRawFolders,
+          a2: [
+            { name: 'INBOX', delimiter: '/', flags: [] },
+            { name: '财务报销', delimiter: '/', flags: [] },
+          ],
+        },
+        counters: {
+          ...statusPayload.counters,
+          unread: 5,
+          unreadByFolder: {
+            a1: { '客户/华东': 4 },
+            a2: { 财务报销: 2 },
+          },
+        },
+      }
+      const expandedOtherFoldersHtml = renderToStaticMarkup(
+        h(views.LeftSidebar, {
+          t,
+          status: dynamicStatus,
+          tab: 'customFolder',
+          activeCustomFolder: { accountId: 'a1', folderName: '客户/华东', label: '华东', icon: 'folder' },
+          onRefreshFolders: () => {},
+        }),
+      )
+      check(
+        expandedOtherFoldersHtml.includes('data-mail-other-folders="true"') &&
+          expandedOtherFoldersHtml.includes('t:mail.navGroupOtherFolders') &&
+          expandedOtherFoldersHtml.includes('t:mail.refreshFolders'),
+        '[真实渲染] 侧栏应渲染可折叠「其它文件夹」分组与刷新按钮',
+      )
+      check(
+        expandedOtherFoldersHtml.includes('data-custom-folder="客户/华东"') &&
+          expandedOtherFoldersHtml.includes('Archive') &&
+          expandedOtherFoldersHtml.includes('财务报销') &&
+          !expandedOtherFoldersHtml.includes('All Mail') &&
+          expandedOtherFoldersHtml.includes('>4<') &&
+          expandedOtherFoldersHtml.includes('>2<'),
+        '[真实渲染] 「其它文件夹」应列出各账户自定义文件夹树与未读角标并隐藏 All Mail',
+      )
+
+      const collapsedOtherFoldersHtml = renderToStaticMarkup(
+        h(views.LeftSidebar, {
+          t,
+          status: dynamicStatus,
+          tab: 'customFolder',
+          collapsed: true,
+          onToggleCollapse: () => {},
+        }),
+      )
+      check(
+        collapsedOtherFoldersHtml.includes('data-mail-other-folders-rail="true"') && collapsedOtherFoldersHtml.includes('>6<'),
+        '[真实渲染] 收起精简侧栏应显示「其它文件夹」汇总图标与总未读角标（4+2=6）',
+      )
+
+      const customTopBarHtml = renderToStaticMarkup(
+        h(views.TopBar, {
+          t,
+          status: dynamicStatus,
+          tab: 'customFolder',
+          activeCustomFolder: { accountId: 'a1', folderName: '客户/华东', label: '华东', icon: 'folder' },
+        }),
+      )
+      check(customTopBarHtml.includes('华东'), '[真实渲染] TopBar 应展示当前选中的自定义文件夹名称')
+
+      const customFolderViewHtml = renderToStaticMarkup(
+        h(views.MailFolderView, {
+          t,
+          status: dynamicStatus,
+          storageKey: 'customFolder',
+          exactFolder: '客户/华东',
+          fixedAccountId: 'a1',
+          titleKey: 'navGroupOtherFolders',
+          emptyHintKey: 'customFolderEmptyHint',
+          composeMode: 'reply',
+          agentChat: true,
+        }),
+      )
+      check(customFolderViewHtml.includes('客户/华东'), '[真实渲染] MailFolderView 应支持 exactFolder 直接渲染自定义文件夹标题')
+    }
+
     // ApprovalsRail 受控抽屉：关闭时不占阅读宽度，展开时不带硬编码十六进制色值
     const closedRail = renderToStaticMarkup(h(views.ApprovalsRail, { t, status: statusPayload, open: false, onClose: () => {} }))
     check(closedRail === '', '[真实渲染] 审批抽屉关闭时不应占据布局宽度')

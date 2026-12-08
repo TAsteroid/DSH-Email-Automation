@@ -479,6 +479,7 @@ export function apply(ctx, config) {
       },
       accounts: (accounts.available && accounts.value?.accounts) || [],
       accountsError: accounts.available ? null : accounts.reason,
+      foldersByAccount: (sync.available && sync.value?.foldersByAccount) || {},
       approvals: {
         pending: decorateApprovals(approvals.available ? approvals.value?.pending : [], drafts),
         history: decorateApprovals(approvals.available ? approvals.value?.history : [], drafts),
@@ -611,8 +612,12 @@ export function apply(ctx, config) {
       const syncRes = await syncHelpers.syncAllAccounts({ auto: true })
       const entries = Array.isArray(syncRes?.accounts) ? syncRes.accounts : []
       const totalStored = entries.reduce((sum, item) => sum + (Number(item?.stored) || 0), 0)
-      if (totalStored > 0) {
-        broadcastSse('mail', { event: 'mail.synced', stored: totalStored })
+      if (totalStored > 0 || syncRes?.foldersChanged) {
+        broadcastSse('mail', {
+          event: totalStored > 0 ? 'mail.synced' : 'folders.changed',
+          stored: totalStored,
+          foldersChanged: Boolean(syncRes?.foldersChanged),
+        })
         for (const item of entries) {
           const stored = Number(item?.stored) || 0
           if (stored > 0 && /^INBOX$/i.test(String(item?.folder || ''))) {

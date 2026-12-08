@@ -841,6 +841,10 @@ window.__ModuleLoader__.load({
         toolModeFull: '完整模式 · 25 个独立工具',
         toolModeHint: '精简模式仅注入 mail_help、mail_call 与独立发信审批工具（mail_request_approval / mail_send_draft），大幅减少非邮件会话的上下文占用；切换后将自动重载插件生效。',
         toolModeSaved: '已保存工具注入模式',
+        // 动态邮箱文件夹
+        navGroupOtherFolders: '其它文件夹',
+        refreshFolders: '刷新文件夹列表',
+        customFolderEmptyHint: '该文件夹暂无邮件，可点击右上角刷新同步。',
       },
       en: {
         nav: 'Mail',
@@ -1355,6 +1359,10 @@ window.__ModuleLoader__.load({
         toolModeFull: 'Full · 25 standalone tools',
         toolModeHint: 'Compact mode registers only mail_help, mail_call, and standalone send-approval tools (mail_request_approval / mail_send_draft), cutting tool schema context by ~80%; reloads automatically after saving.',
         toolModeSaved: 'Tool injection mode saved',
+        // Dynamic mailbox folders
+        navGroupOtherFolders: 'Other folders',
+        refreshFolders: 'Refresh folders',
+        customFolderEmptyHint: 'No messages in this folder yet. Click refresh to sync.',
       },
     }
 
@@ -5912,6 +5920,138 @@ window.__ModuleLoader__.load({
       return names
     }
 
+    const SYSTEM_FOLDER_SPECS = [
+      { id: 'inbox', flag: '', pattern: /^INBOX$/i },
+      { id: 'sent', flag: '\\sent', pattern: /sent|已发送|发件箱/i },
+      { id: 'draftsMail', flag: '\\drafts', pattern: /draft|草稿/i },
+      { id: 'deleted', flag: '\\trash', pattern: /deleted|trash|已删除|废纸/i },
+      { id: 'junk', flag: '\\junk', pattern: /junk|spam|垃圾/i },
+    ]
+    const ALL_MAIL_FOLDER_RE = /^(?:\[gmail\]\/)?(?:all mail|所有邮件|全部邮件)$/i
+
+    function folderHasFlag(folder, flagName) {
+      if (!folder || !Array.isArray(folder.flags) || !flagName) return false
+      const target = String(flagName).toLowerCase()
+      return folder.flags.some((f) => String(f || '').trim().toLowerCase() === target)
+    }
+
+    function folderIconForFlags(flags) {
+      const list = Array.isArray(flags) ? flags.map((f) => String(f || '').trim().toLowerCase()) : []
+      if (list.includes('\\archive')) return 'archive'
+      if (list.includes('\\flagged') || list.includes('\\important')) return 'sparkles'
+      return 'folder'
+    }
+
+    /** 将单个账户的 IMAP 文件夹列表归类为 5 个默认系统槽位与「其它文件夹」（自动隐藏 \All 聚合目录）。 */
+    function classifyMailboxFolders(rawFolders) {
+      const list = Array.isArray(rawFolders) ? rawFolders : []
+      const normalized = []
+      const seen = new Set()
+      for (const item of list) {
+        if (typeof item === 'string') {
+          const name = item.trim()
+          if (name && !seen.has(name)) {
+            seen.add(name)
+            normalized.push({ name, delimiter: '', flags: [] })
+          }
+          continue
+        }
+        if (!item || typeof item !== 'object') continue
+        const name = String(item.name || '').trim()
+        if (!name || seen.has(name)) continue
+        seen.add(name)
+        normalized.push({
+          name,
+          delimiter: typeof item.delimiter === 'string' ? item.delimiter : '',
+          flags: Array.isArray(item.flags) ? item.flags.map((f) => String(f || '').trim()).filter(Boolean) : [],
+        })
+      }
+
+      const system = {}
+      const systemNames = new Set()
+      for (const spec of SYSTEM_FOLDER_SPECS) {
+        const selectable = normalized.filter((f) => !folderHasFlag(f, '\\noselect'))
+        const hit =
+          (spec.flag ? selectable.find((f) => folderHasFlag(f, spec.flag)) : null) ||
+          selectable.find((f) => spec.pattern.test(f.name))
+        if (hit) {
+          system[spec.id] = hit.name
+          systemNames.add(hit.name)
+        }
+      }
+
+      const customFolders = normalized.filter((folder) => {
+        if (systemNames.has(folder.name)) return false
+        if (folderHasFlag(folder, '\\all') || ALL_MAIL_FOLDER_RE.test(folder.name)) return false
+        return true
+      })
+
+      return { system, customFolders }
+    }
+
+    /** 按 IMAP delimiter 将「其它文件夹」构造成嵌套树，并裁剪无可选子节点的 \Noselect 空容器。 */
+    function buildMailboxFolderTree(customFolders) {
+      const list = Array.isArray(customFolders) ? customFolders : []
+      const roots = []
+      const byPath = new Map()
+
+      const ensureNode = (fullPath, label, meta) => {
+        const existing = byPath.get(fullPath)
+        if (existing) {
+          if (meta) {
+            existing.flags = meta.flags
+            existing.selectable = !folderHasFlag(meta, '\\noselect')
+            existing.icon = folderIconForFlags(meta.flags)
+          }
+          return existing
+        }
+        const node = {
+          id: fullPath,
+          fullName: fullPath,
+          label,
+          flags: meta ? meta.flags : [],
+          selectable: meta ? !folderHasFlag(meta, '\\noselect') : false,
+          icon: meta ? folderIconForFlags(meta.flags) : 'folder',
+          children: [],
+        }
+        byPath.set(fullPath, node)
+        return node
+      }
+
+      for (const folder of list) {
+        const name = String(folder && folder.name ? folder.name : '').trim()
+        if (!name) continue
+        const delim = typeof folder.delimiter === 'string' && folder.delimiter.length > 0 ? folder.delimiter : ''
+        const parts = delim && name.includes(delim) ? name.split(delim).filter(Boolean) : [name]
+        let parentNode = null
+        let accPath = ''
+        for (let i = 0; i < parts.length; i += 1) {
+          const seg = parts[i]
+          accPath = i === 0 ? seg : `${accPath}${delim}${seg}`
+          const isLeaf = i === parts.length - 1
+          const existed = byPath.has(accPath)
+          const node = ensureNode(accPath, seg, isLeaf ? folder : null)
+          if (!existed) {
+            if (parentNode) parentNode.children.push(node)
+            else roots.push(node)
+          }
+          parentNode = node
+        }
+      }
+
+      const prune = (nodes) => {
+        const kept = []
+        for (const node of nodes) {
+          const children = prune(node.children)
+          if (!node.selectable && children.length === 0) continue
+          kept.push({ ...node, children })
+        }
+        return kept
+      }
+
+      return prune(roots)
+    }
+
     /** 拉取指定账户（或全部账户 / 选中邮件所属账户）的可移动 IMAP 文件夹名称列表。 */
     function useAccountFolders(accountId, accounts, preferredAccountId = '') {
       const [folders, setFolders] = React.useState([])
@@ -9043,11 +9183,28 @@ window.__ModuleLoader__.load({
     const FOLDER_AUTO_SYNC_COOLDOWN_MS = 30_000
     const folderAutoSyncAt = new Map()
 
-    function MailFolderView({ t, status, storageKey, folderFlag = '', folderPattern, titleKey, emptyHintKey, composeMode, agentChat, onRefresh, syncTick = 0, accountId, onSelectAccount }) {
+    function MailFolderView({
+      t,
+      status,
+      storageKey,
+      folderFlag = '',
+      folderPattern,
+      exactFolder = '',
+      fixedAccountId = '',
+      titleKey,
+      emptyHintKey,
+      composeMode,
+      agentChat,
+      onRefresh,
+      syncTick = 0,
+      accountId,
+      onSelectAccount,
+    }) {
       const accounts = (status && status.accounts) || []
-      // 跟着账户栏的选择走：选中某账户时用它发现/同步文件夹，否则退回第一个
-      const account = (accountId ? accounts.find((item) => item.id === accountId) : null) || accounts[0] || null
-      const [folder, setFolder] = React.useState(null)
+      const effectiveAccountId = fixedAccountId || accountId || ''
+      // 跟着账户栏或指定自定义文件夹所属账户走；否则退回第一个
+      const account = (effectiveAccountId ? accounts.find((item) => item.id === effectiveAccountId) : null) || accounts[0] || null
+      const [folder, setFolder] = React.useState(() => exactFolder || null)
       const [messages, setMessages] = React.useState([])
       const [selectedId, setSelectedId] = React.useState(null)
       const [detail, setDetail] = React.useState(null)
@@ -9060,7 +9217,7 @@ window.__ModuleLoader__.load({
       const [restoring, setRestoring] = React.useState(false)
       const [bulkBusy, setBulkBusy] = React.useState(false)
       const selection = useSelection()
-      const folders = useAccountFolders(accountId || (account && account.id) || '', accounts)
+      const folders = useAccountFolders(effectiveAccountId || (account && account.id) || '', accounts)
 
       const bulkDelete = async () => {
         if (selection.count === 0 || bulkBusy) return
@@ -9171,14 +9328,14 @@ window.__ModuleLoader__.load({
           if (!account || !targetFolder) return
           try {
             const params = { folder: targetFolder, limit: 100 }
-            if (accountId) params.accountId = accountId
+            if (effectiveAccountId) params.accountId = effectiveAccountId
             const value = await call('/messages', params)
             setMessages((value && value.messages) || [])
           } catch (error) {
             setNote(error.message)
           }
         },
-        [account, accountId],
+        [account, effectiveAccountId],
       )
 
       React.useEffect(() => {
@@ -9188,6 +9345,11 @@ window.__ModuleLoader__.load({
             setNote(t('folderMissing'))
             return
           }
+          if (exactFolder) {
+            setNote(null)
+            setFolder(exactFolder)
+            return
+          }
           try {
             const value = await call('/folders', { accountId: account.id })
             const list = value.folders || []
@@ -9195,7 +9357,7 @@ window.__ModuleLoader__.load({
             const found =
               (targetFlag
                 ? list.find((item) => Array.isArray(item.flags) && item.flags.some((f) => String(f || '').toLowerCase() === targetFlag))
-                : null) || list.find((item) => folderPattern.test(item.name || ''))
+                : null) || (folderPattern ? list.find((item) => folderPattern.test(item.name || '')) : null)
             if (cancelled) return
             if (!found) {
               setNote(t('folderMissing'))
@@ -9211,7 +9373,7 @@ window.__ModuleLoader__.load({
         return () => {
           cancelled = true
         }
-      }, [account, folderFlag])
+      }, [account, folderFlag, exactFolder])
 
       React.useEffect(() => {
         if (folder) void load(folder)
@@ -9310,11 +9472,16 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const items = messages.map((message) => ({
-        id: message.id,
-        title: message.subject || t('noSubject'),
-        meta: `${message.toAddr || ''} · ${message.date || ''}`,
-      }))
+      const isOutgoingFolder = storageKey === 'sent' || storageKey === 'draftsMail'
+      const items = messages.map((message) => {
+        const party = isOutgoingFolder ? message.toAddr || message.fromAddr || '' : message.fromAddr || message.toAddr || ''
+        return {
+          id: message.id,
+          title: message.subject || t('noSubject'),
+          meta: `${party} · ${message.date || ''}`,
+          unread: message.seen === false,
+        }
+      })
       const groups = [{ id: storageKey, title: folder || t(titleKey), items }]
 
       const content = h(SplitPane, {
@@ -13961,6 +14128,10 @@ window.__ModuleLoader__.load({
       status,
       tab,
       onSelectTab,
+      activeCustomFolder = null,
+      onSelectCustomFolder,
+      onRefreshFolders,
+      refreshingFolders = false,
       accountId,
       onSelectAccount,
       onCompose,
@@ -13979,13 +14150,41 @@ window.__ModuleLoader__.load({
         : t('coreState')
       const coreTitle = core && core.error ? `${core.error.code}: ${core.error.message}` : core ? core.dbPath : ''
       const unreadByAccount = status && status.counters && status.counters.unreadByAccount
+      const unreadByFolder = (status && status.counters && status.counters.unreadByFolder) || {}
+      const foldersByAccount = (status && status.foldersByAccount) || {}
       const unreadCount =
         accountId && unreadByAccount && typeof unreadByAccount === 'object'
           ? Number(unreadByAccount[accountId]) || 0
           : (status && status.counters && status.counters.unread) || 0
 
+      const [otherFoldersOpen, setOtherFoldersOpen] = React.useState(() => {
+        try {
+          return localStorage.getItem('dsh-mail:otherFoldersOpen') !== '0'
+        } catch {
+          return true
+        }
+      })
+      const [collapsedSubtrees, setCollapsedSubtrees] = React.useState({})
+
+      const toggleOtherFolders = () => {
+        setOtherFoldersOpen((prev) => {
+          const next = !prev
+          try {
+            localStorage.setItem('dsh-mail:otherFoldersOpen', next ? '1' : '0')
+          } catch {
+            // ignore
+          }
+          return next
+        })
+      }
+
       const pickTab = (id) => {
         if (onSelectTab) onSelectTab(id)
+        if (onCloseMobile) onCloseMobile()
+      }
+
+      const pickCustomFolder = (target) => {
+        if (onSelectCustomFolder) onSelectCustomFolder(target)
         if (onCloseMobile) onCloseMobile()
       }
 
@@ -14001,6 +14200,114 @@ window.__ModuleLoader__.load({
         if (idx < 0 || idx + 1 >= accounts.length) onSelectAccount(null)
         else onSelectAccount(accounts[idx + 1].id)
       }
+
+      // 构造当前可见账户的「其它文件夹」树（已排除 5 大默认文件夹与 \All 聚合目录）
+      const accountFolderTrees = React.useMemo(() => {
+        const visibleAccounts = accountId ? accounts.filter((a) => a && a.id === accountId) : accounts
+        const out = []
+        for (const acc of visibleAccounts) {
+          if (!acc || !acc.id) continue
+          const raw = foldersByAccount[acc.id]
+          if (!Array.isArray(raw) || raw.length === 0) continue
+          const { customFolders } = classifyMailboxFolders(raw)
+          const tree = buildMailboxFolderTree(customFolders)
+          if (tree.length > 0) {
+            out.push({ account: acc, tree, unreadMap: unreadByFolder[acc.id] || {} })
+          }
+        }
+        return out
+      }, [accounts, accountId, foldersByAccount, unreadByFolder])
+
+      const totalCustomUnread = React.useMemo(() => {
+        const sumNodes = (nodes, unreadMap) =>
+          nodes.reduce(
+            (acc, node) => acc + (Number(unreadMap[node.fullName]) || 0) + sumNodes(node.children || [], unreadMap),
+            0,
+          )
+        return accountFolderTrees.reduce((sum, entry) => sum + sumNodes(entry.tree, entry.unreadMap), 0)
+      }, [accountFolderTrees])
+
+      const renderCustomFolderNodes = (acc, nodes, unreadMap, depth = 0) =>
+        nodes.map((node) => {
+          const nodeKey = `${acc.id}:${node.fullName}`
+          const hasChildren = Array.isArray(node.children) && node.children.length > 0
+          const isOpen = !collapsedSubtrees[nodeKey]
+          const isActive =
+            tab === 'customFolder' &&
+            activeCustomFolder &&
+            activeCustomFolder.accountId === acc.id &&
+            activeCustomFolder.folderName === node.fullName
+          const count = Number(unreadMap[node.fullName]) || 0
+          const toggleNode = (event) => {
+            if (event) event.stopPropagation()
+            setCollapsedSubtrees((prev) => ({ ...prev, [nodeKey]: !prev[nodeKey] }))
+          }
+          return h(
+            React.Fragment,
+            { key: nodeKey },
+            h(
+              'button',
+              {
+                type: 'button',
+                role: 'tab',
+                className: 'dm-nav-item',
+                'aria-selected': Boolean(isActive),
+                'data-custom-folder': node.fullName,
+                title: node.fullName,
+                style: { paddingLeft: 10 + depth * 12 },
+                onClick: () => {
+                  if (node.selectable) {
+                    pickCustomFolder({
+                      accountId: acc.id,
+                      folderName: node.fullName,
+                      label: node.label,
+                      icon: node.icon,
+                    })
+                  } else if (hasChildren) {
+                    toggleNode()
+                  }
+                },
+              },
+              hasChildren
+                ? h(
+                    'span',
+                    {
+                      role: 'presentation',
+                      onClick: toggleNode,
+                      style: {
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        width: 14,
+                        height: 14,
+                        flex: 'none',
+                        opacity: 0.72,
+                      },
+                    },
+                    h(SvgIcon, { name: isOpen ? 'chevronDown' : 'chevronRight', size: 11 }),
+                  )
+                : null,
+              h(SvgIcon, { name: node.icon || 'folder', size: 14 }),
+              h(
+                'span',
+                {
+                  style: {
+                    flex: 1,
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                    opacity: node.selectable ? 1 : 0.72,
+                  },
+                },
+                node.label,
+              ),
+              count > 0
+                ? h('span', { className: 'dm-nav-badge' }, String(count > 99 ? '99+' : count))
+                : null,
+            ),
+            hasChildren && isOpen ? renderCustomFolderNodes(acc, node.children, unreadMap, depth + 1) : null,
+          )
+        })
 
       const sidebarClass = ['dm-sidebar', collapsed ? 'dm-sidebar-collapsed' : '', mobileOpen ? 'dm-sidebar-open' : '']
         .filter(Boolean)
@@ -14090,6 +14397,28 @@ window.__ModuleLoader__.load({
                       : null,
                   )
                 }),
+                group.id === 'mail' && accountFolderTrees.length > 0
+                  ? h(
+                      'button',
+                      {
+                        type: 'button',
+                        role: 'tab',
+                        className: 'dm-sidebar-rail-btn',
+                        'aria-selected': tab === 'customFolder',
+                        'data-mail-other-folders-rail': 'true',
+                        title: t('navGroupOtherFolders'),
+                        'aria-label': t('navGroupOtherFolders'),
+                        onClick: () => {
+                          setOtherFoldersOpen(true)
+                          if (onToggleCollapse) onToggleCollapse()
+                        },
+                      },
+                      h(SvgIcon, { name: 'folder', size: 20 }),
+                      totalCustomUnread > 0
+                        ? h('span', { className: 'dm-sidebar-rail-badge' }, String(totalCustomUnread > 99 ? '99+' : totalCustomUnread))
+                        : null,
+                    )
+                  : null,
               ),
             ),
           ),
@@ -14207,35 +14536,146 @@ window.__ModuleLoader__.load({
             t('composeNew'),
           ),
         ),
-        // 分组导航（邮箱文件夹 / 工作区）
+        // 分组导航（邮箱文件夹 / 其它文件夹 / 工作区）
         h(
           'nav',
           { className: 'dm-sidebar-scroll', role: 'tablist', 'aria-orientation': 'vertical', 'aria-label': t('title') },
           NAV_GROUPS.map((group) =>
             h(
-              'div',
-              { key: group.id, style: { display: 'flex', flexDirection: 'column', gap: 2 } },
-              h('div', { className: 'dm-nav-group-title' }, t(group.titleKey)),
-              group.items.map((item) => {
-                const active = tab === item.id
-                const count = item.id === 'inbox' ? unreadCount : 0
-                return h(
-                  'button',
-                  {
-                    key: item.id,
-                    type: 'button',
-                    role: 'tab',
-                    className: 'dm-nav-item',
-                    'aria-selected': active,
-                    onClick: () => pickTab(item.id),
-                  },
-                  h(SvgIcon, { name: item.icon, size: 15 }),
-                  h('span', { style: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, t(item.key)),
-                  count > 0
-                    ? h('span', { className: 'dm-nav-badge' }, String(count > 99 ? '99+' : count))
-                    : null,
-                )
-              }),
+              React.Fragment,
+              { key: group.id },
+              h(
+                'div',
+                { style: { display: 'flex', flexDirection: 'column', gap: 2 } },
+                h('div', { className: 'dm-nav-group-title' }, t(group.titleKey)),
+                group.items.map((item) => {
+                  const active = tab === item.id
+                  const count = item.id === 'inbox' ? unreadCount : 0
+                  return h(
+                    'button',
+                    {
+                      key: item.id,
+                      type: 'button',
+                      role: 'tab',
+                      className: 'dm-nav-item',
+                      'aria-selected': active,
+                      onClick: () => pickTab(item.id),
+                    },
+                    h(SvgIcon, { name: item.icon, size: 15 }),
+                    h('span', { style: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, t(item.key)),
+                    count > 0
+                      ? h('span', { className: 'dm-nav-badge' }, String(count > 99 ? '99+' : count))
+                      : null,
+                  )
+                }),
+              ),
+              group.id === 'mail' && accountFolderTrees.length > 0
+                ? h(
+                    'div',
+                    {
+                      'data-mail-other-folders': 'true',
+                      style: { display: 'flex', flexDirection: 'column', gap: 2 },
+                    },
+                    h(
+                      'div',
+                      {
+                        className: 'dm-nav-group-title',
+                        style: {
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 4,
+                          paddingRight: 4,
+                        },
+                      },
+                      h(
+                        'button',
+                        {
+                          type: 'button',
+                          'aria-expanded': otherFoldersOpen ? 'true' : 'false',
+                          onClick: toggleOtherFolders,
+                          style: {
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 4,
+                            flex: 1,
+                            minWidth: 0,
+                            border: 'none',
+                            background: 'transparent',
+                            color: 'inherit',
+                            font: 'inherit',
+                            letterSpacing: 'inherit',
+                            padding: 0,
+                            cursor: 'pointer',
+                            textAlign: 'left',
+                          },
+                        },
+                        h(SvgIcon, { name: otherFoldersOpen ? 'chevronDown' : 'chevronRight', size: 11 }),
+                        h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, t('navGroupOtherFolders')),
+                        !otherFoldersOpen && totalCustomUnread > 0
+                          ? h('span', { className: 'dm-nav-badge', style: { marginLeft: 4 } }, String(totalCustomUnread > 99 ? '99+' : totalCustomUnread))
+                          : null,
+                      ),
+                      onRefreshFolders
+                        ? h(
+                            'button',
+                            {
+                              type: 'button',
+                              title: t('refreshFolders'),
+                              'aria-label': t('refreshFolders'),
+                              disabled: refreshingFolders,
+                              onClick: (event) => {
+                                event.stopPropagation()
+                                onRefreshFolders()
+                              },
+                              style: {
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                width: 20,
+                                height: 20,
+                                borderRadius: 6,
+                                border: 'none',
+                                background: 'transparent',
+                                color: 'var(--dsw-alias-label-tertiary)',
+                                cursor: refreshingFolders ? 'default' : 'pointer',
+                                padding: 0,
+                                flex: 'none',
+                              },
+                            },
+                            h(RefreshIcon, { className: refreshingFolders ? 'dm-spin' : undefined }),
+                          )
+                        : null,
+                    ),
+                    otherFoldersOpen
+                      ? accountFolderTrees.map(({ account: acc, tree, unreadMap }) =>
+                          h(
+                            'div',
+                            { key: acc.id, style: { display: 'flex', flexDirection: 'column', gap: 2 } },
+                            accountFolderTrees.length > 1
+                              ? h(
+                                  'div',
+                                  {
+                                    style: {
+                                      fontSize: 11,
+                                      fontWeight: 500,
+                                      color: 'var(--dsw-alias-label-tertiary)',
+                                      padding: '4px 10px 2px',
+                                      overflow: 'hidden',
+                                      textOverflow: 'ellipsis',
+                                      whiteSpace: 'nowrap',
+                                    },
+                                    title: acc.address || accountLabel(acc),
+                                  },
+                                  accountLabel(acc),
+                                )
+                              : null,
+                            renderCustomFolderNodes(acc, tree, unreadMap, 0),
+                          ),
+                        )
+                      : null,
+                  )
+                : null,
             ),
           ),
         ),
@@ -14270,6 +14710,7 @@ window.__ModuleLoader__.load({
       t,
       status,
       tab,
+      activeCustomFolder = null,
       onSync,
       syncing,
       query,
@@ -14285,8 +14726,22 @@ window.__ModuleLoader__.load({
       const searchKey = tab === 'knowledge' ? 'searchFilesPlaceholder' : 'searchPlaceholder'
       const historyCount = (status && status.approvals && status.approvals.history && status.approvals.history.length) || 0
       const activeMeta = NAV_GROUPS.flatMap((g) => g.items).find((it) => it.id === tab)
-      const viewTitle = tab === 'settings' ? t('settings') : activeMeta ? t(activeMeta.key) : t('title')
-      const viewIcon = tab === 'settings' ? 'settings' : activeMeta ? activeMeta.icon : 'mail'
+      const viewTitle =
+        tab === 'customFolder' && activeCustomFolder
+          ? activeCustomFolder.label || activeCustomFolder.folderName
+          : tab === 'settings'
+            ? t('settings')
+            : activeMeta
+              ? t(activeMeta.key)
+              : t('title')
+      const viewIcon =
+        tab === 'customFolder' && activeCustomFolder
+          ? activeCustomFolder.icon || 'folder'
+          : tab === 'settings'
+            ? 'settings'
+            : activeMeta
+              ? activeMeta.icon
+              : 'mail'
       return h(
         'header',
         { style: styles.topbar },
@@ -14374,6 +14829,8 @@ window.__ModuleLoader__.load({
       )
       const theme = typeof useTheme === 'function' ? useTheme(resolveThemeMode) : 'dark'
       const [tab, setTab] = React.useState('inbox')
+      const [activeCustomFolder, setActiveCustomFolder] = React.useState(null)
+      const [refreshingFolders, setRefreshingFolders] = React.useState(false)
       const [status, setStatus] = React.useState(null)
       const [error, setError] = React.useState(null)
       const [query, setQuery] = React.useState('')
@@ -14614,10 +15071,19 @@ window.__ModuleLoader__.load({
         return () => window.removeEventListener('keydown', onKeyDown)
       }, [newCompose, mobileMenuOpen, approvalsOpen])
 
-      // 切换页签/账户时把上下文告诉宿主（选中邮件由各视图自己上报）
+      // 切换页签/账户/自定义文件夹时把上下文告诉宿主（选中邮件由各视图自己上报）
       React.useEffect(() => {
+        if (tab === 'customFolder' && activeCustomFolder) {
+          reportUiState({
+            tab: 'folder',
+            accountId: activeCustomFolder.accountId || accountId || '',
+            messageId: '',
+            folder: activeCustomFolder.folderName || '',
+          })
+          return
+        }
         reportUiState({ tab, accountId: accountId || '', messageId: '', folder: '' })
-      }, [tab, accountId])
+      }, [tab, accountId, activeCustomFolder])
 
       // 同步侧栏未读角标计数
       React.useEffect(() => {
@@ -14781,6 +15247,40 @@ window.__ModuleLoader__.load({
         [refresh],
       )
 
+      const selectMainTab = React.useCallback((nextTab) => {
+        setActiveCustomFolder(null)
+        setTab(nextTab)
+      }, [])
+
+      const selectCustomFolder = React.useCallback((target) => {
+        if (!target || !target.folderName) return
+        setQuery('')
+        setActiveCustomFolder(target)
+        setTab('customFolder')
+      }, [])
+
+      const refreshAllFolders = React.useCallback(async () => {
+        if (refreshingFolders) return
+        const accounts = (status && status.accounts) || []
+        const targets = accountId
+          ? accounts.filter((a) => a && a.id === accountId)
+          : accounts.filter((a) => a && a.id && (!a.protocol || a.protocol === 'imap'))
+        if (targets.length === 0) return
+        setRefreshingFolders(true)
+        try {
+          for (const acc of targets) {
+            try {
+              await call('/folders', { accountId: acc.id, refresh: true })
+            } catch {
+              // 单个账户失败不阻塞其它账户
+            }
+          }
+        } finally {
+          setRefreshingFolders(false)
+          void refresh()
+        }
+      }, [refreshingFolders, status, accountId, refresh])
+
       let content
       if (tab === 'knowledge')
         content = h(KnowledgeView, { t, status, accountId, onSelectAccount: setAccountId, query: query.trim() })
@@ -14804,6 +15304,23 @@ window.__ModuleLoader__.load({
         content = h(DeletedView, { t, status, onRefresh: refresh, syncTick, accountId, onSelectAccount: setAccountId })
       else if (tab === 'junk')
         content = h(JunkView, { t, status, onRefresh: refresh, syncTick, accountId, onSelectAccount: setAccountId })
+      else if (tab === 'customFolder' && activeCustomFolder)
+        content = h(MailFolderView, {
+          key: `${activeCustomFolder.accountId}:${activeCustomFolder.folderName}`,
+          t,
+          status,
+          onRefresh: refresh,
+          syncTick,
+          accountId,
+          fixedAccountId: activeCustomFolder.accountId,
+          exactFolder: activeCustomFolder.folderName,
+          onSelectAccount: setAccountId,
+          storageKey: 'customFolder',
+          titleKey: 'navGroupOtherFolders',
+          emptyHintKey: 'customFolderEmptyHint',
+          composeMode: 'reply',
+          agentChat: true,
+        })
       else if (tab === 'templates')
         content = h(TemplatesView, { t, status, onRefresh: refresh, accountId, onSelectAccount: setAccountId })
       else if (tab === 'contacts')
@@ -14821,7 +15338,11 @@ window.__ModuleLoader__.load({
           t,
           status,
           tab,
-          onSelectTab: setTab,
+          onSelectTab: selectMainTab,
+          activeCustomFolder,
+          onSelectCustomFolder: selectCustomFolder,
+          onRefreshFolders: refreshAllFolders,
+          refreshingFolders,
           accountId,
           onSelectAccount: setAccountId,
           onCompose: openNewCompose,
@@ -14837,6 +15358,7 @@ window.__ModuleLoader__.load({
             t,
             status,
             tab,
+            activeCustomFolder,
             onSync: syncAll,
             syncing: syncingAll,
             query,
@@ -15112,6 +15634,8 @@ window.__ModuleLoader__.load({
         hasCidImages,
         hasUnresolvedInlineImages,
         extractFolderNames,
+        classifyMailboxFolders,
+        buildMailboxFolderTree,
         emailHtmlDocument,
         signaturePreviewDoc,
         createBadgeStore,
