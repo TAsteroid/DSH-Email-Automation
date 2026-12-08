@@ -4,19 +4,39 @@
 
 import { SYNC_TIMEOUT_MS } from './utils.js'
 
-/** 自动同步覆盖的文件夹：收件箱、发件箱、草稿箱、已删除、垃圾邮件。 */
-const AUTO_SYNC_PATTERNS = [/^INBOX$/i, /sent|已发送/i, /draft|草稿/i, /deleted|trash|已删除|废纸/i, /junk|spam|垃圾/i]
+/** 自动同步覆盖的文件夹：收件箱、已发送、草稿箱、已删除、垃圾邮件（优先匹配 IMAP SPECIAL-USE 标记，再按名称匹配）。 */
+const AUTO_SYNC_SPECS = [
+  { flag: null, pattern: /^INBOX$/i },
+  { flag: '\\sent', pattern: /sent|已发送|发件箱/i },
+  { flag: '\\drafts', pattern: /draft|草稿/i },
+  { flag: '\\trash', pattern: /deleted|trash|已删除|废纸/i },
+  { flag: '\\junk', pattern: /junk|spam|垃圾/i },
+]
+
+function hasSpecialFlag(folder, expectedFlag) {
+  if (!expectedFlag || !folder || !Array.isArray(folder.flags)) return false
+  const target = expectedFlag.toLowerCase()
+  return folder.flags.some((f) => String(f || '').toLowerCase() === target)
+}
+
+function matchFolder(list, spec) {
+  if (spec.flag) {
+    const byFlag = list.find((folder) => hasSpecialFlag(folder, spec.flag))
+    if (byFlag && byFlag.name) return byFlag.name
+  }
+  const byName = list.find((folder) => spec.pattern.test(folder.name || ''))
+  return byName && byName.name ? byName.name : null
+}
 
 export function createSyncHelpers({ getCore, ensureCore, isReady, log }) {
   let syncing = false
 
-  /** 找到账号的「已发送」文件夹名（服务器返回的是解码后的名字）。 */
+  /** 找到账号的「已发送」文件夹名（优先 SPECIAL-USE \Sent，再按解码名称匹配）。 */
   async function findSentFolder(accountId) {
     try {
       const folders = await getCore().request('folder.list', { accountId })
       const list = folders?.folders ?? []
-      const found = list.find((folder) => /sent|已发送/i.test(folder.name || ''))
-      return found ? found.name : null
+      return matchFolder(list, AUTO_SYNC_SPECS[1])
     } catch {
       return null
     }
@@ -24,16 +44,16 @@ export function createSyncHelpers({ getCore, ensureCore, isReady, log }) {
 
   /** 按服务器返回的真实文件夹名挑出要同步的那些。 */
   async function autoSyncFolders(accountId) {
-    let names = []
+    let list = []
     try {
       const folders = await getCore().request('folder.list', { accountId })
-      names = (folders?.folders ?? []).map((folder) => folder.name || '')
+      list = folders?.folders ?? []
     } catch {
-      names = []
+      list = []
     }
     const targets = []
-    for (const pattern of AUTO_SYNC_PATTERNS) {
-      const found = names.find((folderName) => pattern.test(folderName))
+    for (const spec of AUTO_SYNC_SPECS) {
+      const found = matchFolder(list, spec)
       if (found && !targets.includes(found)) targets.push(found)
     }
     if (targets.length === 0) return ['INBOX']
@@ -48,11 +68,11 @@ export function createSyncHelpers({ getCore, ensureCore, isReady, log }) {
       for (const account of list?.accounts ?? []) {
         if (account.enabled === false) continue
         const folders = await getCore().request('folder.list', { accountId: account.id })
-        const trash = (folders?.folders ?? []).find((folder) => /deleted|trash|已删除|废纸/i.test(folder.name || ''))
-        if (!trash) continue
+        const trashName = matchFolder(folders?.folders ?? [], AUTO_SYNC_SPECS[3])
+        if (!trashName) continue
         await getCore().request(
           'sync.run',
-          { accountId: account.id, folder: trash.name, limit: 50 },
+          { accountId: account.id, folder: trashName, limit: 50 },
           { timeoutMs: SYNC_TIMEOUT_MS },
         )
       }
@@ -162,7 +182,11 @@ export function createSyncHelpers({ getCore, ensureCore, isReady, log }) {
     return fallbackResults
   }
 
-  /** 同步所有启用账号（多账号并发执行）；auto=true 时只同步 POP3（IMAP 由 IDLE 推送）。 */
+  /**
+   * 同步所有启用账号（多账号并发执行）。
+   * 注意：IMAP IDLE 仅监听 INBOX，其它客户端发出的邮件（已发送/草稿/垃圾/已删除）及 IDLE 断线窗口不会触发推送，
+   * 因此定时心跳（auto=true）同样通过单连接 sync.runAccount 覆盖 IMAP 与 POP3 的全部核心文件夹。
+   */
   async function syncAllAccounts({ auto = false } = {}) {
     if (syncing) return { skipped: true, accounts: [] }
     if (!isReady()) {
@@ -176,12 +200,7 @@ export function createSyncHelpers({ getCore, ensureCore, isReady, log }) {
     const results = []
     try {
       const list = await getCore().request('account.list', {})
-      const eligible = (list?.accounts ?? []).filter((account) => {
-        if (account.enabled === false) return false
-        // 自动模式只处理 POP3：IMAP 账号已经挂着 IDLE，不需要轮询
-        if (auto && account.protocol !== 'pop3') return false
-        return true
-      })
+      const eligible = (list?.accounts ?? []).filter((account) => account.enabled !== false)
       const perAccount = await Promise.all(eligible.map((account) => syncOneAccount(account)))
       for (const entries of perAccount) results.push(...entries)
     } catch (error) {

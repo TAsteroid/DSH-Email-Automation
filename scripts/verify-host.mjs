@@ -2110,6 +2110,71 @@ check(intervals[0] && intervals[0].ms === 60_000, `心跳间隔应被下限抬�
   }
 }
 
+// ---- IMAP 自动心跳同步覆盖全部核心文件夹（含 SPECIAL-USE \Sent） ------------
+{
+  const { createSyncHelpers } = await import(
+    new URL('../packages/dsh-mail-plugin/lib/host/sync.js', import.meta.url).href
+  )
+  const syncCalls = []
+  const fakeCore = {
+    async request(method, params) {
+      syncCalls.push({ method, params })
+      if (method === 'account.list') {
+        return {
+          accounts: [
+            { id: 'acc_imap', address: 'imap@example.com', protocol: 'imap', enabled: true },
+            { id: 'acc_disabled', address: 'off@example.com', protocol: 'imap', enabled: false },
+          ],
+        }
+      }
+      if (method === 'folder.list') {
+        return {
+          folders: [
+            { name: 'INBOX', flags: [] },
+            { name: '发件箱', flags: ['\\Sent'] },
+            { name: 'Drafts', flags: ['\\Drafts'] },
+          ],
+        }
+      }
+      if (method === 'sync.runAccount') {
+        return {
+          results: (params.folders || []).map((folder) => ({
+            folder,
+            fetched: folder === '发件箱' ? 2 : 0,
+            stored: folder === '发件箱' ? 2 : 0,
+          })),
+        }
+      }
+      return {}
+    },
+  }
+  const helpers = createSyncHelpers({
+    getCore: () => fakeCore,
+    ensureCore: async () => {},
+    isReady: () => true,
+    log: () => {},
+  })
+  const autoRes = await helpers.syncAllAccounts({ auto: true })
+  const runAcc = syncCalls.find((c) => c.method === 'sync.runAccount')
+  check(
+    Boolean(runAcc) &&
+      runAcc.params.accountId === 'acc_imap' &&
+      Array.isArray(runAcc.params.folders) &&
+      runAcc.params.folders.includes('INBOX') &&
+      runAcc.params.folders.includes('发件箱') &&
+      runAcc.params.folders.includes('Drafts'),
+    `[IMAP 自动同步] auto=true 必须同步 IMAP 账号并匹配 SPECIAL-USE \\Sent（发件箱），实际 ${JSON.stringify(runAcc)}`,
+  )
+  check(
+    !syncCalls.some((c) => c.params && c.params.accountId === 'acc_disabled'),
+    '[IMAP 自动同步] 禁用账号不应参与自动同步',
+  )
+  check(
+    autoRes && Array.isArray(autoRes.accounts) && autoRes.accounts.some((r) => r.folder === '发件箱' && r.stored === 2),
+    `[IMAP 自动同步] 应返回已发送文件夹的新入库计数，实际 ${JSON.stringify(autoRes)}`,
+  )
+}
+
 // ---- 报告 -----------------------------------------------------------------
 if (failures.length > 0) {
   console.error('FAIL')

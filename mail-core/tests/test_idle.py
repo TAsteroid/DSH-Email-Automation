@@ -310,6 +310,59 @@ class IdleTests(unittest.TestCase):
         self.assertGreaterEqual(status["reconnects"], 1)
         self.assertIn("lastError", status)
 
+    def test_reconnect_triggers_catchup_sync(self):
+        with FakeImapServer(
+            [make_message(subject="初始", message_id="<rc1@example.com>")],
+            concurrent=True,
+        ) as server:
+            account_id = self._add_imap_account(server.port)
+            self.service.dispatch("sync.run", {"accountId": account_id})
+
+            reconnect_calls: list[str] = []
+
+            def on_reconnect(acc_id: str) -> None:
+                self.service._idle_reconnect_sync_inbox(acc_id)
+                reconnect_calls.append(acc_id)
+
+            worker = IdleWorker(
+                account=self.service.store.get_account(account_id),
+                password=PASSWORD,
+                on_new_mail=self.service._idle_sync_inbox,
+                on_reconnect=on_reconnect,
+                backoff_initial=0.05,
+                backoff_max=0.1,
+            )
+            self.addCleanup(worker.stop)
+            worker.start()
+            self.assertTrue(server.idle_event.wait(5))
+            self.assertEqual(reconnect_calls, [])
+
+            # Simulate mail arriving while the IDLE socket was dropped.
+            server.messages.append(
+                make_message(subject="断线期间的新信", message_id="<rc2@example.com>")
+            )
+            with worker._connection_lock:
+                conn = worker._connection
+            if conn is not None and conn.sock is not None:
+                try:
+                    import socket
+                    conn.sock.shutdown(socket.SHUT_RDWR)
+                except Exception:
+                    pass
+                try:
+                    conn.sock.close()
+                except Exception:
+                    pass
+
+            self.assertTrue(
+                _wait_for(lambda: len(reconnect_calls) >= 1, timeout=5)
+            )
+            self.assertEqual(
+                self.service.dispatch("message.list", {})["total"], 2
+            )
+            events = [e for e in self._events() if e.get("event") == "mail.new"]
+            self.assertTrue(any(e.get("stored") == 1 for e in events))
+
 
 if __name__ == "__main__":
     unittest.main()
