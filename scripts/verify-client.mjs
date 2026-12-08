@@ -373,7 +373,25 @@ async function runShimPass() {
         return { ok: true, status: 200, json: async () => ({ ok: true, value: { updated: idSet.size, skipped: 0, remote: true } }) }
       }
       if (u.endsWith('/folders')) {
-        return { ok: true, status: 200, json: async () => ({ ok: true, value: { folders: [{ name: 'INBOX' }] } }) }
+        const parsed = bodyStr ? JSON.parse(bodyStr) : {}
+        if (!parsed.accountId) {
+          return { ok: false, status: 400, json: async () => ({ ok: false, message: 'accountId is required' }) }
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            value: {
+              folders: [
+                { name: '[Gmail]', delimiter: '/', flags: ['\\Noselect'] },
+                { name: 'INBOX', delimiter: '/', flags: [] },
+                { name: 'Archive', delimiter: '/', flags: [] },
+                { name: '已发送', delimiter: '/', flags: ['\\Sent'] },
+              ],
+            },
+          }),
+        }
       }
       return { ok: true, status: 200, json: async () => ({ ok: true, value: currentStatus() }) }
     }
@@ -461,6 +479,54 @@ async function runShimPass() {
           await markReadBtn.props.onClick()
           check(refreshCalls > prevRefreshes, '[收件箱角标] 批量标为已读完成后应触发 onRefresh')
           check(badgeStore.getSnapshot() === 0, `[收件箱角标] 批量标为已读后 DSH 侧栏角标应归零，实际 ${badgeStore.getSnapshot()}`)
+        }
+      }
+
+      // 4) 移动模式：全部账户下应加载真实服务器文件夹（排除 \Noselect），点击「移动到…」整排替换为「下拉框+移动+取消（仅 1 个取消）」，点取消返回正常菜单且保留勾选
+      inboxTree = renderInbox()
+      const cbs3 = []
+      walk(inboxTree, (el) => {
+        if (el.type === 'input' && el.props && el.props.type === 'checkbox' && typeof el.props.onChange === 'function') {
+          cbs3.push(el)
+        }
+      })
+      if (cbs3.length > 0) {
+        cbs3[0].props.onChange()
+        inboxTree = renderInbox()
+        const moveTrigger = findButtonByText(inboxTree, 't:mail.moveTo')
+        check(Boolean(moveTrigger) && !moveTrigger.props.disabled, '[移动菜单] 勾选邮件后「移动到…」按钮应可用')
+        if (moveTrigger) {
+          moveTrigger.props.onClick()
+          inboxTree = renderInbox()
+          let moveSelect = null
+          const cancelButtons = []
+          let hasMarkReadInMove = false
+          let hasMoveBar = false
+          walk(inboxTree, (el) => {
+            if (el.props && el.props['data-mail-move-bar'] === 'true') hasMoveBar = true
+            if (el.type === 'select' && el.props && el.props['data-mail-move-select'] === 'true') moveSelect = el
+            if (el.type === 'button' && texts(el).includes('t:mail.cancel')) cancelButtons.push(el)
+            if (el.type === 'button' && texts(el).includes('t:mail.markRead')) hasMarkReadInMove = true
+          })
+          const optionValues = []
+          if (moveSelect) {
+            walk(moveSelect, (el) => {
+              if (el.type === 'option' && el.props) optionValues.push(el.props.value)
+            })
+          }
+          check(hasMoveBar, '[移动菜单] 点击「移动到…」后应切换到专用移动工具条')
+          check(
+            optionValues.includes('INBOX') && optionValues.includes('Archive') && optionValues.includes('已发送') && !optionValues.includes('[Gmail]'),
+            `[移动菜单] 全部账户模式下应拉取并解析真实可移动文件夹（排除 \\Noselect），实际 ${JSON.stringify(optionValues)}`,
+          )
+          check(cancelButtons.length === 1, `[移动菜单] 移动工具条中只能有 1 个取消按钮，实际 ${cancelButtons.length}`)
+          check(!hasMarkReadInMove, '[移动菜单] 进入移动模式后应隐藏原正常工具条按钮（标为已读等）')
+          if (cancelButtons.length === 1 && typeof cancelButtons[0].props.onClick === 'function') {
+            cancelButtons[0].props.onClick()
+            inboxTree = renderInbox()
+            const restoredMarkRead = findButtonByText(inboxTree, 't:mail.markRead')
+            check(Boolean(restoredMarkRead) && !restoredMarkRead.props.disabled, '[移动菜单] 点击取消后应返回正常工具条且保留已勾选邮件')
+          }
         }
       }
 
@@ -1984,6 +2050,64 @@ async function runInlineAgentPass() {
       ),
     )
     check(preChatComposer.includes('data-mail-agent-model-select="true"'), '[未对话前模型切换] 未开始对话时也必须显示模型切换下拉框')
+    check(
+      preChatComposer.includes('data-mail-agent-bubbles="true"') &&
+        preChatComposer.includes('t:mail.agentChipDraftReply') &&
+        preChatComposer.indexOf('data-mail-agent-bubbles="true"') < preChatComposer.indexOf('data-mail-agent-input-bar="true"'),
+      '[AI 输入栏] 首次发送消息前快捷建议应作为悬浮泡泡浮在输入栏上方',
+    )
+    check(
+      preChatComposer.includes('data-mail-agent-input-bar="true"') &&
+        preChatComposer.indexOf('data-mail-agent-input-bar="true"') < preChatComposer.indexOf('data-mail-agent-model-select="true"') &&
+        preChatComposer.indexOf('<textarea') < preChatComposer.indexOf('data-mail-agent-model-select="true"'),
+      '[AI 输入栏] 模型选择应位于下方一体式输入栏内部（输入框下方工具行）',
+    )
+
+    const preChatWithReasoning = renderToStaticMarkup(
+      h(
+        views.HostActionsContext.Provider,
+        { value: alpha4Actions },
+        h(
+          views.ModelCatalogContext.Provider,
+          {
+            value: {
+              catalog: {
+                default: { provider: 'deepseek', model: 'deepseek-reasoner' },
+                routableProviders: ['deepseek'],
+                groups: [
+                  {
+                    id: 'deepseek',
+                    name: 'DeepSeek',
+                    models: [
+                      {
+                        id: 'deepseek-reasoner',
+                        name: 'DeepSeek Reasoner',
+                        reasoning: { efforts: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }] },
+                      },
+                    ],
+                  },
+                ],
+                failures: [],
+              },
+              loading: false,
+              error: '',
+              unavailable: false,
+              defaultModel: { provider: 'deepseek', model: 'deepseek-reasoner', reasoningEffort: 'high' },
+              reload: async () => {},
+            },
+          },
+          h(views.AgentMailComposer, {
+            t,
+            message: { id: 'msg_brand_new_r', subject: '新邮件', fromAddr: 'new@example.com', date: '2026-12-07' },
+          }),
+        ),
+      ),
+    )
+    check(
+      preChatWithReasoning.indexOf('data-mail-agent-input-bar="true"') < preChatWithReasoning.indexOf('data-mail-agent-reasoning-select="true"') &&
+        preChatWithReasoning.indexOf('<textarea') < preChatWithReasoning.indexOf('data-mail-agent-reasoning-select="true"'),
+      '[AI 输入栏] 推理深度（effort）选择应与模型选择一起位于下方输入栏内部',
+    )
 
     const restoredComposer = renderToStaticMarkup(
       h(
@@ -1998,6 +2122,10 @@ async function runInlineAgentPass() {
     check(
       restoredComposer.includes('帮我分析这封邮件') && restoredComposer.includes('这是分析结论。') && restoredComposer.includes('t:mail.agentInlineLive'),
       '[热会话恢复] 切回原邮件后首帧应直接恢复历史对话与实时会话态',
+    )
+    check(
+      !restoredComposer.includes('data-mail-agent-bubbles="true"'),
+      '[AI 输入栏] 发出第一条消息后快捷建议悬浮泡泡应自动消失',
     )
 
     // 插件卸载 dispose() 时彻底释放全部热池会话与监听

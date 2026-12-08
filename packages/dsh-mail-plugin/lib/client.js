@@ -1882,6 +1882,10 @@ window.__ModuleLoader__.load({
       '.dm-ai-toggle{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:9px;border:0.5px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-secondary);font-size:12px;font-weight:500;cursor:pointer;white-space:nowrap;flex:none;}',
       '.dm-ai-toggle[aria-expanded="true"]{background:color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, transparent);border-color:color-mix(in srgb, var(--dsw-alias-state-business-primary) 38%, transparent);color:var(--dsw-alias-state-business-primary);font-weight:600;}',
       '.dm-ai-toggle-dot{width:6px;height:6px;border-radius:50%;corner-shape:round;flex:none;}',
+      '.dm-ai-composer-card{display:flex;flex-direction:column;border-radius:14px;border:0.5px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-base);box-shadow:var(--dsw-elevation-soft,0 4px 14px -4px rgba(0,0,0,0.14));transition:border-color 160ms ease,box-shadow 160ms ease;}',
+      '.dm-ai-composer-card:focus-within{border-color:color-mix(in srgb, var(--dsw-alias-state-business-primary) 55%, var(--dsw-alias-border-l2));}',
+      '.dm-ai-bubble-dock{position:absolute;left:10px;right:10px;bottom:10px;display:flex;flex-wrap:wrap;gap:6px;justify-content:center;pointer-events:none;z-index:2;}',
+      '.dm-ai-bubble{pointer-events:auto;display:inline-flex;align-items:center;gap:5px;padding:5px 11px;border-radius:999px;corner-shape:round;border:0.5px solid var(--dsw-alias-border-l2);background:color-mix(in srgb, var(--dsw-alias-bg-layer-1) 92%, transparent);backdrop-filter:blur(8px);box-shadow:var(--dsw-elevation-soft,0 4px 14px -4px rgba(0,0,0,0.18));color:var(--dsw-alias-label-primary);font-size:12px;line-height:1.35;cursor:pointer;transition:transform 140ms ease,background 140ms ease,border-color 140ms ease;}',
       '.dm-msg-row{position:relative;transition:background 150ms ease;}',
       '.dm-msg-row-active{background:color-mix(in srgb, var(--dsw-alias-state-business-primary) 9%, transparent) !important;}',
       '.dm-msg-row-active::before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:3px;border-radius:0 3px 3px 0;background:var(--dsw-alias-state-business-primary);}',
@@ -1897,7 +1901,7 @@ window.__ModuleLoader__.load({
       '.dm-sidebar-backdrop{display:none;}',
       '@keyframes dm-spin{from{transform:rotate(0deg);}to{transform:rotate(360deg);}}',
       '.dm-spin{animation:dm-spin 900ms linear infinite;}',
-      '@media (hover: hover){.dm-nav-item:hover{background:var(--dsw-alias-interactive-bg-hover);}.dm-nav-item[aria-selected="true"]:hover{background:color-mix(in srgb, var(--dsw-alias-state-business-primary) 18%, transparent);}.dm-btn-primary:hover{opacity:0.92;}.dm-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);}.dm-ai-toggle[aria-expanded="true"]:hover{background:color-mix(in srgb, var(--dsw-alias-state-business-primary) 18%, transparent);}.dm-msg-row:hover{background:var(--dsw-alias-interactive-bg-hover);}}',
+      '@media (hover: hover){.dm-nav-item:hover{background:var(--dsw-alias-interactive-bg-hover);}.dm-nav-item[aria-selected="true"]:hover{background:color-mix(in srgb, var(--dsw-alias-state-business-primary) 18%, transparent);}.dm-btn-primary:hover{opacity:0.92;}.dm-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);}.dm-ai-toggle[aria-expanded="true"]:hover{background:color-mix(in srgb, var(--dsw-alias-state-business-primary) 18%, transparent);}.dm-ai-bubble:hover:not(:disabled){transform:translateY(-1px);border-color:color-mix(in srgb, var(--dsw-alias-state-business-primary) 45%, var(--dsw-alias-border-l2));background:var(--dsw-alias-bg-layer-2);}.dm-msg-row:hover{background:var(--dsw-alias-interactive-bg-hover);}}',
       '@media (max-width: 768px){.dm-mobile-menu{display:inline-flex;}.dm-sidebar{position:fixed;top:0;left:0;bottom:0;transform:translateX(-100%);transition:transform 200ms ease;box-shadow:var(--dsw-elevation-prominent,0 14px 40px rgba(0,0,0,0.3));border-right:0;}.dm-sidebar.dm-sidebar-open{transform:translateX(0);}.dm-sidebar-backdrop{position:fixed;inset:0;background:rgba(0,0,0,0.38);z-index:15;display:block;}.dm-agent-split{flex-direction:column;}.dm-agent-split-handle{display:none !important;}.dm-agent-split-side{width:100% !important;height:48%;border-left:none;border-top:0.5px solid var(--dsw-alias-border-l2);}}',
       '@media (prefers-reduced-motion: reduce){.dm-root *,.dm-spin{animation:none !important;transition:none !important;}}',
     ].join('')
@@ -2270,7 +2274,7 @@ window.__ModuleLoader__.load({
     }
 
     /** 左列：分组列表。groups = [{ id, title, items: [{ id, title, meta }] }] */
-    function GroupList({ t, groups, selectedId, onSelect, headerActions, selection, toolbar }) {
+    function GroupList({ t, groups, selectedId, onSelect, headerActions, selection, toolbar, overrideBar }) {
       const allIds = groups.flatMap((group) => group.items.map((item) => item.id))
       return h(
         'div',
@@ -2295,7 +2299,7 @@ window.__ModuleLoader__.load({
               index === 0 && !selection ? headerActions : null,
             ),
             index === 0 && selection
-              ? selectionButtons({ t, selection, actions: toolbar, extra: headerActions })
+              ? selectionButtons({ t, selection, actions: toolbar, extra: headerActions, overrideBar })
               : null,
             group.items.length === 0
               ? h('p', { style: { ...styles.muted, padding: '8px 16px', margin: 0 } }, t('emptyList'))
@@ -3650,6 +3654,7 @@ window.__ModuleLoader__.load({
       const [manualModel, setManualModel] = React.useState(undefined)
       const [switchingModel, setSwitchingModel] = React.useState(false)
       const [modelError, setModelError] = React.useState('')
+      const [hasSubmitted, setHasSubmitted] = React.useState(false)
       const [expanded, setExpanded] = React.useState(true)
       const DOCK_SPEC = dockSpec || { initial: 156, min: 92, max: 520 }
       const [height, setHeight] = React.useState(() => storedWidth(storageKey, DOCK_SPEC))
@@ -3664,10 +3669,11 @@ window.__ModuleLoader__.load({
         if (externalSessionId) setSessionId(externalSessionId)
       }, [externalSessionId])
 
-      // 切换邮件或联系人时重置本次手动模型覆盖，回落到该会话当前模型或插件默认模型
+      // 切换邮件或联系人时重置本次手动模型覆盖与首次发送标记，回落到该会话当前模型或插件默认模型
       React.useEffect(() => {
         setManualModel(undefined)
         setModelError('')
+        setHasSubmitted(false)
       }, [senderEmail, messageKey])
 
       // 切换邮件/发件人时优先从本地热缓存同步恢复（0ms 无闪烁），再回退查询后端持久化绑定
@@ -3894,6 +3900,7 @@ window.__ModuleLoader__.load({
         setText('')
         setCopied(false)
         setExpanded(true)
+        setHasSubmitted(true)
         const res = await onSend(custom, { isFollowUp, sessionId, model: modelToUse })
         if (res && res.sessionId) {
           sentForMsgRef.current = messageKey
@@ -3979,7 +3986,10 @@ window.__ModuleLoader__.load({
               'data-mail-agent-model-select': 'true',
               'aria-label': t('agentModelLabel'),
               title: switchingModel ? t('agentModelSwitching') : t('agentModelLabel'),
-              style: layout === 'side' ? { flex: '1 1 130px', minWidth: 0, maxWidth: '100%' } : undefined,
+              style:
+                layout === 'side'
+                  ? { flex: '0 1 168px', minWidth: 0, maxWidth: 180, height: 26, fontSize: 12, padding: '2px 24px 2px 8px', borderRadius: 8 }
+                  : undefined,
               value: selectedModelKey,
               disabled: switchingModel || sending === true,
               onChange: onModelChange,
@@ -3997,7 +4007,10 @@ window.__ModuleLoader__.load({
                 'data-mail-agent-reasoning-select': 'true',
                 'aria-label': t('defaultModelReasoning'),
                 title: t('defaultModelReasoning'),
-                style: layout === 'side' ? { flex: '0 1 auto', minWidth: 72 } : undefined,
+                style:
+                  layout === 'side'
+                    ? { flex: '0 1 auto', minWidth: 68, maxWidth: 110, height: 26, fontSize: 12, padding: '2px 22px 2px 8px', borderRadius: 8 }
+                    : undefined,
                 value: activeModel.reasoningEffort || '',
                 disabled: switchingModel || sending === true,
                 onChange: onEffortChange,
@@ -4181,6 +4194,8 @@ window.__ModuleLoader__.load({
         })
 
       if (layout === 'side') {
+        const hasStartedChat = Boolean(sessionId || hasFeedContent || hasSubmitted)
+        const showSuggestionBubbles = !hasStartedChat && chips.length > 0
         return h(
           'div',
           {
@@ -4195,7 +4210,7 @@ window.__ModuleLoader__.load({
               background: 'var(--dsw-alias-bg-layer-1)',
             },
           },
-          // 顶部：标题、实时状态、快捷操作、收起按钮 + 模型选择行
+          // 顶部：精简标题栏（标题、实时状态、打开完整会话、复制提示词、收起按钮）
           h(
             'div',
             {
@@ -4203,7 +4218,7 @@ window.__ModuleLoader__.load({
                 flex: 'none',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: 8,
+                gap: 6,
                 padding: '10px 12px',
                 borderBottom: '0.5px solid var(--dsw-alias-border-l1)',
               },
@@ -4248,15 +4263,6 @@ window.__ModuleLoader__.load({
                   )
                 : null,
             ),
-            showModelPicker || stopBtnNode
-              ? h(
-                  'div',
-                  { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
-                  modelSelectNode,
-                  effortSelectNode,
-                  stopBtnNode,
-                )
-              : null,
             h(
               'div',
               { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
@@ -4264,50 +4270,83 @@ window.__ModuleLoader__.load({
               copyBtnNode,
               copied ? h('span', { style: { ...styles.muted, margin: 0, fontSize: 11 } }, t('composeCopied')) : null,
             ),
-            modelError ? h('p', { style: { ...styles.error, margin: 0, fontSize: 11 } }, modelError) : null,
           ),
-          // 中部：撑满剩余高度的对话区
-          hasFeedContent
-            ? h(
-                'div',
-                {
-                  ref: feedRef,
-                  'data-mail-inline-feed': 'true',
-                  style: {
-                    flex: '1 1 0',
-                    minHeight: 0,
-                    overflowY: 'auto',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 10,
-                    padding: '12px',
-                    background: 'var(--dsw-alias-bg-base)',
+          // 中部：撑满剩余高度的对话区 + 首次发送前悬浮在输入栏上方的快捷建议泡泡
+          h(
+            'div',
+            {
+              style: {
+                position: 'relative',
+                flex: '1 1 0',
+                minHeight: 0,
+                display: 'flex',
+                flexDirection: 'column',
+                overflow: 'hidden',
+                background: 'var(--dsw-alias-bg-base)',
+              },
+            },
+            hasFeedContent
+              ? h(
+                  'div',
+                  {
+                    ref: feedRef,
+                    'data-mail-inline-feed': 'true',
+                    style: {
+                      flex: '1 1 0',
+                      minHeight: 0,
+                      overflowY: 'auto',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 10,
+                      padding: showSuggestionBubbles ? '12px 12px 58px' : '12px',
+                    },
                   },
-                },
-                ...renderFeedChildren(),
-              )
-            : h(
-                'div',
-                {
-                  style: {
-                    flex: '1 1 0',
-                    minHeight: 0,
-                    overflowY: 'auto',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    textAlign: 'center',
-                    gap: 8,
-                    padding: '20px 18px',
-                    background: 'var(--dsw-alias-bg-base)',
-                    color: 'var(--dsw-alias-label-tertiary)',
+                  ...renderFeedChildren(),
+                )
+              : h(
+                  'div',
+                  {
+                    style: {
+                      flex: '1 1 0',
+                      minHeight: 0,
+                      overflowY: 'auto',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      textAlign: 'center',
+                      gap: 8,
+                      padding: showSuggestionBubbles ? '20px 18px 64px' : '20px 18px',
+                      color: 'var(--dsw-alias-label-tertiary)',
+                    },
                   },
-                },
-                h(SvgIcon, { name: 'sparkles', size: 22 }),
-                h('p', { style: { ...styles.muted, margin: 0, maxWidth: 260, lineHeight: 1.6 } }, t('agentInlineEmpty')),
-              ),
-          // 底部：快捷指令 + 输入框 + 发送按钮
+                  h(SvgIcon, { name: 'sparkles', size: 22 }),
+                  h('p', { style: { ...styles.muted, margin: 0, maxWidth: 260, lineHeight: 1.6 } }, t('agentInlineEmpty')),
+                ),
+            showSuggestionBubbles
+              ? h(
+                  'div',
+                  {
+                    className: 'dm-ai-bubble-dock',
+                    'data-mail-agent-bubbles': 'true',
+                  },
+                  chips.map((chip) =>
+                    h(
+                      'button',
+                      {
+                        key: chip,
+                        type: 'button',
+                        className: 'dm-ai-bubble',
+                        disabled: sending === true,
+                        onClick: () => void submit(chip),
+                      },
+                      chip,
+                    ),
+                  ),
+                )
+              : null,
+          ),
+          // 底部：类 DSH 原生一体式输入栏（上方输入区 + 下方模型/推理深度选择与发送/停止按钮）
           h(
             'div',
             {
@@ -4315,21 +4354,45 @@ window.__ModuleLoader__.load({
                 flex: 'none',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: 8,
+                gap: 6,
                 padding: '10px 12px 12px',
                 borderTop: '0.5px solid var(--dsw-alias-border-l1)',
                 background: 'var(--dsw-alias-bg-layer-1)',
               },
             },
-            chipsNode,
-            textareaNode({ flex: 'none', minHeight: 62, maxHeight: 140 }),
             h(
               'div',
-              { style: { display: 'flex', alignItems: 'center', gap: 8 } },
-              h('span', { style: { ...styles.muted, margin: 0, fontSize: 11 } }, t('agentSendHint')),
-              h('span', { style: styles.spacer }),
-              sendBtnNode,
+              { className: 'dm-ai-composer-card', 'data-mail-agent-input-bar': 'true' },
+              textareaNode({
+                flex: 'none',
+                minHeight: 54,
+                maxHeight: 140,
+                width: '100%',
+                boxSizing: 'border-box',
+                border: 'none',
+                outline: 'none',
+                background: 'transparent',
+                padding: '10px 12px 4px',
+              }),
+              h(
+                'div',
+                {
+                  style: {
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    flexWrap: 'wrap',
+                    padding: '4px 8px 8px',
+                  },
+                },
+                modelSelectNode,
+                effortSelectNode,
+                h('span', { style: styles.spacer }),
+                stopBtnNode,
+                sendBtnNode,
+              ),
             ),
+            modelError ? h('p', { style: { ...styles.error, margin: 0, fontSize: 11 } }, modelError) : null,
           ),
         )
       }
@@ -4486,6 +4549,7 @@ window.__ModuleLoader__.load({
       totalUnread,
       onMarkAllRead,
       markingAllRead,
+      overrideBar,
     }) {
       const [localFilterMode, setLocalFilterMode] = React.useState('all')
       const filterMode = controlledFilter === 'unread' || controlledFilter === 'all' ? controlledFilter : localFilterMode
@@ -4570,7 +4634,7 @@ window.__ModuleLoader__.load({
             : null,
           selection ? null : syncButton,
         ),
-        selection ? selectionButtons({ t, selection, actions, extra: syncButton }) : null,
+        selection ? selectionButtons({ t, selection, actions, extra: syncButton, overrideBar }) : null,
         visibleMessages.length === 0
           ? h(Empty, { title: t('noMessages'), hint: t('noMessagesHint') })
           : h(
@@ -4732,8 +4796,84 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /** 多选第二排：批量动作 + 取消（列变宽时间距自动拉开）。 */
-    function selectionButtons({ t, selection, actions, extra }) {
+    /** 从 /folders 响应中提取可移动的目标文件夹名称数组（兼容字符串与 { name, flags } 对象，过滤 \Noselect 容器目录）。 */
+    function extractFolderNames(rawFolders) {
+      const list = Array.isArray(rawFolders) ? rawFolders : []
+      const seen = new Set()
+      const names = []
+      for (const item of list) {
+        if (typeof item === 'string') {
+          const name = item.trim()
+          if (name && !seen.has(name)) {
+            seen.add(name)
+            names.push(name)
+          }
+          continue
+        }
+        if (!item || typeof item !== 'object') continue
+        const flags = Array.isArray(item.flags) ? item.flags : []
+        if (flags.some((f) => /^\\?noselect$/i.test(String(f || '').trim()))) continue
+        const name = String(item.name || '').trim()
+        if (name && !seen.has(name)) {
+          seen.add(name)
+          names.push(name)
+        }
+      }
+      return names
+    }
+
+    /** 拉取指定账户（或全部账户 / 选中邮件所属账户）的可移动 IMAP 文件夹名称列表。 */
+    function useAccountFolders(accountId, accounts, preferredAccountId = '') {
+      const [folders, setFolders] = React.useState([])
+      const targetIds = React.useMemo(() => {
+        if (accountId) return [accountId]
+        if (preferredAccountId) return [preferredAccountId]
+        const list = Array.isArray(accounts) ? accounts : []
+        const imapIds = list.filter((a) => a && a.id && (!a.protocol || a.protocol === 'imap')).map((a) => a.id)
+        if (imapIds.length > 0) return imapIds
+        return list.filter((a) => a && a.id).map((a) => a.id)
+      }, [accountId, preferredAccountId, accounts])
+      const targetKey = targetIds.join(',')
+
+      React.useEffect(() => {
+        if (!targetKey) {
+          setFolders([])
+          return undefined
+        }
+        let cancelled = false
+        const ids = targetKey.split(',').filter(Boolean)
+        const load = async () => {
+          const merged = []
+          const seen = new Set()
+          for (const id of ids) {
+            try {
+              const value = await call('/folders', { accountId: id })
+              for (const name of extractFolderNames(value && value.folders)) {
+                if (!seen.has(name)) {
+                  seen.add(name)
+                  merged.push(name)
+                }
+              }
+            } catch {
+              // 单个账户失败不影响其它账户
+            }
+          }
+          if (!cancelled) setFolders(merged)
+        }
+        void load()
+        return () => {
+          cancelled = true
+        }
+      }, [targetKey])
+
+      return folders
+    }
+
+    /** 多选第二排：正常批量动作 + 取消选择；进入移动模式时由 overrideBar 整排替换为「文件夹下拉框 + 移动 + 取消」。 */
+    function selectionButtons({ t, selection, actions, extra, overrideBar }) {
+      if (overrideBar) {
+        return h('div', { style: styles.selectionRow, 'data-mail-move-bar': 'true' }, overrideBar, extra || null)
+      }
       return h(
         'div',
         { style: styles.selectionRow },
@@ -4743,6 +4883,7 @@ window.__ModuleLoader__.load({
           {
             key: 'cancel',
             type: 'button',
+            className: 'dm-btn',
             style: styles.btnSmall,
             disabled: selection.count === 0,
             onClick: selection.clear,
@@ -4753,10 +4894,96 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /** 移动目标文件夹选择框（列表来自 /folders）。 */
+    /** 移动模式工具栏控制器：点击「移动到…」后整排切换为「文件夹下拉菜单 + 移动 + 取消（返回正常菜单）」，避免双取消按钮混乱。 */
+    function useMoveToolbar({ t, folders, busy, selectionCount, onMove }) {
+      const [moving, setMoving] = React.useState(false)
+      const [target, setTarget] = React.useState('')
+      const folderNames = React.useMemo(() => extractFolderNames(folders), [folders])
+
+      React.useEffect(() => {
+        if (selectionCount === 0 && moving) {
+          setMoving(false)
+          setTarget('')
+        }
+      }, [selectionCount, moving])
+
+      const closeMove = () => {
+        setMoving(false)
+        setTarget('')
+      }
+
+      const confirmMove = () => {
+        if (!target || busy) return
+        onMove(target)
+        setTarget('')
+        setMoving(false)
+      }
+
+      const moveButton = h(
+        'button',
+        {
+          key: 'move',
+          type: 'button',
+          className: 'dm-btn',
+          style: styles.btnSmall,
+          'data-mail-move-trigger': 'true',
+          disabled: busy,
+          onClick: () => setMoving(true),
+        },
+        t('moveTo'),
+      )
+
+      const moveBar = moving
+        ? h(
+            'div',
+            { style: { display: 'flex', alignItems: 'center', gap: 6, flex: 1, minWidth: 0, flexWrap: 'wrap' } },
+            h(
+              'select',
+              {
+                className: 'dsh-mail-select',
+                'data-mail-move-select': 'true',
+                'aria-label': t('movePick'),
+                style: { ...styles.textInput, padding: '2px 24px 2px 8px', flex: '1 1 130px', minWidth: 120 },
+                value: target,
+                onChange: (event) => setTarget(event.target.value),
+              },
+              h('option', { value: '' }, t('movePick')),
+              folderNames.map((name) => h('option', { key: name, value: name }, name)),
+            ),
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'dm-btn-primary',
+                'data-mail-move-confirm': 'true',
+                style: { ...styles.btnPrimary, padding: '4px 10px', fontSize: 12 },
+                disabled: busy || !target,
+                onClick: confirmMove,
+              },
+              t('moveConfirm'),
+            ),
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'dm-btn',
+                'data-mail-move-cancel': 'true',
+                style: styles.btnSmall,
+                onClick: closeMove,
+              },
+              t('cancel'),
+            ),
+          )
+        : null
+
+      return { moving, moveButton, moveBar, closeMove }
+    }
+
+    /** 移动目标文件夹选择框（保留兼容导出，列表来自 /folders）。 */
     function MoveMenu({ t, folders, busy, onMove }) {
       const [open, setOpen] = React.useState(false)
       const [target, setTarget] = React.useState('')
+      const folderNames = React.useMemo(() => extractFolderNames(folders), [folders])
       if (!open) {
         return h(
           'button',
@@ -4776,7 +5003,7 @@ window.__ModuleLoader__.load({
             onChange: (event) => setTarget(event.target.value),
           },
           h('option', { value: '' }, t('movePick')),
-          folders.map((name) => h('option', { key: name, value: name }, name)),
+          folderNames.map((name) => h('option', { key: name, value: name }, name)),
         ),
         h(
           'button',
@@ -4999,7 +5226,6 @@ window.__ModuleLoader__.load({
       const [syncing, setSyncing] = React.useState(false)
       const [compose, setCompose] = React.useState(null)
       const [note, setNote] = React.useState(null)
-      const [folders, setFolders] = React.useState([])
       const [bulkBusy, setBulkBusy] = React.useState(false)
       const [markingAllRead, setMarkingAllRead] = React.useState(false)
       const selection = useSelection()
@@ -5010,23 +5236,8 @@ window.__ModuleLoader__.load({
         setDbUnreadCount(null)
       }, [accountId])
 
-      // 移动目标文件夹（IMAP 的服务器文件夹名）
-      React.useEffect(() => {
-        let cancelled = false
-        const load = async () => {
-          try {
-            const params = accountId ? { accountId } : {}
-            const value = await call('/folders', params)
-            if (!cancelled) setFolders((value && value.folders) || [])
-          } catch {
-            if (!cancelled) setFolders([])
-          }
-        }
-        void load()
-        return () => {
-          cancelled = true
-        }
-      }, [accountId])
+      const firstSelectedMsg = selection.count > 0 ? messages.find((item) => item.id === selection.selected[0]) : null
+      const folders = useAccountFolders(accountId, accounts, (firstSelectedMsg && firstSelectedMsg.accountId) || '')
 
       const bulkMark = async (seen) => {
         if (selection.count === 0 || bulkBusy) return
@@ -5075,6 +5286,14 @@ window.__ModuleLoader__.load({
           setBulkBusy(false)
         }
       }
+
+      const moveToolbar = useMoveToolbar({
+        t,
+        folders,
+        busy: bulkBusy || selection.count === 0,
+        selectionCount: selection.count,
+        onMove: bulkMove,
+      })
 
       const bulkDelete = async () => {
         if (selection.count === 0 || bulkBusy) return
@@ -5455,12 +5674,14 @@ window.__ModuleLoader__.load({
             totalUnread: dbUnreadCount,
             onMarkAllRead: markAllRead,
             markingAllRead,
+            overrideBar: moveToolbar.moveBar,
             actions: [
               h(
                 'button',
                 {
                   key: 'read',
                   type: 'button',
+                  className: 'dm-btn',
                   style: styles.btnSmall,
                   disabled: bulkBusy || selection.count === 0,
                   onClick: () => bulkMark(true),
@@ -5472,18 +5693,20 @@ window.__ModuleLoader__.load({
                 {
                   key: 'unread',
                   type: 'button',
+                  className: 'dm-btn',
                   style: styles.btnSmall,
                   disabled: bulkBusy || selection.count === 0,
                   onClick: () => bulkMark(false),
                 },
                 t('markUnread'),
               ),
-              h(MoveMenu, { key: 'move', t, folders, busy: bulkBusy || selection.count === 0, onMove: bulkMove }),
+              moveToolbar.moveButton,
               h(
                 'button',
                 {
                   key: 'delete',
                   type: 'button',
+                  className: 'dm-btn',
                   style: styles.dangerBtn,
                   disabled: bulkBusy || selection.count === 0,
                   onClick: bulkDelete,
@@ -6611,25 +6834,12 @@ window.__ModuleLoader__.load({
       const [results, setResults] = React.useState({})
       const [todoBusy, setTodoBusy] = React.useState(false)
       const [note, setNote] = React.useState(null)
-      const [folders, setFolders] = React.useState([])
       const [bulkBusy, setBulkBusy] = React.useState(false)
       const selection = useSelection()
 
-      React.useEffect(() => {
-        let cancelled = false
-        const load = async () => {
-          try {
-            const value = await call('/folders', accountId ? { accountId } : {})
-            if (!cancelled) setFolders((value && value.folders) || [])
-          } catch {
-            if (!cancelled) setFolders([])
-          }
-        }
-        void load()
-        return () => {
-          cancelled = true
-        }
-      }, [accountId])
+      const firstSelectedTodo =
+        selection.count > 0 ? mailTodos.find((item) => item.id === selection.selected[0]) : null
+      const folders = useAccountFolders(accountId, accounts, (firstSelectedTodo && firstSelectedTodo.accountId) || '')
 
       /** 选中项里属于邮件事项的 messageId 列表。 */
       const selectedMessageIds = () =>
@@ -6712,6 +6922,14 @@ window.__ModuleLoader__.load({
           setBulkBusy(false)
         }
       }
+
+      const moveToolbar = useMoveToolbar({
+        t,
+        folders,
+        busy: bulkBusy || selection.count === 0,
+        selectionCount: selection.count,
+        onMove: bulkMove,
+      })
 
       const hostActions = React.useContext(HostActionsContext)
       const [agentBusy, setAgentBusy] = React.useState(false)
@@ -6872,6 +7090,7 @@ window.__ModuleLoader__.load({
           selectedId,
           onSelect: setSelectedId,
           selection,
+          overrideBar: moveToolbar.moveBar,
           toolbar: [
             h(
               'button',
@@ -6885,7 +7104,7 @@ window.__ModuleLoader__.load({
               },
               t('todoDone'),
             ),
-            h(MoveMenu, { key: 'move', t, folders, busy: bulkBusy || selection.count === 0, onMove: bulkMove }),
+            moveToolbar.moveButton,
             h(
               'button',
               {
@@ -6967,25 +7186,9 @@ window.__ModuleLoader__.load({
       const [pendingDelete, setPendingDelete] = React.useState(null)
       const [deleting, setDeleting] = React.useState(false)
       const [restoring, setRestoring] = React.useState(false)
-      const [folders, setFolders] = React.useState([])
       const [bulkBusy, setBulkBusy] = React.useState(false)
       const selection = useSelection()
-
-      React.useEffect(() => {
-        let cancelled = false
-        const load = async () => {
-          try {
-            const value = await call('/folders', accountId ? { accountId } : {})
-            if (!cancelled) setFolders((value && value.folders) || [])
-          } catch {
-            if (!cancelled) setFolders([])
-          }
-        }
-        void load()
-        return () => {
-          cancelled = true
-        }
-      }, [accountId])
+      const folders = useAccountFolders(accountId || (account && account.id) || '', accounts)
 
       const bulkDelete = async () => {
         if (selection.count === 0 || bulkBusy) return
@@ -7022,6 +7225,14 @@ window.__ModuleLoader__.load({
           setBulkBusy(false)
         }
       }
+
+      const moveToolbar = useMoveToolbar({
+        t,
+        folders,
+        busy: bulkBusy || selection.count === 0,
+        selectionCount: selection.count,
+        onMove: bulkMove,
+      })
 
       const accountAddress = account ? account.address : ''
 
@@ -7215,13 +7426,15 @@ window.__ModuleLoader__.load({
             selectedId,
             onSelect: select,
             selection,
+            overrideBar: moveToolbar.moveBar,
             toolbar: [
-              h(MoveMenu, { key: 'move', t, folders, busy: bulkBusy || selection.count === 0, onMove: bulkMove }),
+              moveToolbar.moveButton,
               h(
                 'button',
                 {
                   key: 'delete',
                   type: 'button',
+                  className: 'dm-btn',
                   style: styles.dangerBtn,
                   disabled: bulkBusy || selection.count === 0,
                   onClick: bulkDelete,
@@ -11287,6 +11500,7 @@ window.__ModuleLoader__.load({
         hasRemoteImages,
         hasCidImages,
         hasUnresolvedInlineImages,
+        extractFolderNames,
         emailHtmlDocument,
         signaturePreviewDoc,
         createBadgeStore,
