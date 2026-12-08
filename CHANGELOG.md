@@ -8,6 +8,10 @@
 
 ### 问题修复与体验改进
 
+- **适配 DSH `v0.2.3-alpha.4` 模型目录接口，修复模型选择报错并支持切换邮件保留 AI 协作区**：
+  - **修复设置页 `cannot get property "remote.session" without inject` 报错与 `v0.2.3-alpha.4` 兼容**：`createHostActions` 改为优先直接通过 `ctx.get('remote.models')` / `ctx.get('remote.session')` 读取服务（避免在 Cordis 代理对象上访问子属性触发 inject 校验异常），优先调用 DSH `v0.2.3-alpha.4` 新接口 `remote.models.catalog()` 并向下兼容旧版 `remote.session.modelCatalog()`；同时通过可选 `ctx.inject(['remote.models'] / ['remote.session'])` 与 `connection/reset` / `credentials/reference-updated` 监听在服务就绪后自动刷新模型目录。
+  - **AI 协作区未开始对话前即可切换模型**：修复目录加载失败导致下拉框被隐藏的问题；只要宿主支持模型目录 API，进入邮件/待跟进/联系人详情页后无需先发消息即可直接选择模型与推理深度。
+  - **切换邮件再切回原邮件保留当前 AI 协作对话**：在 `createHostActions` 中新增邮件/联系人会话记忆（内存 + `localStorage` + 建会话后立即落库 `/sessions/bind`）与热会话留存池（`keepWarm`，最多保活 6 条会话并在插件卸载时 `dispose` 释放），修复 `sessions.list` 在 `phase === 'pending'` 时误判绑定会话已销毁及 `InboxView` 切换邮件时 `setDetail(null)` 卸载协作区的问题；切换其他邮件后再切回原邮件可 0ms 无闪烁恢复原对话、后台流式进度与已选模型并直接续聊。
 - **搜索结果改为按时间倒序排列（最新邮件在最上方）**：将 `mail_core/store.py` 中 FTS5 全文搜索（`search_messages`）由 `ORDER BY rank` 改为 `ORDER BY messages.date DESC, messages.uid DESC, messages.rowid DESC`，与中文子串搜索（`_search_substring`）及邮件列表（`list_messages`）保持完全一致的最新优先排序。
 - **彻底修复收件箱「看起来已全部已读，但左侧栏收件箱角标仍有数字」**：
   - **根因**：此前 `InboxView` 写死只拉取最新 100 封邮件（`limit: 100`），且列表顶部的「仅未读」页签仅在内存中过滤这 100 封；同时点击「加载更早邮件」把更早邮件写入本地库后仍只展示前 100 封。当超过第 100 封的较早收件箱邮件仍为未读（或服务器文件夹名为小写 `inbox`）时，它们在「全部 100」与「仅未读」里均不可见，导致左侧栏角标持续显示未读数却无法查看或清除。

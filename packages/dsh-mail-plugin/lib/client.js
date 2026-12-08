@@ -30,13 +30,19 @@ window.__ModuleLoader__.load({
       openAgentSession: async () => ({ ok: false, error: 'session services unavailable' }),
       sendInlineAgentMessage: async () => ({ ok: false, error: 'session services unavailable' }),
       lookupContactSession: async () => '',
+      getRememberedSession: () => '',
+      rememberSession: () => {},
+      getCachedSessionState: () => null,
+      hasSentMessageContext: () => false,
       retainSession: () => null,
       openSessionInDsh: () => false,
       canInlineChat: false,
       canSelectModel: false,
       loadModelCatalog: async () => ({ ok: false, unavailable: true, error: 'model catalog unavailable' }),
       subscribeModelCatalog: () => () => {},
+      notifyModelCatalogReady: () => {},
       selectSessionModel: async () => ({ ok: false, error: 'model selection unavailable' }),
+      dispose: () => {},
       fallbackToDraft: async (prompt, error) => {
         try {
           if (typeof navigator !== 'undefined' && navigator.clipboard) await navigator.clipboard.writeText(prompt)
@@ -3238,10 +3244,7 @@ window.__ModuleLoader__.load({
     }) {
       const hostActions = React.useContext(HostActionsContext)
       const modelCtx = React.useContext(ModelCatalogContext)
-      const [text, setText] = React.useState('')
-      const [copied, setCopied] = React.useState(false)
-      const [sessionId, setSessionId] = React.useState(externalSessionId || '')
-      const [chatState, setChatState] = React.useState({
+      const emptyChatState = () => ({
         items: [],
         liveText: '',
         activeTools: [],
@@ -3250,6 +3253,29 @@ window.__ModuleLoader__.load({
         promptError: '',
         currentModel: null,
       })
+      const senderEmail = extractEmail((message && message.fromAddr) || contactEmail)
+      const messageKey = contextKey || (message && (message.id || message.messageId || message.subject)) || ''
+      const effectiveAccountId = (message && message.accountId) || accountId || ''
+
+      const resolveRemembered = () => {
+        if (externalSessionId) return externalSessionId
+        if (hostActions && typeof hostActions.getRememberedSession === 'function') {
+          return hostActions.getRememberedSession({ messageKey, email: senderEmail, accountId: effectiveAccountId }) || ''
+        }
+        return ''
+      }
+      const resolveCachedState = (sid) => {
+        if (sid && hostActions && typeof hostActions.getCachedSessionState === 'function') {
+          const cached = hostActions.getCachedSessionState(sid)
+          if (cached) return cached
+        }
+        return emptyChatState()
+      }
+
+      const [text, setText] = React.useState('')
+      const [copied, setCopied] = React.useState(false)
+      const [sessionId, setSessionId] = React.useState(() => resolveRemembered())
+      const [chatState, setChatState] = React.useState(() => resolveCachedState(resolveRemembered()))
       // undefined = 跟随会话当前模型或插件默认模型；null = 明确选回「跟随 DSH 全局默认」；对象 = 用户在本协作区手动指定的模型
       const [manualModel, setManualModel] = React.useState(undefined)
       const [switchingModel, setSwitchingModel] = React.useState(false)
@@ -3263,8 +3289,6 @@ window.__ModuleLoader__.load({
       const retainRef = React.useRef(null)
       const feedRef = React.useRef(null)
       const sentForMsgRef = React.useRef('')
-      const senderEmail = extractEmail((message && message.fromAddr) || contactEmail)
-      const messageKey = contextKey || (message && (message.id || message.messageId || message.subject)) || ''
 
       React.useEffect(() => {
         if (externalSessionId) setSessionId(externalSessionId)
@@ -3276,45 +3300,70 @@ window.__ModuleLoader__.load({
         setModelError('')
       }, [senderEmail, messageKey])
 
-      // 切换发件人时自动查找是否已有绑定的会话，以便直接回显历史对话
+      // 切换邮件/发件人时优先从本地热缓存同步恢复（0ms 无闪烁），再回退查询后端持久化绑定
       React.useEffect(() => {
         let cancelled = false
-        if (externalSessionId) return undefined
+        if (externalSessionId) {
+          setSessionId(externalSessionId)
+          setChatState(resolveCachedState(externalSessionId))
+          return undefined
+        }
+        const remembered =
+          hostActions && typeof hostActions.getRememberedSession === 'function'
+            ? hostActions.getRememberedSession({ messageKey, email: senderEmail, accountId: effectiveAccountId }) || ''
+            : ''
+        if (remembered) {
+          setSessionId(remembered)
+          const cached = resolveCachedState(remembered)
+          setChatState(cached)
+          if (
+            hostActions &&
+            typeof hostActions.hasSentMessageContext === 'function' &&
+            hostActions.hasSentMessageContext(remembered, messageKey)
+          ) {
+            sentForMsgRef.current = messageKey
+          }
+          if (cached.items.length > 0 || cached.liveText || cached.running) {
+            setExpanded(true)
+          }
+          return undefined
+        }
         setSessionId('')
-        setChatState({
-          items: [],
-          liveText: '',
-          activeTools: [],
-          running: false,
-          openState: 'cold',
-          promptError: '',
-          currentModel: null,
-        })
+        setChatState(emptyChatState())
         if (!senderEmail || !hostActions || typeof hostActions.lookupContactSession !== 'function') return undefined
         void hostActions
-          .lookupContactSession(senderEmail, accountId)
+          .lookupContactSession(senderEmail, effectiveAccountId)
           .then((found) => {
-            if (!cancelled && found) setSessionId(found)
+            if (!cancelled && found) {
+              if (typeof hostActions.rememberSession === 'function') {
+                hostActions.rememberSession({ messageKey, email: senderEmail, accountId: effectiveAccountId, sessionId: found })
+              }
+              setSessionId(found)
+            }
           })
           .catch(() => {})
         return () => {
           cancelled = true
         }
-      }, [senderEmail, accountId, externalSessionId, hostActions])
+      }, [messageKey, senderEmail, effectiveAccountId, externalSessionId, hostActions])
 
-      // 留存并实时订阅绑定的 DSH Session 事件流
+      // 留存并实时订阅绑定的 DSH Session 事件流（keepWarm: 切换邮件时不销毁连接，切回即刻续聊）
       React.useEffect(() => {
         if (retainRef.current) {
           retainRef.current.release()
           retainRef.current = null
         }
         if (!sessionId || !hostActions || typeof hostActions.retainSession !== 'function') return undefined
-        const handle = hostActions.retainSession(sessionId, (next) => {
-          setChatState(next)
-          if (next.items.length > 0 || next.liveText || next.running) {
-            setExpanded(true)
-          }
-        })
+        const handle = hostActions.retainSession(
+          sessionId,
+          (next) => {
+            setChatState(next)
+            if (next.items.length > 0 || next.liveText || next.running) {
+              setExpanded(true)
+            }
+          },
+          { keepWarm: true },
+        )
         retainRef.current = handle
         return () => {
           if (retainRef.current === handle) retainRef.current = null
@@ -3347,7 +3396,9 @@ window.__ModuleLoader__.load({
           Array.isArray(activeCatalogEntry.model.reasoning.efforts) &&
           activeCatalogEntry.model.reasoning.efforts) ||
         []
-      const showModelPicker = hasCatalogModels || Boolean(activeModel)
+      const canPickModel = Boolean(hostActions && hostActions.canSelectModel)
+      const showModelPicker =
+        hasCatalogModels || Boolean(activeModel) || (canPickModel && !Boolean(modelCtx && modelCtx.unavailable))
 
       const applySessionModelSwitch = async (nextSelection) => {
         if (!sessionId || !hostActions || typeof hostActions.selectSessionModel !== 'function') return
@@ -3459,7 +3510,15 @@ window.__ModuleLoader__.load({
       const submit = async (overrideText) => {
         if (!onSend || sending === true) return
         const custom = typeof overrideText === 'string' ? overrideText.trim() : text.trim()
-        const isFollowUp = Boolean(sessionId && messageKey && sentForMsgRef.current === messageKey && custom)
+        const alreadySentThisMsg = Boolean(
+          sessionId &&
+            messageKey &&
+            (sentForMsgRef.current === messageKey ||
+              (hostActions &&
+                typeof hostActions.hasSentMessageContext === 'function' &&
+                hostActions.hasSentMessageContext(sessionId, messageKey))),
+        )
+        const isFollowUp = Boolean(alreadySentThisMsg && custom)
         const modelToUse =
           activeModel || (manualModel === null && catalog && catalog.default ? normalizeModelSelection(catalog.default) : null)
         setText('')
@@ -3468,6 +3527,15 @@ window.__ModuleLoader__.load({
         const res = await onSend(custom, { isFollowUp, sessionId, model: modelToUse })
         if (res && res.sessionId) {
           sentForMsgRef.current = messageKey
+          if (hostActions && typeof hostActions.rememberSession === 'function') {
+            hostActions.rememberSession({
+              messageKey,
+              email: senderEmail,
+              accountId: effectiveAccountId,
+              sessionId: res.sessionId,
+              sent: true,
+            })
+          }
           setSessionId(res.sessionId)
           setHeight((prev) => Math.max(prev, 260))
         }
@@ -4443,7 +4511,7 @@ window.__ModuleLoader__.load({
           const isFollowUp = Boolean(options && options.isFollowUp && custom)
           const prompt = isFollowUp ? custom : custom ? `${base}\n\n我的要求：${custom}` : base
           const email = extractEmail(detail.fromAddr)
-          const targetAccountId = accountId || (accounts[0] && accounts[0].id) || ''
+          const targetAccountId = detail.accountId || accountId || (accounts[0] && accounts[0].id) || ''
           const title = email || detail.fromAddr || detail.subject || '邮件会话'
           const send =
             typeof hostActions.sendInlineAgentMessage === 'function'
@@ -4454,6 +4522,8 @@ window.__ModuleLoader__.load({
             email,
             title,
             messageId: isFollowUp ? '' : detail.id,
+            contextKey: detail.id,
+            sessionId: options && options.sessionId ? options.sessionId : '',
             accountId: targetAccountId,
             model: options && options.model ? options.model : null,
           })
@@ -4581,16 +4651,18 @@ window.__ModuleLoader__.load({
         }
       }
 
+      const selectSeqRef = React.useRef(0)
+
       const selectMessage = async (id) => {
+        const seq = ++selectSeqRef.current
         setSelectedId(id)
-        setDetail(null)
+        const known = messages.find((item) => item.id === id)
         reportUiState({
           messageId: id,
-          accountId: accountId || (accounts[0] && accounts[0].id) || '',
+          accountId: (known && known.accountId) || accountId || (accounts[0] && accounts[0].id) || '',
           folder: 'INBOX',
           tab: 'inbox',
         })
-        const known = messages.find((item) => item.id === id)
         let optimisticRead = false
         if (known && known.seen === false) {
           optimisticRead = true
@@ -4600,6 +4672,7 @@ window.__ModuleLoader__.load({
         }
         try {
           const value = await call('/message', { id })
+          if (seq !== selectSeqRef.current) return
           setDetail(value && optimisticRead ? { ...value, seen: true } : value)
           // 打开即视为已读：本地置 1，IMAP 账户顺带通知服务器
           if (optimisticRead || (value && value.seen === false)) {
@@ -4617,6 +4690,7 @@ window.__ModuleLoader__.load({
             }
           }
         } catch {
+          if (seq !== selectSeqRef.current) return
           setDetail(null)
           if (optimisticRead && onRefresh) void onRefresh()
         }
@@ -4819,7 +4893,7 @@ window.__ModuleLoader__.load({
           message: detail,
           accountAddress: (accountId ? accounts.find((account) => account.id === accountId) : accounts[0] || {})
             .address || '',
-          accountId: accountId || (accounts[0] && accounts[0].id) || '',
+          accountId: (detail && detail.accountId) || accountId || (accounts[0] && accounts[0].id) || '',
           actions: detail
             ? [
                 { key: 'reply', label: t('reply'), onClick: () => openCompose('reply') },
@@ -4864,10 +4938,46 @@ window.__ModuleLoader__.load({
      * 附件上传优先走 DSH 0.2.3 的 ctx.fileUpload.upload，并回退到文档相对路径 api/session/uploadFileBinary。
      */
     function createHostActions(ctx, badgeStore) {
-      const getService = (key) => (ctx && typeof ctx.get === 'function' ? ctx.get(key) : ctx && ctx[key])
+      const getService = (key) => {
+        if (!ctx) return undefined
+        try {
+          return typeof ctx.get === 'function' ? ctx.get(key) : ctx[key]
+        } catch {
+          return undefined
+        }
+      }
+      // 必须先走 ctx.get('remote.models') / ctx.get('remote.session')：
+      // 直接在 Cordis 代理对象上读 remote.session 会触发 "cannot get property 'remote.session' without inject"。
+      const getRemoteModels = () => {
+        const direct = getService('remote.models')
+        if (direct) return direct
+        try {
+          const remote = getService('remote')
+          return (remote && remote.models) || null
+        } catch {
+          return null
+        }
+      }
       const getRemoteSession = () => {
-        const remote = getService('remote')
-        return (remote && remote.session) || getService('remote.session') || null
+        const direct = getService('remote.session')
+        if (direct) return direct
+        try {
+          const remote = getService('remote')
+          return (remote && remote.session) || null
+        } catch {
+          return null
+        }
+      }
+
+      const catalogReadyListeners = new Set()
+      const notifyModelCatalogReady = () => {
+        for (const fn of [...catalogReadyListeners]) {
+          try {
+            fn()
+          } catch {
+            // ignore
+          }
+        }
       }
 
       const getModelFace = (binding) => {
@@ -4894,12 +5004,20 @@ window.__ModuleLoader__.load({
       }
 
       async function loadModelCatalog() {
+        const remoteModels = getRemoteModels()
         const remoteSession = getRemoteSession()
-        if (!remoteSession || typeof remoteSession.modelCatalog !== 'function') {
+        // DSH >= 0.2.3-alpha.4 使用 remote.models.catalog()；旧版 0.2.3-alpha.2/3 回退 remote.session.modelCatalog()
+        const invoke =
+          remoteModels && typeof remoteModels.catalog === 'function'
+            ? () => remoteModels.catalog()
+            : remoteSession && typeof remoteSession.modelCatalog === 'function'
+              ? () => remoteSession.modelCatalog()
+              : null
+        if (!invoke) {
           return { ok: false, unavailable: true, error: 'model catalog unavailable' }
         }
         try {
-          const res = await remoteSession.modelCatalog()
+          const res = await invoke()
           if (res && typeof res === 'object' && 'ok' in res) {
             if (!res.ok) {
               const err = res.error
@@ -4914,23 +5032,35 @@ window.__ModuleLoader__.load({
       }
 
       function subscribeModelCatalog(listener) {
-        const remote = getService('remote')
-        if (!remote || typeof remote.$on !== 'function' || typeof listener !== 'function') {
-          return () => {}
-        }
-        const events = [
-          'llm/models-updated',
-          'llm/adapters-updated',
-          'settings/document-updated',
-          'credentials/record-updated',
-        ]
+        if (typeof listener !== 'function') return () => {}
         const offs = []
-        for (const ev of events) {
+        catalogReadyListeners.add(listener)
+        offs.push(() => catalogReadyListeners.delete(listener))
+
+        const remote = getService('remote')
+        if (remote && typeof remote.$on === 'function') {
+          const events = [
+            'llm/models-updated',
+            'llm/adapters-updated',
+            'settings/document-updated',
+            'credentials/record-updated',
+            'credentials/reference-updated',
+          ]
+          for (const ev of events) {
+            try {
+              const off = remote.$on(ev, listener)
+              if (typeof off === 'function') offs.push(off)
+            } catch {
+              // 忽略宿主未广播的事件
+            }
+          }
+        }
+        if (ctx && typeof ctx.on === 'function') {
           try {
-            const off = remote.$on(ev, listener)
+            const off = ctx.on('connection/reset', listener)
             if (typeof off === 'function') offs.push(off)
           } catch {
-            // 忽略宿主未广播的事件
+            // ignore
           }
         }
         return () => {
@@ -4976,7 +5106,141 @@ window.__ModuleLoader__.load({
       const isSessionAlive = (sessions, id) => {
         if (!id || !sessions) return false
         const snapshot = sessions.list && typeof sessions.list.getSnapshot === 'function' ? sessions.list.getSnapshot() : null
-        return !snapshot || !snapshot.byId || Boolean(snapshot.byId[id])
+        if (!snapshot || !snapshot.byId) return true
+        // DSH 0.2.3 会话列表首包到达前 phase 为 'pending'，此时 byId 为空对象，绝不能误判会话已销毁
+        if (snapshot.phase === 'pending') return true
+        return Boolean(snapshot.byId[id])
+      }
+
+      // ---- 邮件/联系人会话记忆 + 热会话留存池（切换邮件再切回 0ms 续聊）-------
+      const SESSION_STORAGE_KEY = 'dsh-mail:mailSessions:v1'
+      const MAX_REMEMBERED_KEYS = 100
+      const MAX_WARM_SESSIONS = 6
+      const rememberedSessions = new Map()
+      const sentContexts = new Set()
+      const warmSessions = new Map()
+
+      const loadPersistedSessions = () => {
+        try {
+          if (typeof localStorage === 'undefined') return
+          const raw = localStorage.getItem(SESSION_STORAGE_KEY)
+          if (!raw) return
+          const entries = JSON.parse(raw)
+          if (Array.isArray(entries)) {
+            for (const pair of entries) {
+              if (Array.isArray(pair) && typeof pair[0] === 'string' && typeof pair[1] === 'string' && pair[0] && pair[1]) {
+                rememberedSessions.set(pair[0], pair[1])
+              }
+            }
+          }
+        } catch {
+          // ignore storage errors
+        }
+      }
+      loadPersistedSessions()
+
+      const persistRememberedSessions = () => {
+        try {
+          if (typeof localStorage === 'undefined') return
+          while (rememberedSessions.size > MAX_REMEMBERED_KEYS) {
+            const oldestKey = rememberedSessions.keys().next().value
+            if (oldestKey === undefined) break
+            rememberedSessions.delete(oldestKey)
+          }
+          localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify([...rememberedSessions.entries()]))
+        } catch {
+          // ignore storage errors
+        }
+      }
+
+      const setRememberedKey = (k, sid) => {
+        if (!k || !sid) return
+        rememberedSessions.delete(k)
+        rememberedSessions.set(k, sid)
+      }
+
+      function rememberSession({ messageKey = '', email = '', accountId = '', sessionId = '', sent = false } = {}) {
+        const sid = typeof sessionId === 'string' ? sessionId.trim() : ''
+        if (!sid) return
+        const normEmail = extractEmail(email)
+        const normAcc = typeof accountId === 'string' ? accountId.trim() : ''
+        const normMsg = typeof messageKey === 'string' ? messageKey.trim() : ''
+        if (normMsg) setRememberedKey(`msg:${normMsg}`, sid)
+        if (normEmail) {
+          if (normAcc) setRememberedKey(`sender:${normAcc}:${normEmail}`, sid)
+          setRememberedKey(`sender::${normEmail}`, sid)
+        }
+        if (sent && normMsg) sentContexts.add(`${sid}::${normMsg}`)
+        persistRememberedSessions()
+      }
+
+      function getRememberedSession({ messageKey = '', email = '', accountId = '' } = {}) {
+        const sessions = getService('sessions')
+        const normMsg = typeof messageKey === 'string' ? messageKey.trim() : ''
+        const normEmail = extractEmail(email)
+        const normAcc = typeof accountId === 'string' ? accountId.trim() : ''
+        const candidates = []
+        if (normMsg) candidates.push(`msg:${normMsg}`)
+        if (normEmail && normAcc) candidates.push(`sender:${normAcc}:${normEmail}`)
+        if (normEmail) candidates.push(`sender::${normEmail}`)
+        for (const key of candidates) {
+          const found = rememberedSessions.get(key)
+          if (found && (!sessions || isSessionAlive(sessions, found))) {
+            return found
+          }
+        }
+        return ''
+      }
+
+      function hasSentMessageContext(sessionId, messageKey) {
+        if (!sessionId || !messageKey) return false
+        return sentContexts.has(`${sessionId}::${String(messageKey).trim()}`)
+      }
+
+      function getCachedSessionState(sessionId) {
+        if (!sessionId) return null
+        const entry = warmSessions.get(sessionId)
+        return entry && entry.state ? entry.state : null
+      }
+
+      const teardownWarmEntry = (entry) => {
+        if (!entry || entry.disposed) return
+        entry.disposed = true
+        warmSessions.delete(entry.sessionId)
+        entry.subscribers.clear()
+        while (entry.unsubs.length > 0) {
+          const fn = entry.unsubs.pop()
+          try {
+            if (typeof fn === 'function') fn()
+          } catch {
+            // ignore
+          }
+        }
+        entry.binding = null
+        try {
+          if (entry.ref && typeof entry.ref.release === 'function') entry.ref.release()
+        } catch {
+          // ignore
+        }
+      }
+
+      const evictWarmPoolIfNeeded = () => {
+        while (warmSessions.size > MAX_WARM_SESSIONS) {
+          let victim = null
+          for (const candidate of warmSessions.values()) {
+            if (candidate.subscribers.size === 0 && !(candidate.state && candidate.state.running)) {
+              if (!victim || candidate.lastUsedAt < victim.lastUsedAt) victim = candidate
+            }
+          }
+          if (!victim) break
+          teardownWarmEntry(victim)
+        }
+      }
+
+      function dispose() {
+        for (const entry of [...warmSessions.values()]) {
+          teardownWarmEntry(entry)
+        }
       }
 
       async function lookupContactSession(email, accountId = '') {
@@ -5105,16 +5369,45 @@ window.__ModuleLoader__.load({
         }
       }
 
-      async function resolveOrCreateSession({ prompt, email = '', title = '', messageId = '', accountId = '', model = null }) {
+      async function resolveOrCreateSession({
+        prompt,
+        email = '',
+        title = '',
+        messageId = '',
+        contextKey = '',
+        sessionId: explicitSessionId = '',
+        accountId = '',
+        model = null,
+      }) {
         const sessions = getService('sessions')
         if (!sessions) return { ok: false, error: 'session services unavailable' }
         const fileUpload = getService('fileUpload')
+        const effectiveKey = contextKey || messageId
         try {
+          // 0) 调用方已持有当前邮件的存活会话 → 直接复用
+          if (explicitSessionId && isSessionAlive(sessions, explicitSessionId)) {
+            rememberSession({ messageKey: effectiveKey, email, accountId, sessionId: explicitSessionId, sent: Boolean(prompt) })
+            if (prompt) {
+              await dispatchPromptToSession({
+                sessions,
+                fileUpload,
+                sessionId: explicitSessionId,
+                prompt,
+                messageId,
+                title,
+                rename: false,
+                model,
+              })
+            }
+            return { ok: true, sessionId: explicitSessionId, reused: true }
+          }
+
           // 1) 同一联系人已绑定的会话 → 直接复用，同时把本次 prompt 与附件派发进该会话
           if (email) {
             try {
               const bound = (await call('/sessions/lookup', { email, accountId })).sessionId || ''
               if (isSessionAlive(sessions, bound)) {
+                rememberSession({ messageKey: effectiveKey, email, accountId, sessionId: bound, sent: Boolean(prompt) })
                 if (prompt) {
                   await dispatchPromptToSession({ sessions, fileUpload, sessionId: bound, prompt, messageId, title, rename: false, model })
                 }
@@ -5128,37 +5421,56 @@ window.__ModuleLoader__.load({
           // 2) 确保邮件专用工作区存在
           const workspaceId = await ensureMailWorkspace()
 
-          // 3) 建会话、命名、切换模型、发送（附件作为文件随消息一起发）
+          // 3) 建会话后立即落库并记入本地记忆（不等 prompt 返回），确保切换邮件也能立即可见并续聊
           const sessionId = await sessions.create(workspaceId ? { workspaceId } : {})
-          await dispatchPromptToSession({ sessions, fileUpload, sessionId, prompt, messageId, title, rename: true, model })
-
+          rememberSession({ messageKey: effectiveKey, email, accountId, sessionId, sent: Boolean(prompt) })
           if (email && accountId) {
             try {
               await call('/sessions/bind', { accountId, email, sessionId, workspaceId, title })
             } catch {
-              // 绑定失败下次会再建，不影响本次
+              // 绑定失败仍有本地记忆兜底，不影响本次
             }
           }
+
+          await dispatchPromptToSession({ sessions, fileUpload, sessionId, prompt, messageId, title, rename: true, model })
           return { ok: true, sessionId, reused: false }
         } catch (error) {
           return { ok: false, error }
         }
       }
 
-      async function openAgentSession({ prompt, email = '', title = '', messageId = '', accountId = '', model = null }) {
+      async function openAgentSession({
+        prompt,
+        email = '',
+        title = '',
+        messageId = '',
+        contextKey = '',
+        sessionId = '',
+        accountId = '',
+        model = null,
+      }) {
         const sessions = getService('sessions')
         const uiWorkspace = getService('uiWorkspace')
         if (!sessions || !uiWorkspace) return { ok: false, error: 'session services unavailable' }
-        const res = await resolveOrCreateSession({ prompt, email, title, messageId, accountId, model })
+        const res = await resolveOrCreateSession({ prompt, email, title, messageId, contextKey, sessionId, accountId, model })
         if (!res.ok) return res
         uiWorkspace.openSession(res.sessionId)
         return { ok: true, sessionId: res.sessionId, reused: res.reused }
       }
 
-      async function sendInlineAgentMessage({ prompt, email = '', title = '', messageId = '', accountId = '', model = null }) {
+      async function sendInlineAgentMessage({
+        prompt,
+        email = '',
+        title = '',
+        messageId = '',
+        contextKey = '',
+        sessionId = '',
+        accountId = '',
+        model = null,
+      }) {
         const sessions = getService('sessions')
         if (!sessions) return { ok: false, error: 'session services unavailable' }
-        const res = await resolveOrCreateSession({ prompt, email, title, messageId, accountId, model })
+        const res = await resolveOrCreateSession({ prompt, email, title, messageId, contextKey, sessionId, accountId, model })
         if (!res.ok) return res
         // 若宿主不支持 sessions.retain（旧版 DSH），降级为跳转到完整会话，避免用户看不到回复
         if (typeof sessions.retain !== 'function') {
@@ -5170,55 +5482,79 @@ window.__ModuleLoader__.load({
         return { ok: true, sessionId: res.sessionId, reused: res.reused }
       }
 
-      function retainSession(sessionId, onUpdate) {
+      function retainSession(sessionId, onUpdate, options = {}) {
         const sessions = getService('sessions')
         if (!sessionId || !sessions || typeof sessions.retain !== 'function') {
           return { release() {}, stop() {} }
         }
-        let disposed = false
-        let activeBinding = null
-        const unsubs = []
-        const ref = sessions.retain(sessionId, { source: 'controllerOperation', connection: true })
+        const keepWarm = Boolean(options && options.keepWarm)
 
-        const push = () => {
-          if (disposed || !activeBinding || typeof onUpdate !== 'function') return
-          const eventWindow =
-            activeBinding.eventSource && typeof activeBinding.eventSource.getSnapshot === 'function'
-              ? activeBinding.eventSource.getSnapshot()
-              : null
-          const sessionSnap =
-            activeBinding.session && typeof activeBinding.session.getSnapshot === 'function'
-              ? activeBinding.session.getSnapshot()
-              : null
-          const nextState = extractInlineSessionState(eventWindow, sessionSnap)
-          nextState.currentModel = readProjectedModel(activeBinding)
-          onUpdate(nextState)
-        }
+        let entry = warmSessions.get(sessionId)
+        if (!entry || entry.disposed) {
+          const ref = sessions.retain(sessionId, { source: 'controllerOperation', connection: true })
+          entry = {
+            sessionId,
+            ref,
+            binding: null,
+            state: null,
+            subscribers: new Set(),
+            unsubs: [],
+            disposed: false,
+            lastUsedAt: Date.now(),
+          }
+          warmSessions.set(sessionId, entry)
 
-        const attach = (binding) => {
-          if (disposed || !binding) return
-          activeBinding = binding
-          push()
-          if (binding.eventSource && typeof binding.eventSource.subscribe === 'function') {
-            unsubs.push(binding.eventSource.subscribe(push))
+          const push = () => {
+            if (entry.disposed || !entry.binding) return
+            const eventWindow =
+              entry.binding.eventSource && typeof entry.binding.eventSource.getSnapshot === 'function'
+                ? entry.binding.eventSource.getSnapshot()
+                : null
+            const sessionSnap =
+              entry.binding.session && typeof entry.binding.session.getSnapshot === 'function'
+                ? entry.binding.session.getSnapshot()
+                : null
+            const nextState = extractInlineSessionState(eventWindow, sessionSnap)
+            nextState.currentModel = readProjectedModel(entry.binding)
+            entry.state = nextState
+            entry.lastUsedAt = Date.now()
+            for (const sub of [...entry.subscribers]) {
+              try {
+                sub(nextState)
+              } catch {
+                // ignore subscriber errors
+              }
+            }
           }
-          if (binding.session && typeof binding.session.subscribe === 'function') {
-            unsubs.push(binding.session.subscribe(push))
-          }
-          const modelFace = getModelFace(binding)
-          if (modelFace && typeof modelFace.subscribe === 'function') {
-            unsubs.push(modelFace.subscribe(push))
-          }
-        }
 
-        if (ref && ref.binding) {
-          attach(ref.binding)
-        } else if (ref && ref.ready && typeof ref.ready.then === 'function') {
-          ref.ready
-            .then((binding) => attach(binding))
-            .catch((error) => {
-              if (!disposed && typeof onUpdate === 'function') {
-                onUpdate({
+          const attach = (binding) => {
+            if (entry.disposed || !binding) return
+            entry.binding = binding
+            push()
+            if (binding.eventSource && typeof binding.eventSource.subscribe === 'function') {
+              entry.unsubs.push(binding.eventSource.subscribe(push))
+            }
+            if (binding.session && typeof binding.session.subscribe === 'function') {
+              entry.unsubs.push(binding.session.subscribe(push))
+            }
+            const modelFace = getModelFace(binding)
+            if (modelFace && typeof modelFace.subscribe === 'function') {
+              entry.unsubs.push(modelFace.subscribe(push))
+            }
+          }
+
+          if (ref && ref.binding) {
+            attach(ref.binding)
+          }
+          if (ref && ref.ready && typeof ref.ready.then === 'function') {
+            ref.ready
+              .then((binding) => {
+                if (!entry.binding && binding) attach(binding)
+                else push()
+              })
+              .catch((error) => {
+                if (entry.disposed) return
+                const errState = {
                   items: [],
                   liveText: '',
                   activeTools: [],
@@ -5226,34 +5562,51 @@ window.__ModuleLoader__.load({
                   openState: 'error',
                   promptError: error && error.message ? error.message : String(error || ''),
                   currentModel: null,
-                })
-              }
-            })
+                }
+                entry.state = errState
+                for (const sub of [...entry.subscribers]) {
+                  try {
+                    sub(errState)
+                  } catch {
+                    // ignore
+                  }
+                }
+              })
+          }
+          evictWarmPoolIfNeeded()
+        } else {
+          entry.lastUsedAt = Date.now()
         }
 
-        return {
-          release() {
-            if (disposed) return
-            disposed = true
-            while (unsubs.length > 0) {
-              const fn = unsubs.pop()
-              try {
-                if (typeof fn === 'function') fn()
-              } catch {
-                // ignore
-              }
-            }
-            activeBinding = null
+        if (typeof onUpdate === 'function') {
+          entry.subscribers.add(onUpdate)
+          if (entry.state) {
             try {
-              if (ref && typeof ref.release === 'function') ref.release()
+              onUpdate(entry.state)
             } catch {
               // ignore
+            }
+          }
+        }
+
+        let released = false
+        return {
+          release(releaseOpts) {
+            if (released) return
+            released = true
+            if (typeof onUpdate === 'function') entry.subscribers.delete(onUpdate)
+            entry.lastUsedAt = Date.now()
+            const force = Boolean(releaseOpts && releaseOpts.force)
+            if ((!keepWarm || force) && entry.subscribers.size === 0) {
+              teardownWarmEntry(entry)
+            } else {
+              evictWarmPoolIfNeeded()
             }
           },
           stop() {
             try {
-              if (activeBinding && activeBinding.session && typeof activeBinding.session.stop === 'function') {
-                void activeBinding.session.stop()
+              if (entry.binding && entry.binding.session && typeof entry.binding.session.stop === 'function') {
+                void entry.binding.session.stop()
               }
             } catch {
               // ignore
@@ -5298,17 +5651,25 @@ window.__ModuleLoader__.load({
         openAgentSession,
         sendInlineAgentMessage,
         lookupContactSession,
+        getRememberedSession,
+        rememberSession,
+        getCachedSessionState,
+        hasSentMessageContext,
         retainSession,
         openSessionInDsh,
         loadModelCatalog,
         subscribeModelCatalog,
+        notifyModelCatalogReady,
         selectSessionModel,
+        dispose,
         fallbackToDraft,
         get canInlineChat() {
           const sessions = getService('sessions')
           return Boolean(sessions && typeof sessions.retain === 'function')
         },
         get canSelectModel() {
+          const remoteModels = getRemoteModels()
+          if (remoteModels && typeof remoteModels.catalog === 'function') return true
           const remoteSession = getRemoteSession()
           return Boolean(remoteSession && typeof remoteSession.modelCatalog === 'function')
         },
@@ -5752,6 +6113,8 @@ window.__ModuleLoader__.load({
             email,
             title,
             messageId: isFollowUp ? '' : selected.messageId,
+            contextKey: selected.messageId,
+            sessionId: options && options.sessionId ? options.sessionId : '',
             accountId: targetAccountId,
             model: options && options.model ? options.model : null,
           })
@@ -6731,6 +7094,8 @@ window.__ModuleLoader__.load({
             prompt: textToSend,
             email,
             title,
+            contextKey: selectedId || draft.email || 'contact_new',
+            sessionId: options && options.sessionId ? options.sessionId : '',
             accountId: targetAccountId,
             model: options && options.model ? options.model : null,
           })
@@ -10141,6 +10506,26 @@ window.__ModuleLoader__.load({
       const t = ctx.locale ? ctx.locale.bind(NS) : (key) => key
       const badgeStore = createBadgeStore()
       const hostActions = createHostActions(ctx, badgeStore)
+
+      if (typeof ctx.effect === 'function') {
+        ctx.effect(() => () => hostActions.dispose(), 'mail: warm sessions cleanup')
+      }
+      if (typeof ctx.inject === 'function') {
+        try {
+          ctx.inject(['remote.models'], () => {
+            hostActions.notifyModelCatalogReady()
+          })
+        } catch {
+          // 旧版宿主无 remote.models 服务时跳过
+        }
+        try {
+          ctx.inject(['remote.session'], () => {
+            hostActions.notifyModelCatalogReady()
+          })
+        } catch {
+          // ignore
+        }
+      }
 
       if (ctx.locale && typeof ctx.locale.register === 'function') {
         ctx.effect(() => {
