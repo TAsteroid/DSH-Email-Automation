@@ -13,18 +13,31 @@ const AUTO_SYNC_SPECS = [
   { flag: '\\junk', pattern: /junk|spam|垃圾/i },
 ]
 
+const MAX_AUTO_SYNC_CUSTOM_FOLDERS = 10
+const ALL_MAIL_NAME_RE = /^(?:\[gmail\]\/)?(?:all mail|所有邮件|全部邮件)$/i
+
 function hasSpecialFlag(folder, expectedFlag) {
   if (!expectedFlag || !folder || !Array.isArray(folder.flags)) return false
   const target = expectedFlag.toLowerCase()
   return folder.flags.some((f) => String(f || '').toLowerCase() === target)
 }
 
+function isNoselectFolder(folder) {
+  return hasSpecialFlag(folder, '\\noselect')
+}
+
+function isAllMailFolder(folder) {
+  if (!folder || typeof folder !== 'object') return false
+  if (hasSpecialFlag(folder, '\\all')) return true
+  return ALL_MAIL_NAME_RE.test(String(folder.name || '').trim())
+}
+
 function matchFolder(list, spec) {
   if (spec.flag) {
-    const byFlag = list.find((folder) => hasSpecialFlag(folder, spec.flag))
+    const byFlag = list.find((folder) => !isNoselectFolder(folder) && hasSpecialFlag(folder, spec.flag))
     if (byFlag && byFlag.name) return byFlag.name
   }
-  const byName = list.find((folder) => spec.pattern.test(folder.name || ''))
+  const byName = list.find((folder) => !isNoselectFolder(folder) && spec.pattern.test(folder.name || ''))
   return byName && byName.name ? byName.name : null
 }
 
@@ -42,8 +55,8 @@ export function createSyncHelpers({ getCore, ensureCore, isReady, log }) {
     }
   }
 
-  /** 按服务器返回的真实文件夹名挑出要同步的那些。 */
-  async function autoSyncFolders(accountId) {
+  /** 按服务器返回的真实文件夹名挑出要同步的那些：5 大系统文件夹 + 最多 maxCustom 个可选自定义文件夹（跳过 \Noselect 与 \All）。 */
+  async function autoSyncFolders(accountId, { maxCustom = MAX_AUTO_SYNC_CUSTOM_FOLDERS } = {}) {
     let list = []
     try {
       const folders = await getCore().request('folder.list', { accountId })
@@ -58,6 +71,16 @@ export function createSyncHelpers({ getCore, ensureCore, isReady, log }) {
     }
     if (targets.length === 0) return ['INBOX']
     if (!targets.some((folderName) => /^INBOX$/i.test(folderName))) targets.unshift('INBOX')
+
+    let customAdded = 0
+    for (const folder of list) {
+      if (customAdded >= maxCustom) break
+      const name = String(folder?.name || '').trim()
+      if (!name || targets.includes(name)) continue
+      if (isNoselectFolder(folder) || isAllMailFolder(folder)) continue
+      targets.push(name)
+      customAdded += 1
+    }
     return targets
   }
 
@@ -133,20 +156,23 @@ export function createSyncHelpers({ getCore, ensureCore, isReady, log }) {
       )
       const list = Array.isArray(batch?.results) ? batch.results : []
       if (list.length > 0) {
-        return list.map((item) => {
-          const folder = item.folder || 'INBOX'
-          if (item.error) {
-            log(`sync failed for ${account.address}/${folder}: ${item.error}`)
-            return { accountId: account.id, address: account.address, folder, error: String(item.error) }
-          }
-          return {
-            accountId: account.id,
-            address: account.address,
-            folder,
-            fetched: item.fetched ?? 0,
-            stored: item.stored ?? 0,
-          }
-        })
+        return {
+          foldersChanged: batch?.foldersChanged === true,
+          entries: list.map((item) => {
+            const folder = item.folder || 'INBOX'
+            if (item.error) {
+              log(`sync failed for ${account.address}/${folder}: ${item.error}`)
+              return { accountId: account.id, address: account.address, folder, error: String(item.error) }
+            }
+            return {
+              accountId: account.id,
+              address: account.address,
+              folder,
+              fetched: item.fetched ?? 0,
+              stored: item.stored ?? 0,
+            }
+          }),
+        }
       }
     } catch (error) {
       if (error?.code !== 'UNKNOWN_METHOD') {
@@ -179,37 +205,41 @@ export function createSyncHelpers({ getCore, ensureCore, isReady, log }) {
         log(`sync failed for ${account.address}/${folder}: ${error?.message ?? error}`)
       }
     }
-    return fallbackResults
+    return { foldersChanged: false, entries: fallbackResults }
   }
 
   /**
    * 同步所有启用账号（多账号并发执行）。
-   * 注意：IMAP IDLE 仅监听 INBOX，其它客户端发出的邮件（已发送/草稿/垃圾/已删除）及 IDLE 断线窗口不会触发推送，
-   * 因此定时心跳（auto=true）同样通过单连接 sync.runAccount 覆盖 IMAP 与 POP3 的全部核心文件夹。
+   * 注意：IMAP IDLE 仅监听 INBOX，其它客户端发出的邮件（已发送/草稿/垃圾/已删除/自定义文件夹）及 IDLE 断线窗口不会触发推送，
+   * 因此定时心跳（auto=true）同样通过单连接 sync.runAccount 覆盖 IMAP 与 POP3 的核心及自定义文件夹。
    */
   async function syncAllAccounts({ auto = false } = {}) {
-    if (syncing) return { skipped: true, accounts: [] }
+    if (syncing) return { skipped: true, accounts: [], foldersChanged: false }
     if (!isReady()) {
       try {
         await ensureCore()
       } catch (error) {
-        return { skipped: true, accounts: [], reason: error?.message ?? String(error) }
+        return { skipped: true, accounts: [], foldersChanged: false, reason: error?.message ?? String(error) }
       }
     }
     syncing = true
     const results = []
+    let foldersChanged = false
     try {
       const list = await getCore().request('account.list', {})
       const eligible = (list?.accounts ?? []).filter((account) => account.enabled !== false)
       const perAccount = await Promise.all(eligible.map((account) => syncOneAccount(account)))
-      for (const entries of perAccount) results.push(...entries)
+      for (const outcome of perAccount) {
+        if (outcome?.foldersChanged) foldersChanged = true
+        for (const entry of outcome?.entries ?? []) results.push(entry)
+      }
     } catch (error) {
       log(`sync all failed: ${error?.message ?? error}`)
       syncing = false
-      return { skipped: false, accounts: results, error: error?.message ?? String(error) }
+      return { skipped: false, accounts: results, foldersChanged, error: error?.message ?? String(error) }
     }
     syncing = false
-    return { skipped: false, accounts: results }
+    return { skipped: false, accounts: results, foldersChanged }
   }
 
   return {

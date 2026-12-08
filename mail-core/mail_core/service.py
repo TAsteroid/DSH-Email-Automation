@@ -235,6 +235,8 @@ class Service:
             "account.getSignatureImage": self._account_get_signature_image,
             "account.deleteSignatureImage": self._account_delete_signature_image,
             "folder.list": self._folder_list,
+            "folder.listAll": self._folder_list_all,
+            "folder.refresh": self._folder_refresh,
             "sync.status": self._sync_status,
             "sync.run": self._sync_run,
             "sync.runAccount": self._sync_run_account,
@@ -319,6 +321,7 @@ class Service:
         {
             "sync.run",
             "sync.runAccount",
+            "folder.refresh",
             "history.backfill",
             "message.hydrateInline",
             "message.markRead",
@@ -695,15 +698,44 @@ class Service:
     def _folder_list(self, params: dict) -> dict:
         """Read the cached folder list of one account (no network access).
 
-        The list is filled by ``account.test``; an account that has never
-        been tested successfully simply has no rows yet, which is an empty
-        list rather than an error.  Names are stored decoded, so callers can
-        match ``已发送`` directly.
+        The list is filled by ``account.test``, ``sync.runAccount``, or
+        ``folder.refresh``; an account that has never been synced simply has
+        no rows yet, which is an empty list rather than an error.  Names are
+        stored decoded, so callers can match ``已发送`` directly.
         """
         account_id = _require_str(params, "accountId")
         if self.store.get_account(account_id) is None:
             raise MailCoreError(NOT_FOUND, "account not found")
         return {"folders": self.store.list_folders(account_id)}
+
+    def _folder_list_all(self, _params: dict) -> dict:
+        """Read cached folder lists for all accounts (no network access)."""
+        return {"foldersByAccount": self.store.list_all_folders()}
+
+    def _folder_refresh(self, params: dict) -> dict:
+        """Fetch the latest folder list from IMAP (or default INBOX for POP3) and cache it."""
+        account_id = _require_str(params, "accountId")
+        with self._lock:
+            account = self.store.get_account(account_id)
+            if account is None:
+                raise MailCoreError(NOT_FOUND, "account not found")
+            protocol = (account.get("protocol") or "imap").lower()
+            if protocol == "pop3":
+                folders = [{"name": "INBOX", "delimiter": "", "flags": []}]
+                self.store.replace_folders(account_id, folders)
+                return {"accountId": account_id, "folders": self.store.list_folders(account_id)}
+            account, password = self._account_credentials(account_id)
+        folders = imap_client.test_connection(
+            account["imapHost"],
+            int(account["imapPort"]),
+            account["imapSecurity"],
+            account["username"],
+            password,
+        )
+        with self._lock:
+            self.store.replace_folders(account_id, folders)
+            cached = self.store.list_folders(account_id)
+        return {"accountId": account_id, "folders": cached}
 
     # -- sync --------------------------------------------------------------
 
@@ -713,13 +745,18 @@ class Service:
             "messages": self.store.count_messages(),
             "unread": self.store.count_unread_messages(),
             "unreadByAccount": self.store.count_unread_by_account(),
+            "unreadByFolder": self.store.count_unread_by_folder(),
             # Drafts that have not been sent yet, and undecided approvals.
             "drafts": self.store.count_drafts(),
             "pendingApprovals": self.store.count_pending_approvals(),
             # AI tasks arrive with a later phase; there is no table for them.
             "pendingAi": 0,
         }
-        return {"counters": counters, "lastSyncAt": self.store.latest_sync_at()}
+        return {
+            "counters": counters,
+            "foldersByAccount": self.store.list_all_folders(),
+            "lastSyncAt": self.store.latest_sync_at(),
+        }
 
     def _account_credentials(self, account_id: str) -> tuple[dict, str]:
         """Resolve an account and its decrypted password (never logged)."""

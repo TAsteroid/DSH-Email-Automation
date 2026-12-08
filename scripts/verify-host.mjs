@@ -107,7 +107,22 @@ function handleMethod(method, params) {
   }
   if (method === 'sync.status') {
     return {
-      counters: { accounts: 1, messages: 42, unread: 3, drafts: 0, pendingApprovals: 0, pendingAi: 0 },
+      counters: {
+        accounts: 1,
+        messages: 42,
+        unread: 3,
+        unreadByFolder: { acc_1: { INBOX: 3, '客户/华东': 2 } },
+        drafts: 0,
+        pendingApprovals: 0,
+        pendingAi: 0,
+      },
+      foldersByAccount: {
+        acc_1: [
+          { name: 'INBOX', delimiter: '/', flags: [] },
+          { name: '已发送', delimiter: '/', flags: ['\\Sent'] },
+          { name: '客户/华东', delimiter: '/', flags: [] },
+        ],
+      },
       lastSyncAt: '2026-11-04T12:30:00Z',
     }
   }
@@ -127,14 +142,17 @@ function handleMethod(method, params) {
   if (method === 'sync.reset') {
     return { accountId: params.accountId, folder: params.folder ?? 'INBOX', removed: 3 }
   }
-  if (method === 'folder.list') {
+  if (method === 'folder.list' || method === 'folder.refresh') {
     return {
+      accountId: params.accountId,
       folders: [
         { name: 'INBOX', delimiter: '/', flags: [] },
-        { name: '已发送', delimiter: '/', flags: [] },
-        { name: '草稿', delimiter: '/', flags: [] },
-        { name: '已删除邮件', delimiter: '/', flags: [] },
-        { name: '垃圾邮件', delimiter: '/', flags: [] },
+        { name: '已发送', delimiter: '/', flags: ['\\Sent'] },
+        { name: '草稿', delimiter: '/', flags: ['\\Drafts'] },
+        { name: '已删除邮件', delimiter: '/', flags: ['\\Trash'] },
+        { name: '垃圾邮件', delimiter: '/', flags: ['\\Junk'] },
+        { name: '客户/华东', delimiter: '/', flags: [] },
+        { name: '[Gmail]/All Mail', delimiter: '/', flags: ['\\All'] },
       ],
     }
   }
@@ -1251,11 +1269,12 @@ check(syncAllRoute && syncAllRoute.status === 200, `sync/all 应 200，实际 ${
 if (syncAllRoute && syncAllRoute.body) {
   const parsed = JSON.parse(syncAllRoute.body)
   check(parsed.value.skipped === false, 'sync/all 应真正执行')
-  check(parsed.value.accounts.length === 5, `sync/all 应同步 5 个文件夹，实际 ${parsed.value.accounts.length}`)
+  check(parsed.value.accounts.length === 6, `sync/all 应同步 5 个系统文件夹 + 1 个自定义文件夹（跳过 All Mail），实际 ${parsed.value.accounts.length}`)
   const foldersSynced = parsed.value.accounts.map((entry) => entry.folder)
-  for (const expected of ['INBOX', '已发送', '草稿', '已删除邮件', '垃圾邮件']) {
+  for (const expected of ['INBOX', '已发送', '草稿', '已删除邮件', '垃圾邮件', '客户/华东']) {
     check(foldersSynced.includes(expected), `sync/all 应覆盖 ${expected}`)
   }
+  check(!foldersSynced.includes('[Gmail]/All Mail'), 'sync/all 不应同步 \\All 聚合文件夹')
   check(parsed.value.accounts.every((entry) => entry.stored === 2), 'sync/all 应透传 stored 计数')
 }
 
@@ -2133,11 +2152,16 @@ check(intervals[0] && intervals[0].ms === 60_000, `心跳间隔应被下限抬�
             { name: 'INBOX', flags: [] },
             { name: '发件箱', flags: ['\\Sent'] },
             { name: 'Drafts', flags: ['\\Drafts'] },
+            { name: '[Gmail]', flags: ['\\Noselect'] },
+            { name: '[Gmail]/All Mail', flags: ['\\All'] },
+            { name: '客户/华东', flags: [] },
+            { name: 'Archive', flags: ['\\Archive'] },
           ],
         }
       }
       if (method === 'sync.runAccount') {
         return {
+          foldersChanged: true,
           results: (params.folders || []).map((folder) => ({
             folder,
             fetched: folder === '发件箱' ? 2 : 0,
@@ -2162,16 +2186,39 @@ check(intervals[0] && intervals[0].ms === 60_000, `心跳间隔应被下限抬�
       Array.isArray(runAcc.params.folders) &&
       runAcc.params.folders.includes('INBOX') &&
       runAcc.params.folders.includes('发件箱') &&
-      runAcc.params.folders.includes('Drafts'),
-    `[IMAP 自动同步] auto=true 必须同步 IMAP 账号并匹配 SPECIAL-USE \\Sent（发件箱），实际 ${JSON.stringify(runAcc)}`,
+      runAcc.params.folders.includes('Drafts') &&
+      runAcc.params.folders.includes('客户/华东') &&
+      runAcc.params.folders.includes('Archive') &&
+      !runAcc.params.folders.includes('[Gmail]') &&
+      !runAcc.params.folders.includes('[Gmail]/All Mail'),
+    `[IMAP 自动同步] auto=true 应包含系统+自定义文件夹并跳过 \\Noselect 与 \\All，实际 ${JSON.stringify(runAcc)}`,
   )
   check(
     !syncCalls.some((c) => c.params && c.params.accountId === 'acc_disabled'),
     '[IMAP 自动同步] 禁用账号不应参与自动同步',
   )
   check(
-    autoRes && Array.isArray(autoRes.accounts) && autoRes.accounts.some((r) => r.folder === '发件箱' && r.stored === 2),
-    `[IMAP 自动同步] 应返回已发送文件夹的新入库计数，实际 ${JSON.stringify(autoRes)}`,
+    autoRes &&
+      autoRes.foldersChanged === true &&
+      Array.isArray(autoRes.accounts) &&
+      autoRes.accounts.some((r) => r.folder === '发件箱' && r.stored === 2),
+    `[IMAP 自动同步] 应透传 foldersChanged 与已发送入库计数，实际 ${JSON.stringify(autoRes)}`,
+  )
+
+  const refreshFoldersRes = await invoke('/api/dsh-mail/folders', {
+    method: 'POST',
+    body: JSON.stringify({ accountId: 'acc_1', refresh: true }),
+  })
+  check(
+    refreshFoldersRes.status === 200 && received.some((r) => r.method === 'folder.refresh'),
+    `[/folders refresh] 应调用 folder.refresh 并返回 200，实际 ${refreshFoldersRes.status}`,
+  )
+  const statusForFolders = await invoke('/api/dsh-mail/status', { method: 'POST', body: '{}' })
+  const statusForFoldersJson = statusForFolders?.body ? JSON.parse(statusForFolders.body) : null
+  check(
+    Array.isArray(statusForFoldersJson?.value?.foldersByAccount?.acc_1) &&
+      statusForFoldersJson?.value?.counters?.unreadByFolder?.acc_1?.['客户/华东'] === 2,
+    '[/status] 应返回 foldersByAccount 与 counters.unreadByFolder',
   )
 }
 

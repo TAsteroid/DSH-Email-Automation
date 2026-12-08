@@ -759,6 +759,7 @@ def _sync_imap_account(
     """Sync all requested folders of one IMAP account over one shared connection."""
     account_id = str(account["id"])
     results: list[dict] = []
+    folders_changed = False
     connection = None
     try:
         try:
@@ -778,7 +779,22 @@ def _sync_imap_account(
                     db_lock=db_lock,
                 )
                 results.append({"accountId": account_id, "folder": folder, "error": message})
-            return {"accountId": account_id, "results": results}
+            return {"accountId": account_id, "results": results, "foldersChanged": False}
+
+        # Best-effort LIST on the already-open IMAP session so folders created/renamed/deleted
+        # in other clients appear in the sidebar automatically without manual "Test connection".
+        try:
+            list_status, list_data = connection.list()
+            if list_status == "OK":
+                parsed_folders = imap_client.parse_list_response(list_data)
+                if parsed_folders:
+                    with _lock_ctx(db_lock):
+                        previous_folders = store.list_folders(account_id)
+                        if parsed_folders != previous_folders:
+                            store.replace_folders(account_id, parsed_folders)
+                            folders_changed = True
+        except Exception as exc:
+            _log(f"folder list refresh skipped for {account_id}: {type(exc).__name__}")
 
         for folder in folders:
             if connection is None:
@@ -809,7 +825,7 @@ def _sync_imap_account(
                 connection.logout()
             except Exception:
                 pass
-    return {"accountId": account_id, "results": results}
+    return {"accountId": account_id, "results": results, "foldersChanged": folders_changed}
 
 
 # -- POP3 ------------------------------------------------------------------

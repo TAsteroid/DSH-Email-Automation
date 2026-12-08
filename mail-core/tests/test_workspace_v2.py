@@ -154,7 +154,7 @@ class WorkspaceV2CoreTests(unittest.TestCase):
         self.assertNotIn("secret-pw-123", ctx.exception.message)
         actions = self.service.store.list_mail_actions("direct-user-send")
         self.assertEqual(len(actions), 2)
-        self.assertEqual(actions[1]["result"], "failed")
+        self.assertEqual({a["result"] for a in actions}, {"sent", "failed"})
 
     def test_contact_groups_and_blacklist_bidirectional_sync(self):
         # Built-in groups cannot be deleted
@@ -279,6 +279,75 @@ class WorkspaceV2CoreTests(unittest.TestCase):
     def test_schema_v17_migration(self):
         self.assertEqual(SCHEMA_VERSION, 17)
         self.assertEqual(self.service.store.schema_version, 17)
+
+    def test_dynamic_folders_and_unread_by_folder(self):
+        account_id = self.service.store.add_account(
+            account_id="acc_dyn_1",
+            address="dyn@example.com",
+            imap_host="imap.example.com",
+            imap_port=993,
+            imap_security="ssl",
+            username="dyn@example.com",
+        )
+        self.service.store.replace_folders(
+            account_id,
+            [
+                {"name": "INBOX", "delimiter": "/", "flags": []},
+                {"name": "Sent", "delimiter": "/", "flags": ["\\Sent"]},
+                {"name": "客户/华东", "delimiter": "/", "flags": []},
+                {"name": "Archive", "delimiter": "/", "flags": ["\\Archive"]},
+            ],
+        )
+        self.service.store.insert_message(
+            account_id=account_id,
+            folder="客户/华东",
+            uidvalidity=1,
+            uid=11,
+            message_id="<c1@example.com>",
+            subject="华东报价",
+            from_addr="vip@client.com",
+            to_addr="dyn@example.com",
+            date="2026-12-08T00:00:00+00:00",
+            snippet="hi",
+            body_text="hi",
+            seen=False,
+        )
+        self.service.store.insert_message(
+            account_id=account_id,
+            folder="客户/华东",
+            uidvalidity=1,
+            uid=12,
+            message_id="<c2@example.com>",
+            subject="已读回执",
+            from_addr="vip@client.com",
+            to_addr="dyn@example.com",
+            date="2026-12-08T00:05:00+00:00",
+            snippet="ok",
+            body_text="ok",
+            seen=True,
+        )
+
+        all_folders = self._dispatch("folder.listAll", {})["foldersByAccount"]
+        self.assertIn(account_id, all_folders)
+        self.assertEqual([f["name"] for f in all_folders[account_id]], ["INBOX", "Sent", "客户/华东", "Archive"])
+
+        status = self._dispatch("sync.status", {})
+        self.assertIn(account_id, status["foldersByAccount"])
+        self.assertEqual(status["counters"]["unreadByFolder"][account_id]["客户/华东"], 1)
+
+        # POP3 folder.refresh returns INBOX cleanly without IMAP network calls
+        pop_id = self.service.store.add_account(
+            account_id="acc_pop_dyn",
+            address="pop@example.com",
+            protocol="pop3",
+            imap_host="pop.example.com",
+            imap_port=995,
+            imap_security="ssl",
+            username="pop@example.com",
+        )
+        self.service.store.set_credential(pop_id, b"test-cred")
+        refreshed = self._dispatch("folder.refresh", {"accountId": pop_id})
+        self.assertEqual([f["name"] for f in refreshed["folders"]], ["INBOX"])
 
 
 if __name__ == "__main__":

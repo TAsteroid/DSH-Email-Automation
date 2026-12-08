@@ -445,6 +445,16 @@ export function registerMailRoutes({
 
     route('/folders', async (body) => {
       const accountId = requireText(body.accountId, 'accountId')
+      if (body.refresh === true) {
+        const refreshed = await callCore('folder.refresh', { accountId })
+        if (refreshed.available) {
+          broadcastSse?.('mail', { event: 'folders.refreshed', accountId })
+          return refreshed.value
+        }
+        if (refreshed.reason?.code !== 'UNKNOWN_METHOD') {
+          return requireCoreResult(refreshed)
+        }
+      }
       return requireCoreResult(await callCore('folder.list', { accountId }))
     })
 
