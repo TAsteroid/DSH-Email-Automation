@@ -373,7 +373,25 @@ async function runShimPass() {
         return { ok: true, status: 200, json: async () => ({ ok: true, value: { updated: idSet.size, skipped: 0, remote: true } }) }
       }
       if (u.endsWith('/folders')) {
-        return { ok: true, status: 200, json: async () => ({ ok: true, value: { folders: [{ name: 'INBOX' }] } }) }
+        const parsed = bodyStr ? JSON.parse(bodyStr) : {}
+        if (!parsed.accountId) {
+          return { ok: false, status: 400, json: async () => ({ ok: false, message: 'accountId is required' }) }
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            value: {
+              folders: [
+                { name: '[Gmail]', delimiter: '/', flags: ['\\Noselect'] },
+                { name: 'INBOX', delimiter: '/', flags: [] },
+                { name: 'Archive', delimiter: '/', flags: [] },
+                { name: '已发送', delimiter: '/', flags: ['\\Sent'] },
+              ],
+            },
+          }),
+        }
       }
       return { ok: true, status: 200, json: async () => ({ ok: true, value: currentStatus() }) }
     }
@@ -464,6 +482,54 @@ async function runShimPass() {
         }
       }
 
+      // 4) 移动模式：全部账户下应加载真实服务器文件夹（排除 \Noselect），点击「移动到…」整排替换为「下拉框+移动+取消（仅 1 个取消）」，点取消返回正常菜单且保留勾选
+      inboxTree = renderInbox()
+      const cbs3 = []
+      walk(inboxTree, (el) => {
+        if (el.type === 'input' && el.props && el.props.type === 'checkbox' && typeof el.props.onChange === 'function') {
+          cbs3.push(el)
+        }
+      })
+      if (cbs3.length > 0) {
+        cbs3[0].props.onChange()
+        inboxTree = renderInbox()
+        const moveTrigger = findButtonByText(inboxTree, 't:mail.moveTo')
+        check(Boolean(moveTrigger) && !moveTrigger.props.disabled, '[移动菜单] 勾选邮件后「移动到…」按钮应可用')
+        if (moveTrigger) {
+          moveTrigger.props.onClick()
+          inboxTree = renderInbox()
+          let moveSelect = null
+          const cancelButtons = []
+          let hasMarkReadInMove = false
+          let hasMoveBar = false
+          walk(inboxTree, (el) => {
+            if (el.props && el.props['data-mail-move-bar'] === 'true') hasMoveBar = true
+            if (el.type === 'select' && el.props && el.props['data-mail-move-select'] === 'true') moveSelect = el
+            if (el.type === 'button' && texts(el).includes('t:mail.cancel')) cancelButtons.push(el)
+            if (el.type === 'button' && texts(el).includes('t:mail.markRead')) hasMarkReadInMove = true
+          })
+          const optionValues = []
+          if (moveSelect) {
+            walk(moveSelect, (el) => {
+              if (el.type === 'option' && el.props) optionValues.push(el.props.value)
+            })
+          }
+          check(hasMoveBar, '[移动菜单] 点击「移动到…」后应切换到专用移动工具条')
+          check(
+            optionValues.includes('INBOX') && optionValues.includes('Archive') && optionValues.includes('已发送') && !optionValues.includes('[Gmail]'),
+            `[移动菜单] 全部账户模式下应拉取并解析真实可移动文件夹（排除 \\Noselect），实际 ${JSON.stringify(optionValues)}`,
+          )
+          check(cancelButtons.length === 1, `[移动菜单] 移动工具条中只能有 1 个取消按钮，实际 ${cancelButtons.length}`)
+          check(!hasMarkReadInMove, '[移动菜单] 进入移动模式后应隐藏原正常工具条按钮（标为已读等）')
+          if (cancelButtons.length === 1 && typeof cancelButtons[0].props.onClick === 'function') {
+            cancelButtons[0].props.onClick()
+            inboxTree = renderInbox()
+            const restoredMarkRead = findButtonByText(inboxTree, 't:mail.markRead')
+            check(Boolean(restoredMarkRead) && !restoredMarkRead.props.disabled, '[移动菜单] 点击取消后应返回正常工具条且保留已勾选邮件')
+          }
+        }
+      }
+
       // 4) 模拟同步期间 /messages 瞬时失败：界面已加载的邮件绝不能被清空消失
       const okFetch = globalThis.fetch
       globalThis.fetch = async (url, init) => {
@@ -538,10 +604,12 @@ function runRealReactPass() {
     check(emptySidebar.includes('t:mail.noAccount'), '[真实渲染] 统一左侧栏无账户时应显示空账户态')
     check(emptySidebar.includes('t:mail.composeNew'), '[真实渲染] 统一左侧栏应有「撰写新邮件」主按钮')
     check(
-      emptySidebar.includes('t:mail.navGroupAi') &&
+      !emptySidebar.includes('t:mail.navGroupAi') &&
+        !emptySidebar.includes('t:mail.todo') &&
         emptySidebar.includes('t:mail.navGroupMail') &&
-        emptySidebar.includes('t:mail.navGroupTools'),
-      '[真实渲染] 统一左侧栏应包含三组导航分组',
+        emptySidebar.includes('t:mail.navGroupTools') &&
+        emptySidebar.includes('t:mail.knowledge'),
+      '[真实渲染] 统一左侧栏应移除 AI 协作与待跟进，并保留邮箱文件夹与工作区（含知识库）',
     )
 
     const emptyInbox = renderToStaticMarkup(h(views.InboxView, { t, status: statusPayload }))
@@ -898,29 +966,27 @@ function runRealReactPass() {
       '[气泡] 最新一封应排在最上方',
     )
 
-    // 统一左侧栏分组顺序：AI 协作（待跟进 < 知识库）< 邮箱文件夹（收件箱 < 发件箱 < 草稿箱 < 已删除 < 垃圾邮件）< 工作区（模板 < 通讯录）< 设置
-    const todoAt = pageMarkup.indexOf('t:mail.todo')
+    // 统一左侧栏分组顺序：邮箱文件夹（收件箱 < 发件箱 < 草稿箱 < 已删除 < 垃圾邮件）< 工作区（知识库 < 模板 < 通讯录）< 设置
+    const inboxAt = pageMarkup.indexOf('t:mail.inbox')
     const sentAt = pageMarkup.indexOf('t:mail.sent')
     const draftsAt = pageMarkup.indexOf('t:mail.drafts')
     check(
-      todoAt >= 0 && sentAt > todoAt && draftsAt > sentAt,
-      '[真实渲染] 导航顺序应为 待跟进 < 发件箱 < 草稿箱',
+      inboxAt >= 0 && sentAt > inboxAt && draftsAt > sentAt,
+      '[真实渲染] 导航顺序应为 收件箱 < 发件箱 < 草稿箱',
     )
 
     const sentMarkup = renderToStaticMarkup(h(views.SentView, { t, status: statusPayload }))
     check(sentMarkup.includes('t:mail.sent'), '[真实渲染] 发件箱页应渲染')
 
-    const inboxTabAt = pageMarkup.indexOf('t:mail.inbox')
-    const todoTabAt = pageMarkup.indexOf('t:mail.todo')
-    check(todoTabAt >= 0 && inboxTabAt > todoTabAt, '[真实渲染] 待跟进应排在收件箱之前')
+    check(pageMarkup.indexOf('t:mail.todo') < 0, '[真实渲染] 侧栏待跟进页签应已移除')
     check(pageMarkup.includes('t:mail.searchPlaceholder'), '[真实渲染] 顶栏应有搜索框')
-    const orderKeys = ['t:mail.todo', 't:mail.knowledge', 't:mail.inbox', 't:mail.sent', 't:mail.drafts', 't:mail.deleted', 't:mail.junk', 't:mail.templates', 't:mail.contacts', 't:mail.settings']
+    const orderKeys = ['t:mail.inbox', 't:mail.sent', 't:mail.drafts', 't:mail.deleted', 't:mail.junk', 't:mail.knowledge', 't:mail.templates', 't:mail.contacts', 't:mail.settings']
     const positions = orderKeys.map((key) => pageMarkup.indexOf(key))
     check(pageMarkup.indexOf('t:mail.historyMail') < 0, '[真实渲染] 历史邮件页签已移除')
-    check(pageMarkup.indexOf('t:mail.ai') < 0, '[真实渲染] AI 工作台页签已并入待跟进')
+    check(pageMarkup.indexOf('t:mail.ai') < 0, '[真实渲染] AI 工作台页签已移除')
     check(
       positions.every((position, index) => position >= 0 && (index === 0 || position > positions[index - 1])),
-      '[真实渲染] 统一左侧栏分组顺序应为 待跟进 < 知识库 < 收件箱 < 发件箱 < 草稿箱 < 已删除 < 垃圾邮件 < 模板 < 通讯录 < 设置',
+      '[真实渲染] 统一左侧栏分组顺序应为 收件箱 < 发件箱 < 草稿箱 < 已删除 < 垃圾邮件 < 知识库 < 模板 < 通讯录 < 设置',
     )
 
     // 账户显示名优先（统一由 LeftSidebar 托管账户切换器）
@@ -1289,7 +1355,7 @@ function runRealReactPass() {
       check(cardMarkup.includes(`t:mail.${key}`), `[真实渲染] AI 卡片缺少 ${key}`)
     }
 
-    // 顶栏待处理红标
+    // 顶栏精简：移除待跟进后不再展示 pendingAi 红标
     const busyTopBar = renderToStaticMarkup(
       h(views.TopBar, {
         t,
@@ -1297,11 +1363,7 @@ function runRealReactPass() {
         onRefresh: () => {},
       }),
     )
-    check(busyTopBar.includes('t:mail.pendingAi 3'), '[真实渲染] 顶栏应显示待处理总数 3')
-    check(busyTopBar.includes('state-error-primary'), '[真实渲染] 有待处理时红标应使用 error 色')
-
-    const idleTopBar = renderToStaticMarkup(h(views.TopBar, { t, status: statusPayload, onRefresh: () => {} }))
-    check(idleTopBar.includes('t:mail.pendingAi 0'), '[真实渲染] 无积压时顶栏应显示 0')
+    check(!busyTopBar.includes('t:mail.pendingAi'), '[真实渲染] 删除待跟进后顶栏不应再显示 pendingAi 角标')
 
     // Phase B: DSH 0.2.3 契约（React 19、文档相对路径、侧栏角标、HTML CSP 与深浅主题）
     check(String(React.version).startsWith('19.'), `[真实渲染] 应运行在 React 19，实际 ${React.version}`)
@@ -1984,6 +2046,64 @@ async function runInlineAgentPass() {
       ),
     )
     check(preChatComposer.includes('data-mail-agent-model-select="true"'), '[未对话前模型切换] 未开始对话时也必须显示模型切换下拉框')
+    check(
+      preChatComposer.includes('data-mail-agent-bubbles="true"') &&
+        preChatComposer.includes('t:mail.agentChipDraftReply') &&
+        preChatComposer.indexOf('data-mail-agent-bubbles="true"') < preChatComposer.indexOf('data-mail-agent-input-bar="true"'),
+      '[AI 输入栏] 首次发送消息前快捷建议应作为悬浮泡泡浮在输入栏上方',
+    )
+    check(
+      preChatComposer.includes('data-mail-agent-input-bar="true"') &&
+        preChatComposer.indexOf('data-mail-agent-input-bar="true"') < preChatComposer.indexOf('data-mail-agent-model-select="true"') &&
+        preChatComposer.indexOf('<textarea') < preChatComposer.indexOf('data-mail-agent-model-select="true"'),
+      '[AI 输入栏] 模型选择应位于下方一体式输入栏内部（输入框下方工具行）',
+    )
+
+    const preChatWithReasoning = renderToStaticMarkup(
+      h(
+        views.HostActionsContext.Provider,
+        { value: alpha4Actions },
+        h(
+          views.ModelCatalogContext.Provider,
+          {
+            value: {
+              catalog: {
+                default: { provider: 'deepseek', model: 'deepseek-reasoner' },
+                routableProviders: ['deepseek'],
+                groups: [
+                  {
+                    id: 'deepseek',
+                    name: 'DeepSeek',
+                    models: [
+                      {
+                        id: 'deepseek-reasoner',
+                        name: 'DeepSeek Reasoner',
+                        reasoning: { efforts: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }] },
+                      },
+                    ],
+                  },
+                ],
+                failures: [],
+              },
+              loading: false,
+              error: '',
+              unavailable: false,
+              defaultModel: { provider: 'deepseek', model: 'deepseek-reasoner', reasoningEffort: 'high' },
+              reload: async () => {},
+            },
+          },
+          h(views.AgentMailComposer, {
+            t,
+            message: { id: 'msg_brand_new_r', subject: '新邮件', fromAddr: 'new@example.com', date: '2026-12-07' },
+          }),
+        ),
+      ),
+    )
+    check(
+      preChatWithReasoning.indexOf('data-mail-agent-input-bar="true"') < preChatWithReasoning.indexOf('data-mail-agent-reasoning-select="true"') &&
+        preChatWithReasoning.indexOf('<textarea') < preChatWithReasoning.indexOf('data-mail-agent-reasoning-select="true"'),
+      '[AI 输入栏] 推理深度（effort）选择应与模型选择一起位于下方输入栏内部',
+    )
 
     const restoredComposer = renderToStaticMarkup(
       h(
@@ -1999,6 +2119,10 @@ async function runInlineAgentPass() {
       restoredComposer.includes('帮我分析这封邮件') && restoredComposer.includes('这是分析结论。') && restoredComposer.includes('t:mail.agentInlineLive'),
       '[热会话恢复] 切回原邮件后首帧应直接恢复历史对话与实时会话态',
     )
+    check(
+      !restoredComposer.includes('data-mail-agent-bubbles="true"'),
+      '[AI 输入栏] 发出第一条消息后快捷建议悬浮泡泡应自动消失',
+    )
 
     // 插件卸载 dispose() 时彻底释放全部热池会话与监听
     actions.dispose()
@@ -2008,9 +2132,524 @@ async function runInlineAgentPass() {
   }
 }
 
+async function runNativeConversationPass() {
+  const { module: mod } = loadClient((name) => {
+    if (name === 'react') return React
+    throw new Error(`unexpected require(${name})`)
+  })
+  const h = React.createElement
+  const views = mod.__test
+
+  // 1) 验证 apply(ctx) 在 sessions + uiSession + uiConversation 就绪时注册原生嵌入式槽位，且 main 声明 root 级子槽位
+  const registeredSlots = []
+  const registeredInjects = []
+  let nativeScopeDisposed = false
+  const mockApplyCtx = {
+    locale: { bind: () => (k) => `t:${k}`, register: () => () => {} },
+    effect: () => () => {},
+    get: () => undefined,
+    slots: {
+      inject: (name, fn) => {
+        registeredInjects.push(name)
+        const d = fn()
+        return typeof d === 'function' ? d : () => {}
+      },
+      register: (opts, Comp) => {
+        registeredSlots.push({ opts, Comp })
+        return () => {}
+      },
+    },
+    inject: (deps, cb) => {
+      if (Array.isArray(deps) && deps.includes('uiConversation') && typeof cb === 'function') {
+        cb({
+          slots: mockApplyCtx.slots,
+          get: () => undefined,
+          effect: (fn) => {
+            const cleanup = fn()
+            return () => {
+              nativeScopeDisposed = true
+              if (typeof cleanup === 'function') cleanup()
+            }
+          },
+        })
+      }
+    },
+  }
+  mod.apply(mockApplyCtx)
+  const mainSlot = registeredSlots.find((s) => s.opts && s.opts.name === 'main')
+  const hostSlot = registeredSlots.find((s) => s.opts && s.opts.name === 'mail.agent.host')
+  const convSlot = registeredSlots.find((s) => s.opts && s.opts.name === 'mail.agent.conversation')
+  const dockSlot = registeredSlots.find((s) => s.opts && s.opts.name === 'conversation.input.dock')
+  check(
+    mainSlot && mainSlot.opts.children && mainSlot.opts.children['mail.agent.host']?.scope === 'root',
+    '[原生嵌入] main 面板应声明 root 作用域子槽位 mail.agent.host（兼容无 uiSession 的旧版宿主）',
+  )
+  check(
+    hostSlot && hostSlot.opts.children && hostSlot.opts.children['mail.agent.conversation']?.scope === 'session',
+    '[原生嵌入] mail.agent.host 应声明 session 作用域子槽位 mail.agent.conversation 以获取 SessionProvider',
+  )
+  check(Boolean(convSlot), '[原生嵌入] 应注册 mail.agent.conversation 槽位组件')
+  check(
+    Boolean(dockSlot && dockSlot.opts.id === 'dsh-mail-suggestions'),
+    '[原生嵌入] 应在 DSH 原生 conversation.input.dock 注册悬浮建议泡泡（id=dsh-mail-suggestions）',
+  )
+  check(!nativeScopeDisposed, '[原生嵌入] 活跃期内不应提前释放原生作用域')
+
+  // 2) 单一可复用隐藏空白槽位 + 晋升绑定生命周期验证
+  let createCalls = 0
+  const activeRetains = new Map()
+  const retainRecords = []
+  const renamedTitles = []
+  const selectedModels = []
+  const syncedContexts = []
+  const boundContacts = []
+  const sentPrompts = []
+  const sessionBlankFlags = new Map()
+
+  const makeRef = (sid, source, facets) => {
+    let released = false
+    activeRetains.set(sid, (activeRetains.get(sid) || 0) + 1)
+    retainRecords.push({ sid, source, facets })
+    const binding = {
+      session: {
+        getSnapshot: () => ({
+          blank: sessionBlankFlags.get(sid) !== false,
+          promptAttempted: sessionBlankFlags.get(sid) === false,
+          running: false,
+          removed: false,
+          openState: 'open',
+        }),
+        subscribe: () => () => {},
+        rename: async (title) => {
+          renamedTitles.push({ sid, title })
+        },
+        prompt: async (parts) => {
+          sessionBlankFlags.set(sid, false)
+          sentPrompts.push({ sid, parts })
+        },
+      },
+      eventSource: {
+        getSnapshot: () => ({ events: [] }),
+        subscribe: () => () => {},
+      },
+    }
+    return {
+      sessionId: sid,
+      binding,
+      ready: Promise.resolve(binding),
+      release() {
+        if (released) return
+        released = true
+        activeRetains.set(sid, Math.max(0, (activeRetains.get(sid) || 1) - 1))
+      },
+    }
+  }
+
+  const fakeSessions = {
+    list: {
+      getSnapshot: () => {
+        const byId = {}
+        for (const [sid, isBlank] of sessionBlankFlags.entries()) {
+          byId[sid] = { id: sid, blank: isBlank }
+        }
+        return { phase: 'ready', byId }
+      },
+    },
+    create: async () => {
+      createCalls += 1
+      const sid = `sess_blank_${createCalls}`
+      sessionBlankFlags.set(sid, true)
+      return sid
+    },
+    retain: (sid, opts) => makeRef(sid, opts && opts.source, opts && opts.facets),
+    using: async (sid, opts, fn) => {
+      const r = makeRef(sid, opts && opts.source, opts && opts.facets)
+      try {
+        return await fn(r)
+      } finally {
+        r.release()
+      }
+    },
+  }
+
+  const dockStore = views.createMailDockStore()
+  const nativeCtx = {
+    get(key) {
+      if (key === 'sessions') return fakeSessions
+      if (key === 'remote.session') {
+        return {
+          selectModel: async (payload) => {
+            selectedModels.push(payload)
+            return { ok: true, value: { selected: payload } }
+          },
+        }
+      }
+      return undefined
+    },
+  }
+
+  const prevFetch = globalThis.fetch
+  globalThis.fetch = async (url, init) => {
+    const path = String(url)
+    const body = init && init.body ? JSON.parse(String(init.body)) : {}
+    if (path.endsWith('/config/workspace')) {
+      return { ok: true, json: async () => ({ ok: true, value: { workspaceId: 'ws_mail', path: '/mail' } }) }
+    }
+    if (path.endsWith('/sessions/context')) {
+      syncedContexts.push(body)
+      return { ok: true, json: async () => ({ ok: true, value: { sessionId: body.sessionId, active: true } }) }
+    }
+    if (path.endsWith('/sessions/bind')) {
+      boundContacts.push(body)
+      return { ok: true, json: async () => ({ ok: true, value: { ok: true } }) }
+    }
+    if (path.endsWith('/attachments')) {
+      return { ok: true, json: async () => ({ ok: true, value: { attachments: [] } }) }
+    }
+    return { ok: true, json: async () => ({ ok: true, value: {} }) }
+  }
+
+  try {
+    const actions = views.createHostActions(nativeCtx, views.createBadgeStore(), dockStore)
+    check(actions.canNativeConversation === false, '[原生嵌入] nativeReady 未就绪前 canNativeConversation 应为 false（安全降级）')
+    actions.markNativeReady(true)
+    check(actions.canNativeConversation === true, '[原生嵌入] nativeReady 就绪且 sessions 完整时 canNativeConversation 应为 true')
+
+    // 首次获取空白槽位：创建 1 次，source 为 dsh-mail-blank（非 mainView），含 conversation facet，并预选默认模型
+    const blank1 = await actions.acquireBlankSession({ provider: 'deepseek', model: 'deepseek-reasoner', reasoningEffort: 'high' })
+    check(blank1 && blank1.sessionId === 'sess_blank_1' && createCalls === 1, '[空白槽位] 首次获取应创建 1 个空白槽位')
+    check(
+      retainRecords[0] &&
+        retainRecords[0].source === 'dsh-mail-blank' &&
+        retainRecords[0].facets &&
+        retainRecords[0].facets.conversation === true,
+      '[空白槽位] 留存 source 必须为非 mainView（dsh-mail-blank）且携带 conversation facet，确保不在左侧边栏显示',
+    )
+    check(
+      selectedModels.length === 1 && selectedModels[0].sessionId === 'sess_blank_1' && selectedModels[0].reasoningEffort === 'high',
+      '[空白槽位] 应为新建空白槽位预选插件默认模型与推理深度',
+    )
+
+    // 切到另一封未对话邮件：直接复用同一个空白槽位，不新建 Session！
+    const blankReuse = await actions.acquireBlankSession({ provider: 'deepseek', model: 'deepseek-reasoner' })
+    check(
+      blankReuse && blankReuse.sessionId === 'sess_blank_1' && createCalls === 1,
+      `[空白槽位] 切换未对话邮件应复用同一空白槽位，期望 createCalls=1，实际 ${createCalls}`,
+    )
+
+    // 同步当前邮件上下文到宿主
+    await actions.syncSessionContext('sess_blank_1', {
+      kind: 'message',
+      messageId: 'msg_native_1',
+      subject: '测试主题',
+      fromAddr: 'bob@example.com',
+    })
+    check(
+      syncedContexts.length === 1 && syncedContexts[0].sessionId === 'sess_blank_1' && syncedContexts[0].messageId === 'msg_native_1',
+      '[原生上下文] syncSessionContext 应把当前邮件上下文同步到 /sessions/context',
+    )
+
+    // 发送首条消息后晋升：先用 dsh-mail-inline 留存再释放 dsh-mail-blank，保证引用计数不归零
+    let refDroppedToZero = false
+    const origRelease = blank1.ref.release.bind(blank1.ref)
+    blank1.ref.release = () => {
+      origRelease()
+      if ((activeRetains.get('sess_blank_1') || 0) <= 0) refDroppedToZero = true
+    }
+    const warmHandle = await actions.promoteBlankSession('sess_blank_1', {
+      messageKey: 'msg_native_1',
+      email: 'bob@example.com',
+      accountId: 'acc_1',
+      title: '邮件：测试主题',
+    })
+    await new Promise((r) => setTimeout(r, 10))
+    check(!refDroppedToZero && (activeRetains.get('sess_blank_1') || 0) >= 1, '[空白槽位晋升] 晋升过程中会话引用计数不应归零断链')
+    check(
+      warmHandle && warmHandle.ref && actions.getRememberedSession({ messageKey: 'msg_native_1', email: 'bob@example.com', accountId: 'acc_1' }) === 'sess_blank_1',
+      '[空白槽位晋升] 晋升后应记住该邮件与联系人的会话绑定',
+    )
+    check(
+      boundContacts.length === 1 && boundContacts[0].sessionId === 'sess_blank_1' && boundContacts[0].email === 'bob@example.com',
+      '[空白槽位晋升] 晋升后应持久化联系人绑定到 /sessions/bind',
+    )
+    check(
+      renamedTitles.some((r) => r.sid === 'sess_blank_1' && r.title === '邮件：测试主题'),
+      '[空白槽位晋升] 晋升后应为正式会话设置可读标题',
+    )
+
+    // 晋升后再看一封全新未对话邮件 → 按需补建 1 个新的隐藏空白槽位
+    const blank2 = await actions.acquireBlankSession()
+    check(blank2 && blank2.sessionId === 'sess_blank_2' && createCalls === 2, '[空白槽位] 原槽位晋升后，下一封未对话邮件应按需补建新槽位')
+
+    // 原生悬浮泡泡点击发送
+    const chipRes = await actions.sendNativeChipPrompt({ sessionId: 'sess_blank_1', prompt: '起草专业回复', messageId: 'msg_native_1' })
+    check(
+      chipRes.ok && sentPrompts.length === 1 && sentPrompts[0].parts[0].text === '起草专业回复',
+      '[原生泡泡] sendNativeChipPrompt 应向当前会话发送简洁指令',
+    )
+
+    // 3) 渲染校验：MailNativeAgentHost / MailNativeConversationPanel / MailSuggestionDock / AgentMailComposer 路由
+    const t = (k) => `t:mail.${k}`
+    let factoryCall = null
+    const hostHtml = renderToStaticMarkup(
+      h(views.MailNativeAgentHost, {
+        SessionProvider: ({ session, children }) => h('div', { 'data-mock-session-provider': session && session.sessionId }, children),
+        renderSlot: (slotName, ownerProps) => {
+          if (slotName !== 'mail.agent.conversation') return null
+          return h(views.MailNativeConversationPanel, {
+            ...ownerProps,
+            sessionId: 'sess_blank_2',
+            useSession: (sel) => sel({ blank: true, promptAttempted: false, running: false, openState: 'open' }),
+            useConversation: (sel) => sel({ activeTargets: new Set() }),
+            useSessions: (sel) => sel({ byId: { sess_blank_2: { blank: true } } }),
+            renderFactorySlot: (name, props, opts) => {
+              factoryCall = { name, props, opts }
+              const ViewsComp = opts && opts.slots && opts.slots.views
+              return h(
+                'div',
+                { 'data-mock-factory': name, 'data-variant': props.variant, 'data-hero': String(props.hero) },
+                ViewsComp ? h(ViewsComp, { renderSlot: () => null }) : null,
+              )
+            },
+          })
+        },
+        sessionRef: blank2.ref,
+        emptyHint: 't:mail.agentInlineEmpty',
+      }),
+    )
+    check(
+      hostHtml.includes('data-mail-native-conversation="true"') &&
+        hostHtml.includes('data-mock-session-provider="sess_blank_2"') &&
+        hostHtml.includes('data-mock-factory="conversation.content"') &&
+        hostHtml.includes('data-variant="embedded"') &&
+        hostHtml.includes('data-hero="false"') &&
+        hostHtml.includes('data-mail-native-blank="true"'),
+      '[原生渲染] MailNativeAgentHost + MailNativeConversationPanel 应以 variant=embedded, hero=false 挂载 DSH 原生 conversation.content',
+    )
+    check(
+      factoryCall && factoryCall.opts && factoryCall.opts.slots && factoryCall.opts.slots.views === views.FixedMailChatView,
+      '[原生渲染] views 局部替换应传入静态模块级 FixedMailChatView，防止空白→活跃切换时重挂载',
+    )
+
+    // MailSuggestionDock：空白邮件会话显示悬浮泡泡；首条消息发出后或非邮件会话完全隐藏
+    dockStore.setEntry('sess_blank_2', {
+      visible: true,
+      chips: ['总结邮件', '起草回复'],
+      busy: false,
+      onPick: () => {},
+    })
+    const useMailDock = (sel) => sel(dockStore.getSnapshot())
+    const dockBlankHtml = renderToStaticMarkup(
+      h(views.MailSuggestionDock, {
+        sessionId: 'sess_blank_2',
+        useSession: (sel) => sel({ blank: true, promptAttempted: false, running: false }),
+        useConversation: (sel) => sel({ activeTargets: new Set() }),
+        useMailDock,
+      }),
+    )
+    check(
+      dockBlankHtml.includes('data-mail-native-bubbles="true"') && dockBlankHtml.includes('总结邮件') && dockBlankHtml.includes('起草回复'),
+      '[原生泡泡] 未发首条消息的邮件会话应在 conversation.input.dock 渲染悬浮建议泡泡',
+    )
+    const dockEngagedHtml = renderToStaticMarkup(
+      h(views.MailSuggestionDock, {
+        sessionId: 'sess_blank_2',
+        useSession: (sel) => sel({ blank: false, promptAttempted: true, running: false }),
+        useConversation: (sel) => sel({ activeTargets: new Set() }),
+        useMailDock,
+      }),
+    )
+    check(dockEngagedHtml === '', `[原生泡泡] 发出首条消息后悬浮泡泡应自动消失，实际 "${dockEngagedHtml}"`)
+    const dockForeignHtml = renderToStaticMarkup(
+      h(views.MailSuggestionDock, {
+        sessionId: 'sess_other_dsh_session',
+        useSession: (sel) => sel({ blank: true, promptAttempted: false, running: false }),
+        useConversation: (sel) => sel({ activeTargets: new Set() }),
+        useMailDock,
+      }),
+    )
+    check(dockForeignHtml === '', `[原生泡泡] 普通非邮件 DSH 会话不应渲染任何邮件泡泡，实际 "${dockForeignHtml}"`)
+
+    // AgentMailComposer 路由：原生能力就绪时切入原生面板；缺失时降级内置面板
+    const nativePaneHtml = renderToStaticMarkup(
+      h(
+        views.HostActionsContext.Provider,
+        { value: actions },
+        h(
+          views.NativeSlotContext.Provider,
+          { value: { renderAgentHost: () => h('div', { 'data-rendered-native-host': 'true' }) } },
+          h(views.AgentMailComposer, {
+            t,
+            message: { id: 'msg_native_1', accountId: 'acc_1', subject: '测试主题', fromAddr: 'bob@example.com' },
+            layout: 'side',
+          }),
+        ),
+      ),
+    )
+    check(
+      nativePaneHtml.includes('data-mail-agent-mode="native"') && !nativePaneHtml.includes('data-mail-agent-input-bar="true"'),
+      '[原生路由] DSH 支持原生嵌入式对话时 AgentMailComposer 应渲染原生协作面板而非内置重复输入框',
+    )
+
+    const fallbackPaneHtml = renderToStaticMarkup(
+      h(
+        views.HostActionsContext.Provider,
+        { value: actions },
+        h(
+          views.NativeSlotContext.Provider,
+          { value: { renderAgentHost: null } },
+          h(views.AgentMailComposer, {
+            t,
+            message: { id: 'msg_fallback_1', accountId: 'acc_1', subject: '旧宿主邮件', fromAddr: 'old@example.com' },
+            layout: 'side',
+          }),
+        ),
+      ),
+    )
+    check(
+      fallbackPaneHtml.includes('data-mail-agent-input-bar="true"') && !fallbackPaneHtml.includes('data-mail-agent-mode="native"'),
+      '[原生路由] 旧版宿主缺少原生槽位时 AgentMailComposer 应自动降级为内置底栏',
+    )
+
+    // 4) 按邮箱账户独立工作区（创建在邮件工作区子目录下、默认以邮箱地址命名、不同账户会话归入各自工作区）
+    {
+      const createdWs = []
+      const renamedWs = []
+      const createdSessionsByWs = []
+      const persistedWsBindings = []
+      const accountWsMap = {}
+
+      const multiById = {}
+      const multiSessions = {
+        list: { getSnapshot: () => ({ phase: 'ready', byId: multiById }) },
+        create: async (opts) => {
+          const sid = `sess_ws_${createdSessionsByWs.length + 1}`
+          multiById[sid] = { id: sid, blank: true }
+          createdSessionsByWs.push({ sid, workspaceId: (opts && opts.workspaceId) || '' })
+          return sid
+        },
+        retain: (sid, opts) => makeRef(sid, opts && opts.source, opts && opts.facets),
+      }
+      const multiWorkspaces = {
+        list: { getSnapshot: () => ({ phase: 'ready', items: createdWs.map((w) => ({ workspaceId: w.id, title: w.title })) }) },
+        create: async ({ path }) => {
+          const id = `ws_${createdWs.length + 1}`
+          const row = { id, workspaceId: id, path, title: path.split('/').pop() }
+          createdWs.push(row)
+          return row
+        },
+        rename: async (id, title) => {
+          renamedWs.push({ id, title })
+          const row = createdWs.find((w) => w.id === id)
+          if (row) row.title = title
+          return row
+        },
+      }
+      const multiCtx = {
+        get(key) {
+          if (key === 'sessions') return multiSessions
+          if (key === 'workspaces') return multiWorkspaces
+          return undefined
+        },
+      }
+      const prevInnerFetch = globalThis.fetch
+      globalThis.fetch = async (url, init) => {
+        const path = String(url)
+        const body = init && init.body ? JSON.parse(String(init.body)) : {}
+        if (path.endsWith('/config/workspace')) {
+          const accId = body.accountId || ''
+          const addr = accId === 'acc_a' ? 'alice@company.com' : accId === 'acc_b' ? 'bob@personal.org' : ''
+          return {
+            ok: true,
+            json: async () => ({
+              ok: true,
+              value: {
+                path: addr ? `/mail-ws/${addr}` : '/mail-ws',
+                rootPath: '/mail-ws',
+                accountId: accId,
+                address: addr,
+                title: addr,
+                workspaceId: accountWsMap[accId] || '',
+              },
+            }),
+          }
+        }
+        if (path.endsWith('/config/workspace/set')) {
+          if (body.accountId && body.workspaceId) {
+            accountWsMap[body.accountId] = body.workspaceId
+            persistedWsBindings.push(body)
+          }
+          return { ok: true, json: async () => ({ ok: true, value: body }) }
+        }
+        return prevInnerFetch(url, init)
+      }
+      try {
+        const multiActions = views.createHostActions(multiCtx, views.createBadgeStore(), views.createMailDockStore())
+        multiActions.markNativeReady(true)
+
+        const slotA1 = await multiActions.acquireBlankSession({ accountId: 'acc_a' })
+        const slotA2 = await multiActions.acquireBlankSession({ accountId: 'acc_a' })
+        const slotB1 = await multiActions.acquireBlankSession({ accountId: 'acc_b' })
+
+        check(
+          createdWs.length === 2 &&
+            createdWs[0].path === '/mail-ws/alice@company.com' &&
+            createdWs[1].path === '/mail-ws/bob@personal.org',
+          `[账户工作区] 每个邮箱账户应在邮件工作区根目录下创建独立子目录工作区，实际 ${JSON.stringify(createdWs)}`,
+        )
+        check(
+          persistedWsBindings.length === 2 && accountWsMap.acc_a === 'ws_1' && accountWsMap.acc_b === 'ws_2',
+          '[账户工作区] 创建后应将各账户 workspaceId 持久化回配置',
+        )
+        check(
+          slotA1 && slotA2 && slotA1.sessionId === slotA2.sessionId && slotA1.workspaceId === 'ws_1',
+          '[账户工作区] 同一邮箱账户内切换未对话邮件应复用该账户自己的隐藏空白槽位',
+        )
+        check(
+          slotB1 && slotB1.sessionId !== slotA1.sessionId && slotB1.workspaceId === 'ws_2',
+          '[账户工作区] 切换到另一邮箱账户时会话必须归入该账户自己的工作区',
+        )
+        check(
+          createdSessionsByWs.length === 2 &&
+            createdSessionsByWs[0].workspaceId === 'ws_1' &&
+            createdSessionsByWs[1].workspaceId === 'ws_2',
+          '[账户工作区] sessions.create 必须传入各账户对应的 workspaceId',
+        )
+        multiActions.dispose()
+      } finally {
+        globalThis.fetch = prevInnerFetch
+      }
+    }
+
+    // 5) 重做后的悬浮建议泡泡（总结邮件 · 生成回复 · 提取待办与时间 · 查历史往来 + 带附件动态追加解析附件要点）
+    {
+      const zhT = (k) => views.messages.zh[k] || k
+      const plainChips = views.buildMailSuggestionChips(zhT, { id: 'm1', attachments: [] })
+      check(
+        plainChips.map((c) => c.label).join('|') === '总结邮件|生成回复|提取待办与时间|查历史往来',
+        `[悬浮泡泡] 无附件邮件应展示 4 个核心建议泡泡，实际 ${plainChips.map((c) => c.label).join('|')}`,
+      )
+      const attachChips = views.buildMailSuggestionChips(zhT, { id: 'm2', attachments: [{ id: 'att_1', filename: 'quote.pdf' }] })
+      check(
+        attachChips.map((c) => c.label).join('|') === '总结邮件|生成回复|提取待办与时间|查历史往来|解析附件要点',
+        `[悬浮泡泡] 带附件邮件应自动追加「解析附件要点」泡泡，实际 ${attachChips.map((c) => c.label).join('|')}`,
+      )
+    }
+
+    // dispose 释放空白槽位、清空 dockStore 并回收热池
+    if (warmHandle && typeof warmHandle.release === 'function') warmHandle.release()
+    actions.dispose()
+    check((activeRetains.get('sess_blank_2') || 0) === 0, '[空白槽位] dispose() 应释放隐藏空白槽位引用')
+    check(Object.keys(dockStore.getSnapshot()).length === 0, '[原生泡泡] dispose() 应清空 mailDockStore')
+  } finally {
+    globalThis.fetch = prevFetch
+  }
+}
+
 await runShimPass()
 runRealReactPass()
 await runInlineAgentPass()
+await runNativeConversationPass()
 
 if (failures.length > 0) {
   console.error('FAIL')
@@ -2021,4 +2660,4 @@ if (failures.length > 0) {
 const reactVersion = React.version
 console.log('OK')
 console.log(`  shim 遍: 加载态 → 收件箱 → 设置页`)
-console.log(`  真实 React 遍: ${reactVersion}，覆盖 面板/收件箱（空/有账户）/设置页/空态/图标/内联 Agent 对话`)
+console.log(`  真实 React 遍: ${reactVersion}，覆盖 面板/收件箱（空/有账户）/设置页/空态/图标/内联 Agent 对话/DSH 原生嵌入式对话`)

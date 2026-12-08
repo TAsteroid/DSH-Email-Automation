@@ -33,13 +33,40 @@ export function registerMailRoutes({
   findConfigEntry,
   mailWorkspacePath,
   mailWorkspaceId,
+  accountWorkspacesConfig,
+  setMailWorkspaceConfig,
+  setAccountWorkspaceId,
   defaultModelConfig,
   setDefaultModelConfig,
   setUiState,
+  setSessionContext,
   log,
   markNotReady,
 }) {
   const { syncTrashFolders, syncFolderByName, syncAllAccounts } = syncHelpers
+
+  /** 将邮箱地址清洗为合法目录名（保留 @ 与 .，仅替换跨平台非法路径字符）。 */
+  const sanitizeWorkspaceFolderName = (address, fallbackId = '') => {
+    const raw = typeof address === 'string' && address.trim() ? address.trim() : String(fallbackId || '').trim()
+    const cleaned = raw
+      .replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')
+      .replace(/[. ]+$/g, '')
+      .trim()
+    if (!cleaned || cleaned === '.' || cleaned === '..') {
+      const safeFallback = String(fallbackId || 'default').replace(/[^A-Za-z0-9._@-]/g, '_')
+      return safeFallback && safeFallback !== '.' && safeFallback !== '..' ? safeFallback : 'default'
+    }
+    return cleaned
+  }
+
+  const ensureDirSafe = (dirPath) => {
+    if (!dirPath) return
+    try {
+      mkdirSync(dirPath, { recursive: true })
+    } catch (error) {
+      log(`mkdir workspace skipped (${dirPath}): ${error?.message ?? error}`)
+    }
+  }
 
   // 3) 本机 HTTP 通道（DSH 0.2.3 webServer 默认 auth: 'required'，由宿主 Connection 统一做 Host/Origin 与凭据准入）
   ctx.effect(() => {
@@ -283,7 +310,10 @@ export function registerMailRoutes({
         smtpSecurity,
       }
       const result = await callCore('account.add', params)
-      return requireCoreResult(result)
+      const created = requireCoreResult(result)
+      const folderName = sanitizeWorkspaceFolderName(address, created?.id || '')
+      ensureDirSafe(join(mailWorkspacePath(), folderName))
+      return created
     })
 
     route('/accounts/remove', async (body) => {
@@ -678,21 +708,86 @@ export function registerMailRoutes({
       return { path: target, dbPath: targetDb, moved: copied }
     })
 
-    // ---- 邮件工作区 & 联系人会话 -------------------------------------------
-    route('/config/workspace', async () => ({ path: mailWorkspacePath(), workspaceId: mailWorkspaceId() }))
+    // ---- 邮件工作区（按邮箱账户独立子目录，默认名称为邮箱地址）& 联系人会话 ----
+    route('/config/workspace', async (body) => {
+      const rootPath = mailWorkspacePath()
+      ensureDirSafe(rootPath)
+      const reqAccountId = typeof body?.accountId === 'string' ? body.accountId.trim() : ''
+      const map = typeof accountWorkspacesConfig === 'function' ? accountWorkspacesConfig() : {}
+      if (!reqAccountId) {
+        return { path: rootPath, rootPath, workspaceId: mailWorkspaceId(), accountWorkspaces: map }
+      }
+      let account = null
+      try {
+        const listed = await callCore('account.list')
+        const accounts = (listed.available && listed.value?.accounts) || []
+        account = accounts.find((item) => item && item.id === reqAccountId) || null
+      } catch {
+        account = null
+      }
+      const address = (account && typeof account.address === 'string' && account.address.trim()) || ''
+      const folderName = sanitizeWorkspaceFolderName(address, reqAccountId)
+      const accountPath = join(rootPath, folderName)
+      ensureDirSafe(accountPath)
+      return {
+        path: accountPath,
+        rootPath,
+        accountId: reqAccountId,
+        address,
+        title: address || reqAccountId,
+        workspaceId: map[reqAccountId] || '',
+      }
+    })
 
     route('/config/workspace/set', async (body) => {
       const entry = findConfigEntry()
       if (!entry) throw new Error('mail plugin config entry not found')
+      const reqAccountId = typeof body.accountId === 'string' ? body.accountId.trim() : ''
+      if (reqAccountId) {
+        if (typeof body.workspaceId !== 'string') {
+          throw Object.assign(new Error('workspaceId must be a string'), { code: 'BAD_REQUEST' })
+        }
+        const wsId = body.workspaceId.trim()
+        const nextMap =
+          typeof setAccountWorkspaceId === 'function'
+            ? setAccountWorkspaceId(reqAccountId, wsId)
+            : { [reqAccountId]: wsId }
+        await ctx.configEditor.edit(entry, (current) => {
+          const prev =
+            current?.accountWorkspaces && typeof current.accountWorkspaces === 'object' && !Array.isArray(current.accountWorkspaces)
+              ? { ...current.accountWorkspaces }
+              : {}
+          if (wsId) prev[reqAccountId] = wsId
+          else delete prev[reqAccountId]
+          return { ...current, accountWorkspaces: prev }
+        })
+        return { accountId: reqAccountId, workspaceId: wsId, accountWorkspaces: nextMap }
+      }
+
       const next = {}
-      if (typeof body.path === 'string' && body.path.trim()) next.mailWorkspace = body.path.trim()
+      const pathChanged = typeof body.path === 'string' && body.path.trim().length > 0
+      if (pathChanged) {
+        next.mailWorkspace = body.path.trim()
+        ensureDirSafe(next.mailWorkspace)
+        // 切换根工作区路径后清空各账户旧工作区映射，使下次自动在新根目录下重建对应子工作区
+        next.accountWorkspaces = {}
+      }
       if (typeof body.workspaceId === 'string') next.mailWorkspaceId = body.workspaceId.trim()
       if (Object.keys(next).length === 0) throw Object.assign(new Error('nothing to update'), { code: 'BAD_REQUEST' })
       // 先在写配置前算好返回值：配置重载是异步的，这时读 config 还是旧值
-      const nextPath = typeof next.mailWorkspace === 'string' ? next.mailWorkspace : mailWorkspacePath()
-      const nextId = typeof next.mailWorkspaceId === 'string' ? next.mailWorkspaceId : mailWorkspaceId()
+      const updated =
+        typeof setMailWorkspaceConfig === 'function'
+          ? setMailWorkspaceConfig({
+              path: next.mailWorkspace,
+              workspaceId: next.mailWorkspaceId,
+              resetAccounts: pathChanged,
+            })
+          : {
+              path: typeof next.mailWorkspace === 'string' ? next.mailWorkspace : mailWorkspacePath(),
+              workspaceId: typeof next.mailWorkspaceId === 'string' ? next.mailWorkspaceId : mailWorkspaceId(),
+            }
       await ctx.configEditor.edit(entry, (current) => ({ ...current, ...next }))
-      return { path: nextPath, workspaceId: nextId }
+      return { path: updated.path, workspaceId: updated.workspaceId }
     })
 
     route('/sessions/lookup', async (body) => {
@@ -710,6 +805,15 @@ export function registerMailRoutes({
       if (typeof body.workspaceId === 'string') params.workspaceId = body.workspaceId
       if (typeof body.title === 'string') params.title = body.title
       return requireCoreResult(await callCore('contactSession.set', params))
+    })
+
+    // ---- 按 DSH Session 同步当前邮件/联系人上下文（供宿主 systemPrompt.context 动态注入）----
+    route('/sessions/context', async (body) => {
+      const sessionId = requireText(body.sessionId, 'sessionId')
+      if (typeof setSessionContext !== 'function') {
+        return { sessionId, active: false }
+      }
+      return setSessionContext({ ...body, sessionId })
     })
 
     // ---- 维护：附件路径重定位（切库后修复历史记录）--------------------------

@@ -374,12 +374,32 @@ function validateOutputSchema(value, schema, path = 'value', errors = []) {
   return errors
 }
 
+const promptContexts = []
 const schemaValidatedTools = new Set()
 
 const ctx = {
   effect: (fn) => {
     const result = fn()
     return () => (typeof result === 'function' ? result() : undefined)
+  },
+  inject: (deps, cb) => {
+    if (Array.isArray(deps) && deps.includes('systemPrompt') && typeof cb === 'function') {
+      cb({
+        effect: (fn) => {
+          const result = fn()
+          return () => (typeof result === 'function' ? result() : undefined)
+        },
+        systemPrompt: {
+          context: (def) => {
+            promptContexts.push(def)
+            return () => {
+              const idx = promptContexts.indexOf(def)
+              if (idx >= 0) promptContexts.splice(idx, 1)
+            }
+          },
+        },
+      })
+    }
   },
   tools: {
     register: (definition) => {
@@ -1642,6 +1662,120 @@ check(intervals[0] && intervals[0].ms === 60_000, `心跳间隔应被下限抬�
   check(
     statusRenderedErr.includes('coreDir: /missing/mail-core') && statusRenderedErr.includes('dataDir: /tmp/mail-data'),
     `mail_status 出错时应渲染 coreDir 与 dataDir 便于排查，实际 ${statusRenderedErr}`,
+  )
+}
+
+// ---- 动态 systemPrompt.context（原生嵌入式对话邮件上下文注入）---------------
+{
+  check(promptContexts.length === 1, `应注册 1 个 systemPrompt.context 提供者，实际 ${promptContexts.length}`)
+  const provider = promptContexts[0]
+  check(
+    provider && provider.name === 'dsh-mail:active-context' && provider.required === true && provider.interpolate === false,
+    'systemPrompt.context 应声明 name="dsh-mail:active-context", required=true, interpolate=false（防止邮件主题中的 {{...}} 触发模板插值报错）',
+  )
+  check(
+    provider && provider.text({ session: { id: 'sess_unrelated' } }) === '',
+    '非邮件工作区会话应返回空上下文字符串，零干扰普通 DSH 对话',
+  )
+
+  const setMsg = await invoke('/api/dsh-mail/sessions/context', {
+    method: 'POST',
+    body: JSON.stringify({
+      sessionId: 'sess_mail_blank',
+      kind: 'message',
+      messageId: 'msg_ctx_1',
+      accountId: 'acc_1',
+      subject: '报价确认 {{Q4}}',
+      fromAddr: 'client@example.com',
+      toAddr: 'me@example.com',
+      date: '2026-12-07T10:00:00Z',
+      snippet: '请确认附件里的最新报价单。',
+    }),
+  })
+  const setMsgJson = setMsg && setMsg.body ? JSON.parse(setMsg.body) : null
+  check(setMsg.status === 200 && setMsgJson?.ok === true && setMsgJson?.value?.active === true, '/sessions/context 写入邮件上下文应返回 active=true')
+  const msgPrompt = provider.text({ session: { id: 'sess_mail_blank' } })
+  check(
+    msgPrompt.includes('[DSH Mail Active Email Context]') &&
+      msgPrompt.includes('msg_ctx_1') &&
+      msgPrompt.includes('报价确认 {{Q4}}') &&
+      msgPrompt.includes('mail_triage_context'),
+    `邮件上下文注入内容异常: ${msgPrompt}`,
+  )
+  check(
+    provider.text({ session: { id: 'sess_unrelated' } }) === '',
+    '写入邮件会话上下文后，普通非邮件会话仍应返回空字符串',
+  )
+
+  // 同一空白槽位切换为联系人上下文
+  const setContact = await invoke('/api/dsh-mail/sessions/context', {
+    method: 'POST',
+    body: JSON.stringify({
+      sessionId: 'sess_mail_blank',
+      kind: 'contact',
+      contactName: '张三 / Acme',
+      contactEmail: 'zhangsan@acme.com',
+      accountId: 'acc_1',
+      snippet: '电话：13800001111',
+    }),
+  })
+  const setContactJson = setContact && setContact.body ? JSON.parse(setContact.body) : null
+  check(setContact.status === 200 && setContactJson?.value?.kind === 'contact', '/sessions/context 应支持切换为联系人上下文')
+  const contactPrompt = provider.text({ session: { id: 'sess_mail_blank' } })
+  check(
+    contactPrompt.includes('[DSH Mail Active Contact Context]') && contactPrompt.includes('zhangsan@acme.com'),
+    `联系人上下文注入内容异常: ${contactPrompt}`,
+  )
+
+  // 清除会话上下文
+  const cleared = await invoke('/api/dsh-mail/sessions/context', {
+    method: 'POST',
+    body: JSON.stringify({ sessionId: 'sess_mail_blank', clear: true }),
+  })
+  const clearedJson = cleared && cleared.body ? JSON.parse(cleared.body) : null
+  check(cleared.status === 200 && clearedJson?.value?.active === false, '/sessions/context clear=true 应返回 active=false')
+  check(provider.text({ session: { id: 'sess_mail_blank' } }) === '', '清除后 systemPrompt.context 应恢复空字符串')
+}
+
+// ---- 按邮箱账户独立工作区（邮件工作区子目录 + 邮箱地址命名 + 映射写回）--------
+{
+  const wsAcc1 = await invoke('/api/dsh-mail/config/workspace', {
+    method: 'POST',
+    body: JSON.stringify({ accountId: 'acc_1' }),
+  })
+  const wsAcc1Json = wsAcc1 && wsAcc1.body ? JSON.parse(wsAcc1.body) : null
+  const acc1Val = wsAcc1Json && wsAcc1Json.value
+  check(
+    wsAcc1.status === 200 &&
+      acc1Val &&
+      acc1Val.title === 'me@example.com' &&
+      acc1Val.address === 'me@example.com' &&
+      String(acc1Val.path || '').endsWith('me@example.com'),
+    `[账户工作区] 应返回以邮箱地址命名的子目录与默认标题，实际 ${JSON.stringify(acc1Val)}`,
+  )
+  check(
+    acc1Val && acc1Val.rootPath && String(acc1Val.path || '').startsWith(String(acc1Val.rootPath)),
+    '[账户工作区] 账户工作区文件夹必须创建在邮件工作区根目录内',
+  )
+
+  const bindWs = await invoke('/api/dsh-mail/config/workspace/set', {
+    method: 'POST',
+    body: JSON.stringify({ accountId: 'acc_1', workspaceId: 'ws_acc_1' }),
+  })
+  const bindWsJson = bindWs && bindWs.body ? JSON.parse(bindWs.body) : null
+  check(
+    bindWs.status === 200 && bindWsJson?.value?.workspaceId === 'ws_acc_1' && bindWsJson?.value?.accountWorkspaces?.acc_1 === 'ws_acc_1',
+    '[账户工作区] /config/workspace/set 应写回该账户的 workspaceId 映射',
+  )
+
+  const wsAcc1Again = await invoke('/api/dsh-mail/config/workspace', {
+    method: 'POST',
+    body: JSON.stringify({ accountId: 'acc_1' }),
+  })
+  const wsAcc1AgainJson = wsAcc1Again && wsAcc1Again.body ? JSON.parse(wsAcc1Again.body) : null
+  check(
+    wsAcc1AgainJson?.value?.workspaceId === 'ws_acc_1',
+    '[账户工作区] 再次查询该账户工作区应立即命中内存中的 workspaceId',
   )
 }
 
