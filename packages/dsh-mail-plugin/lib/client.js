@@ -16,7 +16,7 @@
  *   设置      收窄的单栏
  */
 window.__ModuleLoader__.load({
-  id: 'dsh-mail-plugin',
+  id: 'dsh-email-plugin',
   factory(require) {
     const React = require('react')
     const h = React.createElement

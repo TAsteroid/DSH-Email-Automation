@@ -4,6 +4,21 @@
 
 ---
 
+## v0.5.1 — 发布 npm 包 `dsh-email-plugin` 与 OIDC 自动发布流水线
+
+> 面向 DeepSeek Harness `>=0.2.3-alpha.2` 的包分发升级版：将插件正式以 **`dsh-email-plugin`** 发布到 npm（解决原 `dsh-mail-plugin` 包名在 npm 被占用及国内用户直连 GitHub Release 下载超时的问题），同时完整保留现有数据与配置兼容。
+
+### 发布与安装改进
+
+- **正式接入 npm 官方源（包名 `dsh-email-plugin`）**：
+  - 更新 `packages/dsh-mail-plugin/package.json` 包名为 `dsh-email-plugin`，补齐 `repository`（指向 `TAsteroid/DSH-Email-Automation` 供 DSH Market 自动识别）、`license: "MIT"`、`homepage`、`bugs` 与 `publishConfig.access: "public"`。
+  - 同步更新 `cordis.patch.yml`、`lib/client.js` 模块加载 ID、`lib/index.js`（`findConfigEntry` 同时兼容新旧配置 ID `dsh-email-plugin` / `dsh-mail-plugin`）与 Windows 安装脚本。
+  - `scripts/build-package.mjs` 自动随包打包 `README.md`、`LICENSE` 与完整 `mail-core/`，产出 `dist/dsh-email-plugin-0.5.1.tgz`。
+- **GitHub Actions 支持 npm OIDC Trusted Publishing**：
+  - `.github/workflows/release.yml` 升级至 Node 24（内置 npm 11+）并授予 `id-token: write`，推送 `v*` 标签后在发布 GitHub Release 的同时自动通过免密钥 OIDC Trusted Publishing 发布到 npm（已发版本自动幂等跳过）。
+
+---
+
 ## v0.5.0 — 工作区全面升级、DSH 原生嵌入式 AI 协作、动态邮箱文件夹与精简工具模式
 
 > 面向 DeepSeek Harness `>=0.2.3-alpha.2` 的正式版本（在 DSH `>=0.2.3-alpha.4` 上自动激活原生嵌入式会话渲染与新版模型目录）。合并了 `v0.5.0-beta.1` ~ `v0.5.0-beta.5` 全部改进以及最新工作区重做、Compact 工具模式、IMAP 全文件夹同步修复与动态自定义文件夹树，SQLite 升级至 **schema v17**（升级后启动自动备份并幂等迁移）。

@@ -11,7 +11,7 @@ if (-not (Get-Variable -Name LogPrefix -Scope Script -ErrorAction SilentlyContin
     $script:LogPrefix = '[mail-plugin]'
 }
 
-$script:PluginId = 'dsh-mail-plugin'
+$script:PluginId = 'dsh-email-plugin'
 $script:EntryLineRegex = '^[ \t]*-[ \t]+id:[ \t]*["'']?' + [regex]::Escape($script:PluginId) + '["'']?[ \t]*(#.*)?$'
 
 function Write-Log([string]$Message) {

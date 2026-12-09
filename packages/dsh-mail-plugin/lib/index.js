@@ -36,7 +36,7 @@ import {
 
 export { Config } from './config.js'
 
-export const name = 'dsh-mail-plugin'
+export const name = 'dsh-email-plugin'
 
 /** 硬依赖：缺任何一个就不会激活，避免半死状态。 */
 export const inject = ['tools', 'webServer', 'timer', 'subprocess', 'configEditor', 'approval']
@@ -408,7 +408,7 @@ export function apply(ctx, config) {
         entries.find((entry) => {
           const opts = entry?.options
           const label = `${opts?.id ?? ''} ${opts?.name ?? ''}`
-          return label.includes('dsh-mail-plugin')
+          return label.includes('dsh-email-plugin') || label.includes('dsh-mail-plugin')
         }) || null
       )
     } catch {

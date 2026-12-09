@@ -9,7 +9,7 @@
  * Usage:
  *   node scripts/build-package.mjs [--out <dir>]
  *
- * Output: <out>/dsh-mail-plugin-<version>.tgz  (default out: ./dist)
+ * Output: <out>/<pkg-name>-<version>.tgz  (default out: ./dist)
  */
 
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -21,7 +21,6 @@ const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 const pluginDir = join(repoRoot, 'packages', 'dsh-mail-plugin')
 const coreDir = join(repoRoot, 'mail-core')
 const stageRoot = join(repoRoot, '.tmp', 'package-stage')
-const stagePkg = join(stageRoot, 'dsh-mail-plugin')
 
 const outArg = process.argv.indexOf('--out')
 const outDir = resolve(outArg >= 0 ? process.argv[outArg + 1] : join(repoRoot, 'dist'))
@@ -50,6 +49,10 @@ function main() {
     return 1
   }
 
+  const manifest = JSON.parse(readFileSync(join(pluginDir, 'package.json'), 'utf8'))
+  const stageDirName = String(manifest.name || 'dsh-email-plugin').replace(/^@/, '').replace(/\//g, '-')
+  const stagePkg = join(stageRoot, stageDirName)
+
   rmSync(stageRoot, { recursive: true, force: true })
   mkdirSync(stagePkg, { recursive: true })
 
@@ -58,9 +61,17 @@ function main() {
   }
   copyCore(coreDir, join(stagePkg, 'mail-core'))
 
-  const manifest = JSON.parse(readFileSync(join(pluginDir, 'package.json'), 'utf8'))
+  const extraFiles = []
+  for (const doc of ['README.md', 'LICENSE']) {
+    const src = join(repoRoot, doc)
+    if (existsSync(src)) {
+      cpSync(src, join(stagePkg, doc))
+      extraFiles.push(doc)
+    }
+  }
+
   delete manifest.private
-  manifest.files = ['lib', 'locale', 'icon.svg', 'cordis.patch.yml', 'mail-core']
+  manifest.files = ['lib', 'locale', 'icon.svg', 'cordis.patch.yml', 'mail-core', ...extraFiles]
   writeFileSync(join(stagePkg, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8')
 
   mkdirSync(outDir, { recursive: true })

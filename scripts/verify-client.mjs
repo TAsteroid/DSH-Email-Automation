@@ -55,7 +55,7 @@ function makeFakeCtx(dictionaries, registrations) {
 }
 
 function checkRegistrations(id, module, dictionaries, registrations) {
-  check(id === 'dsh-mail-plugin', `loader id 应为 dsh-mail-plugin，实际 ${id}`)
+  check(id === 'dsh-email-plugin', `loader id 应为 dsh-email-plugin，实际 ${id}`)
   check(Boolean(module && typeof module.apply === 'function'), 'client 模块没有导出 apply')
   check(dictionaries.length === 2, `locale 字典应注册 2 份，实际 ${dictionaries.length}`)
   check(

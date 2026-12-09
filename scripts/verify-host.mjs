@@ -481,7 +481,7 @@ const ctx = {
   },
   configEditor: {
     entries: () => [
-      { id: 'internal-1', options: { id: 'dsh-mail-plugin', name: 'dsh-mail-plugin', config: {} } },
+      { id: 'internal-1', options: { id: 'dsh-email-plugin', name: 'dsh-email-plugin', config: {} } },
       { id: 'internal-2', options: { id: 'approval', name: '@deepseek-ai/dsh-user-approval', config: { policy: approvalPolicyConfig } } },
     ],
     edit: async (entry, change) => {

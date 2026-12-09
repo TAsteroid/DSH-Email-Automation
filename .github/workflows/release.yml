@@ -7,12 +7,13 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v0.4.0; must match packages/dsh-mail-plugin/package.json)'
+        description: 'Release tag (e.g. v0.5.1; must match packages/dsh-mail-plugin/package.json)'
         required: true
         type: string
 
 permissions:
   contents: write
+  id-token: write
 
 jobs:
   release:
@@ -21,7 +22,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Resolve release tag
+      - name: Resolve release tag & package metadata
         id: meta
         env:
           INPUT_TAG: ${{ inputs.tag }}
@@ -32,13 +33,17 @@ jobs:
             TAG="${GITHUB_REF_NAME}"
           fi
           VERSION="${TAG#v}"
+          PKG_NAME="$(node -p "require('./packages/dsh-mail-plugin/package.json').name")"
+          TARBALL_PREFIX="$(node -p "require('./packages/dsh-mail-plugin/package.json').name.replace(/^@/, '').replace(/\\//g, '-')")"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "pkg_name=${PKG_NAME}" >> "$GITHUB_OUTPUT"
+          echo "asset=dist/${TARBALL_PREFIX}-${VERSION}.tgz" >> "$GITHUB_OUTPUT"
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -70,7 +75,7 @@ jobs:
       - name: Build plugin tarball
         run: |
           node scripts/build-package.mjs
-          ls -lh "dist/dsh-mail-plugin-${{ steps.meta.outputs.version }}.tgz"
+          ls -lh "${{ steps.meta.outputs.asset }}"
 
       - name: Publish GitHub Release
         env:
@@ -78,7 +83,7 @@ jobs:
         run: |
           TITLE="$(cat /tmp/release-title.txt)"
           TAG="${{ steps.meta.outputs.tag }}"
-          ASSET="dist/dsh-mail-plugin-${{ steps.meta.outputs.version }}.tgz"
+          ASSET="${{ steps.meta.outputs.asset }}"
           PRERELEASE_FLAG=()
           if [[ "$TAG" == *-* ]]; then
             PRERELEASE_FLAG=(--prerelease)
@@ -92,4 +97,37 @@ jobs:
               --title "$TITLE" \
               --notes-file /tmp/release-notes.md \
               "${PRERELEASE_FLAG[@]}"
+          fi
+
+      - name: Publish to npm (OIDC Trusted Publishing / optional NPM_TOKEN)
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          PKG_NAME="${{ steps.meta.outputs.pkg_name }}"
+          VERSION="${{ steps.meta.outputs.version }}"
+          TAG="${{ steps.meta.outputs.tag }}"
+          ASSET="${{ steps.meta.outputs.asset }}"
+          echo "Using npm $(npm --version) on node $(node --version)"
+
+          if npm view "${PKG_NAME}@${VERSION}" version --registry=https://registry.npmjs.org >/dev/null 2>&1; then
+            echo "${PKG_NAME}@${VERSION} is already published on npm; skipping."
+            exit 0
+          fi
+
+          DIST_TAG="latest"
+          if [[ "$TAG" == *-* ]]; then
+            DIST_TAG="beta"
+          fi
+
+          if [ -n "${NPM_TOKEN}" ]; then
+            echo "Publishing ${ASSET} with NPM_TOKEN (tag=${DIST_TAG})..."
+            npm config set //registry.npmjs.org/:_authToken "${NPM_TOKEN}"
+            npm publish "${ASSET}" --access public --tag "${DIST_TAG}" --registry=https://registry.npmjs.org
+          else
+            if ! npm view "${PKG_NAME}" name --registry=https://registry.npmjs.org >/dev/null 2>&1; then
+              echo "::notice::Package '${PKG_NAME}' does not exist on npm yet and NPM_TOKEN is unset. Publish the first version manually once ('npm login && npm publish ${ASSET} --access public'), then bind Trusted Publisher on npmjs.com for future automatic OIDC releases."
+              exit 0
+            fi
+            echo "Publishing ${ASSET} via npm OIDC Trusted Publishing (tag=${DIST_TAG})..."
+            npm publish "${ASSET}" --access public --tag "${DIST_TAG}" --registry=https://registry.npmjs.org
           fi

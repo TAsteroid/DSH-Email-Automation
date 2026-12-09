@@ -1,9 +1,31 @@
 {
-  "name": "dsh-mail-plugin",
-  "version": "0.5.0",
+  "name": "dsh-email-plugin",
+  "version": "0.5.1",
   "private": true,
   "type": "module",
+  "license": "MIT",
   "description": "DSH 自动化邮箱管理插件：IMAP IDLE 与全文件夹实时同步、动态自定义文件夹、DSH 原生嵌入式 AI 协作、知识库文件浏览器、精简 4 工具模式与受控发信审批。",
+  "homepage": "https://github.com/TAsteroid/DSH-Email-Automation#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/TAsteroid/DSH-Email-Automation.git",
+    "directory": "packages/dsh-mail-plugin"
+  },
+  "bugs": {
+    "url": "https://github.com/TAsteroid/DSH-Email-Automation/issues"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "email",
+    "imap",
+    "smtp",
+    "mail-automation"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "exports": {
     ".": "./lib/index.js",
     "./client": "./lib/client.js",
