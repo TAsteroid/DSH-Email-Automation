@@ -5,7 +5,7 @@
 
 对照对象：`docs/PLAN.md`（v1.0，不再更新）
 更新时间：2026-12-08
-代码：`mail-core/`（Python）+ `packages/dsh-mail-plugin/`（Cordis 插件，Host 已按 ESM 模块化拆分为 `lib/host/*.js`），**schema v17**，插件版本 **v0.5.0**（正式版，要求 DSH `>=0.2.3-alpha.2`，在 DSH `>=0.2.3-alpha.4` 上自动激活原生嵌入式会话渲染与新版模型目录），真实账号已接入
+代码：`mail-core/`（Python）+ `packages/dsh-mail-plugin/`（Cordis 插件，npm 包 `dsh-email-plugin`，Host 已按 ESM 模块化拆分为 `lib/host/*.js`），**schema v17**，插件版本 **v0.5.2**（正式版，要求 DSH `>=0.2.3-alpha.4`），真实账号已接入
 
 ---
 

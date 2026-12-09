@@ -1,7 +1,7 @@
 # DSH 邮箱自动化插件 · 用户手册
 
-> 版本：v0.5.1（npm 包 `dsh-email-plugin`，schema v17）
-> 适用：DeepSeek Harness 桌面版（Windows，`>=0.2.3-alpha.2`；在 `>=0.2.3-alpha.4` 上自动激活原生嵌入式会话渲染）
+> 版本：v0.5.2（npm 包 `dsh-email-plugin`，schema v17）
+> 适用：DeepSeek Harness 桌面版（Windows，`>=0.2.3-alpha.4`）
 
 ---
 
@@ -26,7 +26,7 @@
 
 | 项 | 要求 |
 |---|---|
-| DSH | 桌面版 `>=0.2.3-alpha.2`（推荐 `>=0.2.3-alpha.4` 以启用原生嵌入对话），profile 目录存在（默认 `C:\Users\<你>\.dsh\profiles\desktop`） |
+| DSH | 桌面版 `>=0.2.3-alpha.4`，profile 目录存在（默认 `C:\Users\<你>\.dsh\profiles\desktop`） |
 | 操作系统 | Windows 10/11 |
 | Python | **不需要你装**，使用 DSH 自带运行时 |
 | 邮箱 | 支持 IMAP 或 POP3；发信需要 SMTP |
@@ -57,10 +57,10 @@ dsh plugin --profile web add dsh-email-plugin
 
 ### 3.2 从 GitHub Release 离线安装
 
-从 https://github.com/TAsteroid/DSH-Email-Automation/releases/latest 下载 `dsh-email-plugin-0.5.1.tgz`，然后：
+从 https://github.com/TAsteroid/DSH-Email-Automation/releases/latest 下载 `dsh-email-plugin-0.5.2.tgz`，然后：
 
 ```powershell
-dsh plugin --profile desktop add file:<下载位置>/dsh-email-plugin-0.5.1.tgz
+dsh plugin --profile desktop add file:<下载位置>/dsh-email-plugin-0.5.2.tgz
 ```
 
 ### 3.3 从源码安装
@@ -85,7 +85,7 @@ pwsh -File scripts/install.ps1 -Profile desktop
 
 ```powershell
 node scripts/build-package.mjs     # 产出 dist\dsh-email-plugin-<version>.tgz
-dsh plugin --profile desktop add file:./dist/dsh-email-plugin-0.5.1.tgz
+dsh plugin --profile desktop add file:./dist/dsh-email-plugin-0.5.2.tgz
 ```
 
 ### 3.5 装完检查

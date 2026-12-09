@@ -1,6 +1,6 @@
 {
   "name": "dsh-email-plugin",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -40,7 +40,7 @@
     "cordis.patch.yml"
   ],
   "engines": {
-    "dsh": ">=0.2.3-alpha.2"
+    "dsh": ">=0.2.3-alpha.4"
   },
   "peerDependencies": {
     "@deepseek-ai/schemastery": ">=3.18.0",

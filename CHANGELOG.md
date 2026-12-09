@@ -4,6 +4,17 @@
 
 ---
 
+## v0.5.2 — 最低宿主版本升级至 DSH `>=0.2.3-alpha.4`、README 展示图与 npm OIDC 自动发版
+
+> 将 `engines.dsh` 统一提升至 `>=0.2.3-alpha.4`（完整支持原生嵌入式会话渲染与新版模型目录 API），同步补充工作区界面展示图、DSH Market `screenshots.json` 自动发现配置与 npm 安装指南，并通过 npm OIDC Trusted Publishing 自动发布。
+
+### 更新内容
+
+- **宿主最低版本升级至 `>=0.2.3-alpha.4`**：更新 `packages/dsh-mail-plugin/package.json` 的 `engines.dsh` 及全部文档版本要求。
+- **文档与插件市场展示升级**：新增脱敏工作区展示图 `docs/assets/showcase.jpg`、声明 `packages/dsh-mail-plugin/screenshots.json` 供 DSH Market 自动收录预览图，并在中英 README 与用户手册中将 npm 一键安装（`dsh plugin add dsh-email-plugin`）置为推荐方式。
+
+---
+
 ## v0.5.1 — 发布 npm 包 `dsh-email-plugin` 与 OIDC 自动发布流水线
 
 > 面向 DeepSeek Harness `>=0.2.3-alpha.2` 的包分发升级版：将插件正式以 **`dsh-email-plugin`** 发布到 npm（解决原 `dsh-mail-plugin` 包名在 npm 被占用及国内用户直连 GitHub Release 下载超时的问题），同时完整保留现有数据与配置兼容。

@@ -6,7 +6,7 @@ Brings a full-featured, AI-native mailbox into DeepSeek Harness: real-time IMAP 
 
 The plugin has two halves: a DSH host plugin (`packages/dsh-mail-plugin/`) and a pure-stdlib Python Core (`mail-core/`, spawned and supervised by the plugin — you never run it yourself). All data lives in a local SQLite database; mailbox passwords are encrypted with Windows DPAPI.
 
-Current version: **v0.5.1** (npm package `dsh-email-plugin`, database schema v17; requires DSH `>=0.2.3-alpha.2`, automatically enables native embedded conversation & new model catalog on DSH `>=0.2.3-alpha.4`)
+Current version: **v0.5.2** (npm package `dsh-email-plugin`, database schema v17; requires DSH `>=0.2.3-alpha.4`)
 
 ![DSH Email Automation Plugin Workspace Showcase](https://raw.githubusercontent.com/TAsteroid/DSH-Email-Automation/main/docs/assets/showcase.jpg)
 
@@ -45,14 +45,14 @@ dsh plugin --profile web add dsh-email-plugin
 
 ```powershell
 # download the tgz from https://github.com/TAsteroid/DSH-Email-Automation/releases/latest
-dsh plugin --profile desktop add file:<path>/dsh-email-plugin-0.5.1.tgz
+dsh plugin --profile desktop add file:<path>/dsh-email-plugin-0.5.2.tgz
 ```
 
 ### Build and install from source
 
 ```powershell
 node scripts/build-package.mjs     # produces dist\dsh-email-plugin-<version>.tgz
-dsh plugin --profile desktop add file:./dist/dsh-email-plugin-0.5.1.tgz
+dsh plugin --profile desktop add file:./dist/dsh-email-plugin-0.5.2.tgz
 ```
 
 > On another machine, copy the `.tgz` over and replace `./dist/...` with its real path.
@@ -95,7 +95,7 @@ DSH host plugin (Node, native ESM modules)
 | Install / upgrade / docs / automated GitHub Release / DSH Market | ✅ |
 | Reopen draft in editor / Cross-mail entity index | ⏳ planned |
 
-Database schema v17 (requires DSH `>=0.2.3-alpha.2`); **262 Python tests** plus two JS suites (fake host child process, real React 19.3.1 rendering).
+Database schema v17 (requires DSH `>=0.2.3-alpha.4`); **262 Python tests** plus two JS suites (fake host child process, real React 19.3.1 rendering).
 
 ## Documentation
 
