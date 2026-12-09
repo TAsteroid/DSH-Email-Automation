@@ -119,15 +119,16 @@ jobs:
             DIST_TAG="beta"
           fi
 
+          TARBALL="${PWD}/${ASSET}"
           if [ -n "${NPM_TOKEN}" ]; then
-            echo "Publishing ${ASSET} with NPM_TOKEN (tag=${DIST_TAG})..."
+            echo "Publishing ${TARBALL} with NPM_TOKEN (tag=${DIST_TAG})..."
             npm config set //registry.npmjs.org/:_authToken "${NPM_TOKEN}"
-            npm publish "${ASSET}" --access public --tag "${DIST_TAG}" --registry=https://registry.npmjs.org
+            npm publish "${TARBALL}" --access public --tag "${DIST_TAG}" --registry=https://registry.npmjs.org
           else
             if ! npm view "${PKG_NAME}" name --registry=https://registry.npmjs.org >/dev/null 2>&1; then
-              echo "::notice::Package '${PKG_NAME}' does not exist on npm yet and NPM_TOKEN is unset. Publish the first version manually once ('npm login && npm publish ${ASSET} --access public'), then bind Trusted Publisher on npmjs.com for future automatic OIDC releases."
+              echo "::notice::Package '${PKG_NAME}' does not exist on npm yet and NPM_TOKEN is unset. Publish the first version manually once ('npm login && npm publish ./${ASSET} --access public'), then bind Trusted Publisher on npmjs.com for future automatic OIDC releases."
               exit 0
             fi
-            echo "Publishing ${ASSET} via npm OIDC Trusted Publishing (tag=${DIST_TAG})..."
-            npm publish "${ASSET}" --access public --tag "${DIST_TAG}" --registry=https://registry.npmjs.org
+            echo "Publishing ${TARBALL} via npm OIDC Trusted Publishing (tag=${DIST_TAG})..."
+            npm publish "${TARBALL}" --access public --tag "${DIST_TAG}" --registry=https://registry.npmjs.org
           fi
