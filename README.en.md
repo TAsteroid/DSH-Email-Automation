@@ -6,7 +6,9 @@ Brings a full-featured, AI-native mailbox into DeepSeek Harness: real-time IMAP 
 
 The plugin has two halves: a DSH host plugin (`packages/dsh-mail-plugin/`) and a pure-stdlib Python Core (`mail-core/`, spawned and supervised by the plugin — you never run it yourself). All data lives in a local SQLite database; mailbox passwords are encrypted with Windows DPAPI.
 
-Current version: **v0.5.0** (database schema v17; requires DSH `>=0.2.3-alpha.2`, automatically enables native embedded conversation & new model catalog on DSH `>=0.2.3-alpha.4`)
+Current version: **v0.5.1** (npm package `dsh-email-plugin`, database schema v17; requires DSH `>=0.2.3-alpha.2`, automatically enables native embedded conversation & new model catalog on DSH `>=0.2.3-alpha.4`)
+
+![DSH Email Automation Plugin Workspace Showcase](https://raw.githubusercontent.com/TAsteroid/DSH-Email-Automation/main/docs/assets/showcase.jpg)
 
 ## What it does
 
@@ -25,20 +27,32 @@ Current version: **v0.5.0** (database schema v17; requires DSH `>=0.2.3-alpha.2`
 
 ## Quick start
 
-### Install from a release (recommended)
+### Install from npm (recommended)
+
+The plugin is published on npm as [`dsh-email-plugin`](https://www.npmjs.com/package/dsh-email-plugin) and can be installed directly via the DSH CLI:
+
+```powershell
+# Desktop profile
+dsh plugin --profile desktop add dsh-email-plugin
+
+# Web profile
+dsh plugin --profile web add dsh-email-plugin
+```
+
+`dsh` is the CLI shipped with DSH; it installs the package into the profile and registers it in both `dependencies` and `dsh.profile.bundles`. Restart DSH afterwards.
+
+### Install from a GitHub Release tarball (offline)
 
 ```powershell
 # download the tgz from https://github.com/TAsteroid/DSH-Email-Automation/releases/latest
-dsh plugin --profile desktop add file:<path>/dsh-mail-plugin-0.5.0.tgz
+dsh plugin --profile desktop add file:<path>/dsh-email-plugin-0.5.1.tgz
 ```
-
-`dsh` is the CLI shipped with DSH; it installs the package into the profile and registers it in both `dependencies` and `dsh.profile.bundles`.
 
 ### Build and install from source
 
 ```powershell
-node scripts/build-package.mjs     # produces dist\dsh-mail-plugin-<version>.tgz
-dsh plugin --profile desktop add file:./dist/dsh-mail-plugin-0.5.0.tgz
+node scripts/build-package.mjs     # produces dist\dsh-email-plugin-<version>.tgz
+dsh plugin --profile desktop add file:./dist/dsh-email-plugin-0.5.1.tgz
 ```
 
 > On another machine, copy the `.tgz` over and replace `./dist/...` with its real path.

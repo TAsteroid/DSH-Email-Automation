@@ -1,6 +1,6 @@
 # DSH 邮箱自动化插件 · 用户手册
 
-> 版本：v0.5.0（schema v17）
+> 版本：v0.5.1（npm 包 `dsh-email-plugin`，schema v17）
 > 适用：DeepSeek Harness 桌面版（Windows，`>=0.2.3-alpha.2`；在 `>=0.2.3-alpha.4` 上自动激活原生嵌入式会话渲染）
 
 ---
@@ -35,12 +35,16 @@
 
 ## 3. 安装
 
-### 3.1 从 Release 安装（换机器推荐）
+### 3.1 从 npm 安装（推荐）
 
-从 https://github.com/TAsteroid/DSH-Email-Automation/releases/latest 下载 `dsh-mail-plugin-0.5.0.tgz`，然后：
+插件已发布到 npm（[`dsh-email-plugin`](https://www.npmjs.com/package/dsh-email-plugin)），直接运行：
 
 ```powershell
-dsh plugin --profile desktop add file:<下载位置>/dsh-mail-plugin-0.5.0.tgz
+# 桌面端（desktop profile）
+dsh plugin --profile desktop add dsh-email-plugin
+
+# Web 端（web profile）
+dsh plugin --profile web add dsh-email-plugin
 ```
 
 `dsh` 是 DSH 自带命令行（`resources\runtime\cli\bin\dsh.cmd`），它会：
@@ -51,7 +55,15 @@ dsh plugin --profile desktop add file:<下载位置>/dsh-mail-plugin-0.5.0.tgz
 
 这种装法下 **Python Core 从包内 `mail-core/` 启动**，数据目录默认在 `%USERPROFILE%\.dsh\dsh-mail\data`（可在设置里改）。
 
-### 3.2 从源码安装
+### 3.2 从 GitHub Release 离线安装
+
+从 https://github.com/TAsteroid/DSH-Email-Automation/releases/latest 下载 `dsh-email-plugin-0.5.1.tgz`，然后：
+
+```powershell
+dsh plugin --profile desktop add file:<下载位置>/dsh-email-plugin-0.5.1.tgz
+```
+
+### 3.3 从源码安装
 
 ```powershell
 pwsh -File scripts/install.ps1 -Profile desktop
@@ -69,14 +81,14 @@ pwsh -File scripts/install.ps1 -Profile desktop
 | `-WorkspaceDir` | 邮件会话工作区，默认 `<DataDir>\workspace` |
 | `-Force` | 目录联接已指向别处时强制重建 |
 
-### 3.3 从源码自己打包
+### 3.4 从源码自己打包
 
 ```powershell
-node scripts/build-package.mjs     # 产出 dist\dsh-mail-plugin-<version>.tgz
-dsh plugin --profile desktop add file:./dist/dsh-mail-plugin-0.5.0.tgz
+node scripts/build-package.mjs     # 产出 dist\dsh-email-plugin-<version>.tgz
+dsh plugin --profile desktop add file:./dist/dsh-email-plugin-0.5.1.tgz
 ```
 
-### 3.4 装完检查
+### 3.5 装完检查
 
 左侧栏出现「邮箱」图标；打开后左下角状态胶囊显示 `Mail Core ready` 即为正常。
 

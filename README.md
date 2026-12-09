@@ -6,7 +6,9 @@
 
 插件由两部分组成：一个 DSH 宿主插件（`packages/dsh-mail-plugin/`）+ 一个纯标准库的 Python Core（`mail-core/`，由插件自动拉起，无需单独运行）。数据全部落本地 SQLite，邮箱密码用 Windows DPAPI 加密。
 
-当前版本：**v0.5.0**（数据库 schema v17，要求 DSH `>=0.2.3-alpha.2`，在 `>=0.2.3-alpha.4` 上自动激活原生嵌入式会话与新版模型目录）
+当前版本：**v0.5.1**（npm 包名 `dsh-email-plugin`，数据库 schema v17，要求 DSH `>=0.2.3-alpha.2`，在 `>=0.2.3-alpha.4` 上自动激活原生嵌入式会话与新版模型目录）
+
+![DSH 邮箱自动化插件工作区展示](https://raw.githubusercontent.com/TAsteroid/DSH-Email-Automation/main/docs/assets/showcase.jpg)
 
 ## 能做什么
 
@@ -25,20 +27,32 @@
 
 ## 快速开始
 
-### 从 Release 安装（推荐）
+### 从 npm 安装（推荐）
+
+插件已发布到 npm（[`dsh-email-plugin`](https://www.npmjs.com/package/dsh-email-plugin)），可直接使用 DSH CLI 一键安装或升级（走 npm registry / 国内镜像，无需直连 GitHub）：
+
+```powershell
+# 桌面端（desktop profile）
+dsh plugin --profile desktop add dsh-email-plugin
+
+# Web 端（web profile）
+dsh plugin --profile web add dsh-email-plugin
+```
+
+`dsh` 是 DSH 自带 CLI，会自动把包装进对应 profile 并在 `dependencies` 与 `dsh.profile.bundles` 登记；重启 DSH 即生效。
+
+### 从 GitHub Release 离线安装
 
 ```powershell
 # 下载 https://github.com/TAsteroid/DSH-Email-Automation/releases/latest 里的 tgz
-dsh plugin --profile desktop add file:<下载位置>/dsh-mail-plugin-0.5.0.tgz
+dsh plugin --profile desktop add file:<下载位置>/dsh-email-plugin-0.5.1.tgz
 ```
-
-`dsh` 是 DSH 自带 CLI，会自动把包装进 profile 并在 `dependencies` 与 `dsh.profile.bundles` 登记。
 
 ### 从源码打包安装
 
 ```powershell
-node scripts/build-package.mjs     # 产出 dist\dsh-mail-plugin-<version>.tgz
-dsh plugin --profile desktop add file:./dist/dsh-mail-plugin-0.5.0.tgz
+node scripts/build-package.mjs     # 产出 dist\dsh-email-plugin-<version>.tgz
+dsh plugin --profile desktop add file:./dist/dsh-email-plugin-0.5.1.tgz
 ```
 
 > 换机器时把 `.tgz` 拷到目标机器，把上面的 `./dist/...` 换成它的实际路径即可。
