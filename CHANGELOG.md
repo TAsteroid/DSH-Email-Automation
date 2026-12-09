@@ -4,9 +4,9 @@
 
 ---
 
-## v0.5.2 — 最低宿主版本升级至 DSH `>=0.2.3-alpha.4`、README 展示图与 npm OIDC 自动发版
+## v0.5.2 — 最低宿主版本升级至 DSH `>=0.2.3-alpha.4` 与 README 展示图
 
-> 将 `engines.dsh` 统一提升至 `>=0.2.3-alpha.4`（完整支持原生嵌入式会话渲染与新版模型目录 API），同步补充工作区界面展示图、DSH Market `screenshots.json` 自动发现配置与 npm 安装指南，并通过 npm OIDC Trusted Publishing 自动发布。
+> 将 `engines.dsh` 统一提升至 `>=0.2.3-alpha.4`（完整支持原生嵌入式会话渲染与新版模型目录 API），同步补充工作区界面展示图、DSH Market `screenshots.json` 自动发现配置与 npm 安装指南。
 
 ### 更新内容
 
