@@ -617,6 +617,7 @@ export function registerMailRoutes({
         accountId: requireText(body.accountId, 'accountId'),
         to: typeof body.to === 'string' ? body.to.trim() : '',
         cc: typeof body.cc === 'string' ? body.cc.trim() : '',
+        bcc: typeof body.bcc === 'string' ? body.bcc.trim() : '',
         subject: typeof body.subject === 'string' ? body.subject : '',
         body: typeof body.body === 'string' ? body.body : '',
         bodyHtml: typeof body.bodyHtml === 'string' ? body.bodyHtml : '',

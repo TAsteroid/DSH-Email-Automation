@@ -1946,21 +1946,28 @@ class Service:
         """
         account_id = _require_str(params, "accountId")
         draft_id = _optional_id(params, "draftId")
-        to_addr = _require_str(params, "to")
-        cc_addr = _optional_str(params, "cc", "")
+        to_addr = _optional_str(params, "to", "").strip()
+        cc_addr = _optional_str(params, "cc", "").strip()
+        bcc_addr = _optional_str(params, "bcc", "").strip()
         subject = _optional_str(params, "subject", "")
         body = _optional_str(params, "body", "")
         body_html = _optional_str(params, "bodyHtml", "")
 
+        if not to_addr and not bcc_addr:
+            raise MailCoreError(BAD_REQUEST, "to or bcc is required")
+
         if self.store.get_account(account_id) is None:
             raise MailCoreError(NOT_FOUND, "account not found")
 
-        digest = drafts.content_hash(to_addr, cc_addr, subject, body, body_html)
+        digest = drafts.content_hash(
+            to_addr, cc_addr, subject, body, body_html, bcc_addr
+        )
         if draft_id is None:
             saved = self.store.create_draft(
                 account_id=account_id,
                 to_addr=to_addr,
                 cc_addr=cc_addr,
+                bcc_addr=bcc_addr,
                 subject=subject,
                 body=body,
                 body_html=body_html,
@@ -1972,6 +1979,7 @@ class Service:
                 account_id=account_id,
                 to_addr=to_addr,
                 cc_addr=cc_addr,
+                bcc_addr=bcc_addr,
                 subject=subject,
                 body=body,
                 body_html=body_html,

@@ -277,8 +277,8 @@ class WorkspaceV2CoreTests(unittest.TestCase):
         self.assertEqual(spam_contact_after["groupId"], "")
 
     def test_schema_v17_migration(self):
-        self.assertEqual(SCHEMA_VERSION, 17)
-        self.assertEqual(self.service.store.schema_version, 17)
+        self.assertGreaterEqual(SCHEMA_VERSION, 17)
+        self.assertEqual(self.service.store.schema_version, SCHEMA_VERSION)
 
     def test_dynamic_folders_and_unread_by_folder(self):
         account_id = self.service.store.add_account(

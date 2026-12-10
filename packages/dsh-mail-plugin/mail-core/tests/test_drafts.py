@@ -254,6 +254,24 @@ class DraftServiceTests(unittest.TestCase):
                     self._save(**overrides)
                 self.assertEqual(context.exception.code, "BAD_REQUEST")
 
+    def test_save_and_hash_with_bcc(self):
+        self.assertGreaterEqual(SCHEMA_VERSION, 18)
+        without_bcc = self._save(to="to@example.com", cc="cc@example.com")
+        with_bcc = self._save(
+            to="to@example.com",
+            cc="cc@example.com",
+            bcc="secret@example.org",
+        )
+        self.assertNotEqual(without_bcc["contentHash"], with_bcc["contentHash"])
+        loaded = self.service.dispatch("draft.get", {"id": with_bcc["id"]})
+        self.assertEqual(loaded["bcc"], "secret@example.org")
+
+        # Bcc-only draft (empty `to`) is valid and persists bcc
+        bcc_only = self._save(to="", bcc="hidden@example.org")
+        loaded_bcc_only = self.service.dispatch("draft.get", {"id": bcc_only["id"]})
+        self.assertEqual(loaded_bcc_only["to"], "")
+        self.assertEqual(loaded_bcc_only["bcc"], "hidden@example.org")
+
 
 if __name__ == "__main__":
     unittest.main()
