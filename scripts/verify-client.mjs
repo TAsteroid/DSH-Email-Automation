@@ -997,6 +997,72 @@ async function runRealReactPass() {
       `[分别发送] 部分失败应继续发送其余收件人并仅把失败项归入 failed，实际 ${JSON.stringify(separateOutcome)}`,
     )
 
+    // 引用原邮件拆分、干净回复编辑区与默认折叠引用条
+    const splitRes = views.splitComposeQuote(`收到，明天确认。\n${replyDraft.body}`)
+    check(
+      splitRes.replyText === '收到，明天确认。' &&
+        splitRes.quotedText.includes('正文内容') &&
+        splitRes.quoteMeta.from === 'a@b.com' &&
+        splitRes.quoteMeta.date === '2026-11-04T09:00:00Z' &&
+        splitRes.quoteMeta.subject === '项目 A',
+      `[引用折叠] splitComposeQuote 应正确拆出用户回复、引用原文与原邮件元信息，实际 ${JSON.stringify(splitRes)}`,
+    )
+    const noQuoteSplit = views.splitComposeQuote('纯新邮件正文')
+    check(
+      noQuoteSplit.replyText === '纯新邮件正文' && noQuoteSplit.quotedText === '',
+      '[引用折叠] 无引用分隔线时 quotedText 应为空',
+    )
+    check(
+      views.buildReplyEditorHtml('', '') === '' &&
+        views.buildReplyEditorHtml('', '<p>SIG</p>').includes('<p>SIG</p>') &&
+        !views.buildReplyEditorHtml('', '<p>SIG</p>').includes('<blockquote') &&
+        views.buildReplyEditorHtml('第一行', '<p>SIG</p>').startsWith('第一行<br><br><br><p>SIG</p>'),
+      '[引用折叠] buildReplyEditorHtml 应保持上方留白且绝不混入引用 blockquote',
+    )
+    const payloadWithQuote = views.composeFinalDraftPayload({
+      replyHtml: '<div>好的，已确认。</div>',
+      replyText: '好的，已确认。',
+      quotedText: splitRes.quotedText,
+      includeQuote: true,
+    })
+    const roundTripSegs = views.splitQuoted(payloadWithQuote.body)
+    check(
+      payloadWithQuote.body.includes('------------------ 原邮件 ------------------') &&
+        payloadWithQuote.bodyHtml.includes('<div>好的，已确认。</div>') &&
+        payloadWithQuote.bodyHtml.includes('<blockquote') &&
+        roundTripSegs.length === 2 &&
+        roundTripSegs[0].body.includes('好的，已确认。'),
+      `[引用折叠] includeQuote=true 时应合成可被 splitQuoted 闭环拆分的纯文本与 HTML，实际段数 ${roundTripSegs.length}`,
+    )
+    const payloadWithoutQuote = views.composeFinalDraftPayload({
+      replyHtml: '<div>仅发送新回复</div>',
+      replyText: '仅发送新回复',
+      quotedText: splitRes.quotedText,
+      includeQuote: false,
+    })
+    check(
+      payloadWithoutQuote.body === '仅发送新回复' &&
+        !payloadWithoutQuote.body.includes('原邮件') &&
+        !payloadWithoutQuote.bodyHtml.includes('<blockquote'),
+      '[引用折叠] includeQuote=false 时应彻底移除引用原文',
+    )
+    check(
+      composeMarkup.includes('data-compose-quote-box="true"') &&
+        composeMarkup.includes('data-compose-quote-toggle="true"') &&
+        composeMarkup.includes('aria-expanded="false"') &&
+        composeMarkup.includes('t:mail.composeShowQuote') &&
+        composeMarkup.includes('t:mail.composeRemoveQuote') &&
+        composeMarkup.includes('data-placeholder="t:mail.composeReplyPlaceholder"') &&
+        !composeMarkup.includes('data-compose-quote-preview="true"') &&
+        !composeMarkup.includes('正文内容'),
+      '[真实渲染-引用折叠] 回复弹窗应默认折叠引用条（显示引用）且不把引用原文塞进可见编辑区',
+    )
+    check(
+      !invalidChipMarkup.includes('data-compose-quote-box="true"') &&
+        invalidChipMarkup.includes('data-placeholder="t:mail.composeBodyPlaceholder"'),
+      '[真实渲染-引用折叠] 新建无引用邮件不应渲染引用折叠条并应显示正文占位提示',
+    )
+
     // 审批栏：待审批项要能批准发送 / 拒绝
     const pendingStatus = {
       ...statusPayload,
