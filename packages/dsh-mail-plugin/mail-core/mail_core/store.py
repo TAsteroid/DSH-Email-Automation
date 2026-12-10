@@ -5163,3 +5163,86 @@ class Store:
             "WHERE method = 'REQUEST' AND rsvp_status = 'none' AND linked_event_id = ''"
         ).fetchone()
         return int(row["n"])
+
+    def get_message_row_id_by_locator(
+        self, account_id: str, folder: str, uidvalidity: int, uid: int
+    ) -> Optional[str]:
+        row = self._conn.execute(
+            "SELECT id FROM messages WHERE account_id = ? AND folder = ? AND uidvalidity = ? AND uid = ? LIMIT 1",
+            (account_id, folder, int(uidvalidity), int(uid)),
+        ).fetchone()
+        return str(row["id"]) if row is not None else None
+
+    def update_event_attendee_status(
+        self, event_id: str, attendee_email: str, partstat: str
+    ) -> Optional[dict]:
+        """Update one attendee's RSVP status on a local calendar event (from iMIP REPLY)."""
+        clean_email = str(attendee_email or "").strip().lower()
+        clean_status = str(partstat or "").strip().lower()
+        if not clean_email or clean_status not in ("accepted", "tentative", "declined", "needs-action", "delegated"):
+            return None
+        row = self._conn.execute(
+            "SELECT * FROM calendar_events WHERE id = ?", (event_id,)
+        ).fetchone()
+        if row is None:
+            return None
+        attendees = self._safe_json_list(row["attendees_json"])
+        changed = False
+        for item in attendees:
+            if not isinstance(item, dict):
+                continue
+            if str(item.get("email") or "").strip().lower() == clean_email:
+                if item.get("status") != clean_status:
+                    item["status"] = clean_status
+                    changed = True
+                break
+        else:
+            attendees.append(
+                {
+                    "email": attendee_email.strip(),
+                    "name": "",
+                    "status": clean_status,
+                    "role": "REQ-PARTICIPANT",
+                }
+            )
+            changed = True
+        if not changed:
+            return self._calendar_event_to_dict(row)
+        source = self.get_calendar_source(row["source_id"])
+        next_sync = "dirty" if (source and source["kind"] == "caldav") else row["sync_state"]
+        with self._conn:
+            self._conn.execute(
+                """
+                UPDATE calendar_events SET
+                    attendees_json = ?, sync_state = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (json.dumps(attendees, ensure_ascii=False), next_sync, utc_now(), event_id),
+            )
+        return self.get_calendar_event(event_id)
+
+    def mark_event_cancelled_from_invite(
+        self, event_id: str, sequence: int = 0
+    ) -> Optional[dict]:
+        """Mark a linked calendar event cancelled when an iMIP CANCEL arrives."""
+        row = self._conn.execute(
+            "SELECT * FROM calendar_events WHERE id = ?", (event_id,)
+        ).fetchone()
+        if row is None:
+            return None
+        current_seq = int(row["ical_sequence"] or 0)
+        if int(sequence or 0) < current_seq:
+            return self._calendar_event_to_dict(row)
+        source = self.get_calendar_source(row["source_id"])
+        next_sync = "dirty" if (source and source["kind"] == "caldav") else row["sync_state"]
+        with self._conn:
+            self._conn.execute(
+                """
+                UPDATE calendar_events SET
+                    status = 'cancelled', ical_sequence = ?, sync_state = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (max(current_seq, int(sequence or 0)), next_sync, utc_now(), event_id),
+            )
+        return self.get_calendar_event(event_id)
+
