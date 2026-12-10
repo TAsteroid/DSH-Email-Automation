@@ -90,6 +90,7 @@ function hookKey() {
 }
 
 const reactShim = {
+  Fragment: ({ children }) => children,
   createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }),
   createContext(defaultValue) {
     const context = { _currentValue: defaultValue }
@@ -565,6 +566,61 @@ async function runInteractivePass() {
         Boolean(findButtonByText(inboxTree, '待读报价')),
         '[收件箱同步稳定性] /messages 瞬时失败或超时时，已加载邮件不得被清空消失',
       )
+    } finally {
+      globalThis.fetch = prevFetch
+    }
+  }
+
+  // 回归测试：会议邀请卡片点击「接受」必须携带 X-DSH-Mail-UI: 1 请求头调用 /calendar/invites/rsvp
+  const MeetingInviteCard = module.__test && module.__test.MeetingInviteCard
+  check(Boolean(MeetingInviteCard), '未导出 MeetingInviteCard，无法校验 RSVP 直发请求头')
+  if (MeetingInviteCard) {
+    const prevFetch = globalThis.fetch
+    let capturedRsvp = null
+    globalThis.fetch = async (url, init) => {
+      const u = String(url)
+      if (u.endsWith('/calendar/invites/rsvp')) {
+        capturedRsvp = { url: u, headers: (init && init.headers) || {}, body: init && init.body ? JSON.parse(String(init.body)) : {} }
+        return { ok: true, status: 200, json: async () => ({ ok: true, value: { sent: true, event: { id: 'ev_rsvp_1' } } }) }
+      }
+      return prevFetch(url, init)
+    }
+    try {
+      const renderInvite = () =>
+        render(
+          reactShim.createElement(MeetingInviteCard, {
+            t,
+            message: { id: 'm_inv_1' },
+            initialInvites: [
+              {
+                id: 'inv_rsvp_1',
+                uid: 'uid-rsvp-1',
+                method: 'REQUEST',
+                title: '季度复盘',
+                startAt: '2026-12-12T02:00:00Z',
+                endAt: '2026-12-12T03:00:00Z',
+              },
+            ],
+          }),
+        )
+      let inviteTree = renderInvite()
+      for (let pass = 0; pass < 3 && (pendingEffects.length > 0 || dirty); pass += 1) {
+        pendingEffects.splice(0).forEach((effect) => effect())
+        await flush()
+        inviteTree = renderInvite()
+      }
+      const acceptBtn = findButtonByText(inviteTree, 't:mail.calInviteAccept')
+      check(Boolean(acceptBtn), '[会议邀请交互] 应渲染「接受」按钮')
+      if (acceptBtn && typeof acceptBtn.props.onClick === 'function') {
+        await acceptBtn.props.onClick()
+        check(
+          Boolean(capturedRsvp) &&
+            capturedRsvp.headers['X-DSH-Mail-UI'] === '1' &&
+            capturedRsvp.body.inviteId === 'inv_rsvp_1' &&
+            capturedRsvp.body.status === 'accepted',
+          `[会议邀请交互] 点击接受必须带 X-DSH-Mail-UI: 1 调 /calendar/invites/rsvp，实际 ${JSON.stringify(capturedRsvp)}`,
+        )
+      }
     } finally {
       globalThis.fetch = prevFetch
     }
@@ -2344,6 +2400,222 @@ async function runRealReactPass() {
       }) === 2,
       '[待跟进计数] 应合并去重邮件待办与附件待办',
     )
+
+    // ---- 日历与 CalDAV 全套 UI 静态渲染 & 纯函数校验 -------------------------
+    {
+      // 1) zh / en 字典键严格对称
+      const zhKeys = Object.keys(views.messages.zh || {}).sort()
+      const enKeys = Object.keys(views.messages.en || {}).sort()
+      const missingInEn = zhKeys.filter((k) => !Object.hasOwn(views.messages.en, k))
+      const missingInZh = enKeys.filter((k) => !Object.hasOwn(views.messages.zh, k))
+      check(
+        missingInEn.length === 0 && missingInZh.length === 0,
+        `[i18n 严格对称] zh/en 字典键必须完全一致，缺 en=${JSON.stringify(missingInEn)} 缺 zh=${JSON.stringify(missingInZh)}`,
+      )
+
+      // 2) 纯函数：月网格、RRULE 往返、重叠分栏
+      const grid = views.calMonthGridRange(new Date('2026-12-10T00:00:00Z'))
+      check(grid && grid.days.length === 42 && grid.days[0].date.getDay() === 1, '[日历工具] 月视图网格应为周一起始的 42 天')
+      const builtRrule = views.calBuildRrule({ preset: 'weekdays', endMode: 'count', count: 12 })
+      check(builtRrule === 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;COUNT=12', `[日历工具] RRULE 构造异常: ${builtRrule}`)
+      const parsedRrule = views.calParseRrule(builtRrule)
+      check(
+        parsedRrule.preset === 'weekdays' && parsedRrule.endMode === 'count' && parsedRrule.count === 12,
+        `[日历工具] RRULE 解析往返异常: ${JSON.stringify(parsedRrule)}`,
+      )
+      const laidOut = views.calLayoutDayEvents([
+        { id: 'e1', startAt: '2026-12-10T09:00:00Z', endAt: '2026-12-10T10:30:00Z' },
+        { id: 'e2', startAt: '2026-12-10T09:30:00Z', endAt: '2026-12-10T11:00:00Z' },
+        { id: 'e3', startAt: '2026-12-10T14:00:00Z', endAt: '2026-12-10T15:00:00Z' },
+      ])
+      check(
+        laidOut.length === 3 && laidOut[0].colCount === 2 && laidOut[1].colCount === 2 && laidOut[2].colCount === 1,
+        `[日历工具] 重叠日程应分 2 栏、非重叠保持 1 栏，实际 ${JSON.stringify(laidOut)}`,
+      )
+
+      const calStatus = {
+        ...statusPayload,
+        accounts: [{ id: 'acc_1', address: 'me@example.com' }],
+        calendar: {
+          pendingInvites: 3,
+          config: { caldavSyncIntervalMs: 300000, remindersEnabled: true, desktopNotifications: false },
+          presets: [
+            { id: 'aliyun', name: '阿里邮箱', caldavUrl: 'https://caldav.mxhichina.com/', hint: '授权码' },
+            { id: 'qq', name: 'QQ 邮箱', caldavUrl: 'https://dav.qq.com/', hint: '授权码' },
+          ],
+          sources: [
+            { id: 'local_default', name: '本地日历', kind: 'local', color: '#3b82f6', enabled: true, readOnly: false },
+            { id: 'src_dav', name: '公司日历', kind: 'caldav', color: '#10b981', enabled: true, readOnly: false, lastSyncAt: '2026-12-10T08:00:00Z' },
+          ],
+        },
+      }
+      const sampleEvents = [
+        {
+          id: 'ev_1',
+          sourceId: 'local_default',
+          title: 'Q4 架构评审',
+          startAt: '2026-12-10T02:00:00Z',
+          endAt: '2026-12-10T03:00:00Z',
+          location: '3F 会议室',
+          meetingUrl: 'https://meeting.example.com/123',
+          attendees: [{ email: 'alice@example.com', name: 'Alice', status: 'accepted' }],
+          sourceMessageId: 'msg_1',
+          rrule: 'FREQ=WEEKLY;COUNT=5',
+          hasConflict: true,
+          syncState: 'conflict',
+        },
+        {
+          id: 'ev_2',
+          sourceId: 'src_dav',
+          title: '全天发布会',
+          startAt: '2026-12-10T00:00:00Z',
+          endAt: '2026-12-10T23:59:59Z',
+          allDay: true,
+        },
+      ]
+
+      // 3) 左侧栏（展开 + 折叠）渲染日历入口与 pendingInvites 角标
+      const sidebarExpCal = renderToStaticMarkup(h(views.LeftSidebar, { t, status: calStatus, tab: 'calendar', collapsed: false }))
+      check(sidebarExpCal.includes('t:mail.calendar') && sidebarExpCal.includes('>3<'), '[日历侧栏] 展开侧栏应显示日历入口与待处理邀请角标 3')
+      const sidebarColCal = renderToStaticMarkup(h(views.LeftSidebar, { t, status: calStatus, tab: 'calendar', collapsed: true }))
+      check(sidebarColCal.includes('aria-label="t:mail.calendar"') && sidebarColCal.includes('>3<'), '[日历侧栏] 折叠侧栏应显示日历图标与角标 3')
+
+      // 4) CalendarView 四视图（月/周/日/日程列表）+ 右侧 AI 协作区
+      for (const mode of ['month', 'week', 'day', 'agenda']) {
+        const html = renderToStaticMarkup(
+          h(views.CalendarView, { t, status: calStatus, initialView: mode, initialEvents: sampleEvents }),
+        )
+        check(html.includes(`data-cal-view="${mode}"`), `[日历视图] 应正常渲染 ${mode} 视图`)
+        check(html.includes('data-cal-toolbar="true"') && html.includes('t:mail.calNewEvent'), `[日历视图] ${mode} 视图应包含工具栏与新建按钮`)
+        check(html.includes('t:mail.calImportIcs') && html.includes('t:mail.calExportIcs') && html.includes('t:mail.calSync'), `[日历视图] ${mode} 视图应包含导入/导出/同步按钮`)
+      }
+
+      // 5) CalendarEventEditorModal（新建与重复日程编辑）
+      const editorHtml = renderToStaticMarkup(
+        h(views.CalendarEventEditorModal, { t, status: calStatus, initial: sampleEvents[0], accountId: 'acc_1' }),
+      )
+      check(
+        editorHtml.includes('data-cal-editor-modal="true"') &&
+          editorHtml.includes('Q4 架构评审') &&
+          editorHtml.includes('t:mail.calDeleteOccurrence') &&
+          editorHtml.includes('t:mail.calDeleteSeries') &&
+          editorHtml.includes('t:mail.calSendInviteCheck'),
+        '[日历编辑弹窗] 应渲染标题、重复删除选项与发送会议邀请勾选框',
+      )
+
+      // 6) CalendarEventDetailCard（详情、会议链接、来源邮件、412 冲突解决）
+      const detailCalHtml = renderToStaticMarkup(
+        h(
+          views.MailActionsContext.Provider,
+          { value: { openSourceMessage: () => {} } },
+          h(views.CalendarEventDetailCard, {
+            t,
+            event: sampleEvents[0],
+            sourceMessage: { id: 'msg_1', subject: '评审议程邮件' },
+            sourcesById: { local_default: calStatus.calendar.sources[0] },
+            onEdit: () => {},
+            onDelete: () => {},
+          }),
+        ),
+      )
+      check(
+        detailCalHtml.includes('data-cal-detail-card="true"') &&
+          detailCalHtml.includes('t:mail.calJoinMeeting') &&
+          detailCalHtml.includes('t:mail.calOpenSourceEmail') &&
+          detailCalHtml.includes('data-cal-sync-conflict="true"') &&
+          detailCalHtml.includes('t:mail.calKeepLocal') &&
+          detailCalHtml.includes('t:mail.calKeepRemote'),
+        '[日历详情卡] 应渲染加入会议、查看来源邮件及 412 同步冲突解决按钮',
+      )
+
+      // 7) MessageDetail「转为日程」按钮 + MeetingInviteCard
+      const msgDetailCal = renderToStaticMarkup(
+        h(views.MessageDetail, {
+          t,
+          message: { id: 'msg_1', subject: '项目启动会', fromAddr: 'pm@example.com', date: '2026-12-10', text: '周四下午两点开会' },
+        }),
+      )
+      check(
+        msgDetailCal.includes('data-mail-to-calendar="true"') && msgDetailCal.includes('t:mail.calConvertFromEmail'),
+        '[邮件详情] 应渲染「转为日程」快捷按钮',
+      )
+      const inviteHtml = renderToStaticMarkup(
+        h(
+          views.MailActionsContext.Provider,
+          { value: { openCalendarEvent: () => {} } },
+          h(views.MeetingInviteCard, {
+            t,
+            message: { id: 'msg_1' },
+            initialInvites: [
+              {
+                id: 'inv_1',
+                uid: 'u1@example.com',
+                method: 'REQUEST',
+                title: '客户对齐会',
+                startAt: '2026-12-11T06:00:00Z',
+                endAt: '2026-12-11T07:00:00Z',
+                location: '腾讯会议',
+                meetingUrl: 'https://meeting.tencent.com/dm/abc',
+                organizerEmail: 'boss@example.com',
+                attendees: [{ email: 'me@example.com' }],
+                linkedEventId: 'ev_1',
+              },
+            ],
+          }),
+        ),
+      )
+      check(
+        inviteHtml.includes('data-mail-invite-card="true"') &&
+          inviteHtml.includes('客户对齐会') &&
+          inviteHtml.includes('t:mail.calInviteAccept') &&
+          inviteHtml.includes('t:mail.calInviteTentative') &&
+          inviteHtml.includes('t:mail.calInviteDecline') &&
+          inviteHtml.includes('t:mail.calInviteViewInCal'),
+        '[会议邀请卡] 应渲染接受/暂定/拒绝与在日历中查看按钮',
+      )
+
+      // 8) 设置页「日历与同步」分类
+      const settingsCalHtml = renderToStaticMarkup(
+        h(views.SettingsView, { t, status: calStatus, initialCategory: 'calendar' }),
+      )
+      check(
+        settingsCalHtml.includes('t:mail.settingsCatCalendar') &&
+          settingsCalHtml.includes('data-cal-settings-prefs="true"') &&
+          settingsCalHtml.includes('data-cal-settings-sources="true"') &&
+          settingsCalHtml.includes('阿里邮箱') &&
+          settingsCalHtml.includes('QQ 邮箱') &&
+          settingsCalHtml.includes('t:mail.calSettingsReuseAccount'),
+        '[日历设置] 应渲染提醒偏好、日历源列表、CalDAV 预设与凭据复用开关',
+      )
+
+      // 9) CalendarReminderToast 浮窗
+      const reminderHtml = renderToStaticMarkup(
+        h(views.CalendarReminderToast, {
+          t,
+          reminders: [
+            {
+              eventId: 'ev_1',
+              title: '产品周会',
+              startAt: '2026-12-10T02:00:00Z',
+              endAt: '2026-12-10T03:00:00Z',
+              location: 'Zoom',
+              meetingUrl: 'https://zoom.us/j/123',
+              minutesUntilStart: 10,
+            },
+          ],
+          onSnooze: () => {},
+          onView: () => {},
+          onDismiss: () => {},
+        }),
+      )
+      check(
+        reminderHtml.includes('data-cal-reminder-stack="true"') &&
+          reminderHtml.includes('产品周会') &&
+          reminderHtml.includes('t:mail.calReminderSnooze5') &&
+          reminderHtml.includes('t:mail.calJoinMeeting'),
+        '[日程提醒浮窗] 应渲染会议标题、稍后 5 分钟与加入会议按钮',
+      )
+    }
   } finally {
     console.error = originalError
   }
