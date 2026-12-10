@@ -51,5 +51,15 @@ export const Config = Schema.object({
     .description('邮件 AI 协作默认推理深度（reasoningEffort）；留空表示使用模型默认设置'),
   toolMode: Schema.union(['compact', 'full'])
     .default('compact')
-    .description('Agent 工具注入模式：compact 仅注入 4 个核心工具（省 ~80% 上下文，默认）；full 注入全部 25 个独立工具'),
+    .description('Agent 工具注入模式：compact 仅注入 4 个核心工具（省 ~80% 上下文，默认）；full 注入全部独立工具（含邮件与日历）'),
+  caldavSyncIntervalMs: Schema.number()
+    .min(0)
+    .default(300_000)
+    .description('CalDAV 日历自动双向同步间隔（毫秒）；0 表示仅手动同步，其余生效下限为 60000'),
+  calendarRemindersEnabled: Schema.boolean()
+    .default(true)
+    .description('是否启用 DSH 运行期日程到期提醒浮层'),
+  calendarDesktopNotifications: Schema.boolean()
+    .default(false)
+    .description('是否在日程提醒时同时触发系统桌面 Notification 通知'),
 })

@@ -194,7 +194,7 @@ export function apply(ctx, config) {
       return { sessionId, active: false }
     }
     const rawKind = typeof payload?.kind === 'string' ? payload.kind.trim() : ''
-    const kind = ['contact', 'knowledge', 'template'].includes(rawKind) ? rawKind : 'message'
+    const kind = ['contact', 'knowledge', 'template', 'calendar'].includes(rawKind) ? rawKind : 'message'
     const rawFolderRole = typeof payload?.folderRole === 'string' ? payload.folderRole.trim().toLowerCase() : ''
     const folderRole = ['inbox', 'sent', 'drafts'].includes(rawFolderRole) ? rawFolderRole : ''
     const kbItems = Array.isArray(payload?.kbItems)
@@ -226,6 +226,15 @@ export function apply(ctx, config) {
       templateName: clampText(payload?.templateName, 200),
       templateSubject: clampText(payload?.templateSubject, 500),
       templateBody: clampText(payload?.templateBody, 3000),
+      calendarView: clampText(payload?.calendarView, 40),
+      rangeStart: clampText(payload?.rangeStart, 60),
+      rangeEnd: clampText(payload?.rangeEnd, 60),
+      selectedEventId: clampText(payload?.selectedEventId, 200),
+      selectedEventTitle: clampText(payload?.selectedEventTitle, 300),
+      selectedEventTime: clampText(payload?.selectedEventTime, 120),
+      selectedEventLocation: clampText(payload?.selectedEventLocation, 300),
+      selectedEventAttendees: clampText(payload?.selectedEventAttendees, 800),
+      todayAgenda: clampText(payload?.todayAgenda, 2400),
       kbItems,
       snippet: clampText(payload?.snippet, 3000),
       updatedAt: new Date().toISOString(),
@@ -247,6 +256,30 @@ export function apply(ctx, config) {
     const entry = sessionContexts.get(sessionId)
     if (!entry) return ''
     const compactTip = toolMode === 'compact' ? ' (call `mail_help` if you need exact parameter schemas)' : ''
+    if (entry.kind === 'calendar') {
+      const lines = [
+        '[DSH Mail Active Calendar Context]',
+        'The user is collaborating with you inside the DSH Mail Calendar workspace:',
+      ]
+      if (entry.accountId) lines.push(`- accountId: ${entry.accountId}`)
+      if (entry.calendarView) lines.push(`- activeView: ${entry.calendarView}`)
+      if (entry.rangeStart || entry.rangeEnd) lines.push(`- visibleRange: ${entry.rangeStart || '?'} .. ${entry.rangeEnd || '?'}`)
+      if (entry.selectedEventId) {
+        lines.push(`- selectedEventId: ${entry.selectedEventId}`)
+        if (entry.selectedEventTitle) lines.push(`- selectedEventTitle: ${entry.selectedEventTitle}`)
+        if (entry.selectedEventTime) lines.push(`- selectedEventTime: ${entry.selectedEventTime}`)
+        if (entry.selectedEventLocation) lines.push(`- selectedEventLocation: ${entry.selectedEventLocation}`)
+        if (entry.selectedEventAttendees) lines.push(`- selectedEventAttendees: ${entry.selectedEventAttendees}`)
+      }
+      if (entry.todayAgenda) lines.push('', 'Current / visible schedule summary:', entry.todayAgenda)
+      if (entry.snippet) lines.push('', 'Selected event notes:', entry.snippet)
+      lines.push(
+        '',
+        `Use ${toolRef('calendar_list')}, ${toolRef('calendar_get')}, ${toolRef('calendar_save')}, ${toolRef('calendar_delete')}, ${toolRef('calendar_freebusy')}, or ${toolRef('calendar_from_email')} to inspect schedules, check availability/conflicts, and manage events${compactTip}.`,
+        `SECURITY RULE: Creating/editing local or personal CalDAV events does not require send approval, but sending an external .ics invitation or RSVP email to attendees MUST go through ${toolRef('calendar_prepare_invite_draft')} followed by standalone \`mail_send_draft\` (which always asks the user for approval).`,
+      )
+      return lines.join('\n')
+    }
     if (entry.kind === 'knowledge') {
       const lines = [
         '[DSH Mail Active Knowledge Base Context]',
@@ -490,6 +523,28 @@ export function apply(ctx, config) {
     }
   }
 
+  const normalizeCalendarConfig = (source) => {
+    const rawMs = Number(source?.caldavSyncIntervalMs)
+    const caldavSyncIntervalMs =
+      Number.isFinite(rawMs) && rawMs === 0
+        ? 0
+        : Number.isFinite(rawMs) && rawMs > 0
+          ? Math.max(60_000, Math.floor(rawMs))
+          : 300_000
+    return {
+      caldavSyncIntervalMs,
+      remindersEnabled: source?.calendarRemindersEnabled !== false && source?.remindersEnabled !== false,
+      desktopNotifications: source?.calendarDesktopNotifications === true || source?.desktopNotifications === true,
+    }
+  }
+
+  let activeCalendarConfig = normalizeCalendarConfig(config)
+  const calendarConfig = () => ({ ...activeCalendarConfig })
+  const setCalendarConfig = (next) => {
+    activeCalendarConfig = normalizeCalendarConfig({ ...activeCalendarConfig, ...(next || {}) })
+    return { ...activeCalendarConfig }
+  }
+
   async function snapshot({ signal } = {}) {
     const opts = signal ? { signal } : undefined
     const coreStatus = core.status()
@@ -499,6 +554,7 @@ export function apply(ctx, config) {
     const drafts = ready ? await callCore('draft.list', {}, opts) : { available: false, reason: readyError }
     const attachments = ready ? await callCore('attachment.list', { pendingOnly: true }, opts) : { available: false, reason: readyError }
     const todos = ready ? await callCore('todo.list', { state: 'pending', limit: 100 }, opts) : { available: false, reason: readyError }
+    const calSources = ready ? await callCore('calendar.sources', {}, opts) : { available: false, reason: readyError }
     const counters = (sync.available && sync.value?.counters) || {
       accounts: 0,
       messages: 0,
@@ -539,6 +595,12 @@ export function apply(ctx, config) {
       },
       todos: {
         pending: (todos.available && todos.value?.todos) || [],
+      },
+      calendar: {
+        sources: (calSources.available && calSources.value?.sources) || [],
+        presets: (calSources.available && calSources.value?.presets) || [],
+        pendingInvites: (calSources.available && Number(calSources.value?.pendingInvites)) || 0,
+        config: calendarConfig(),
       },
       lastSyncAt: (sync.available && sync.value?.lastSyncAt) || '',
       idle: {
@@ -596,6 +658,8 @@ export function apply(ctx, config) {
     setAccountWorkspaceId,
     defaultModelConfig,
     setDefaultModelConfig,
+    calendarConfig,
+    setCalendarConfig,
     setUiState,
     setSessionContext,
     log,
@@ -604,7 +668,7 @@ export function apply(ctx, config) {
     },
   })
 
-  // 3b) 可选挂载 DSH systemPrompt 动态上下文：仅为邮件工作区绑定的 Session 注入当前邮件/联系人元数据，
+  // 3b) 可选挂载 DSH systemPrompt 动态上下文：仅为邮件工作区绑定的 Session 注入当前邮件/联系人/日历元数据，
   // 其它普通 DSH 会话返回空串（零 token 成本、零干扰），且 interpolate: false 避免主题中的 {{...}} 报错。
   if (typeof ctx.inject === 'function') {
     try {
@@ -643,7 +707,37 @@ export function apply(ctx, config) {
     return () => clearInterval(timer)
   }, 'mail: sse heartbeat')
 
-  // 4) 心跳：刷新 Core 状态 + 同步所有账号核心文件夹（覆盖 POP3、IMAP 非收件箱文件夹及 IDLE 断线兜底）
+  // 日程到期提醒轮询（每 30 秒检查一次，经 SSE 广播 calendar.reminder）
+  let reminderPolling = false
+  const pollCalendarReminders = async () => {
+    if (!ready || !activeCalendarConfig.remindersEnabled || reminderPolling) return
+    reminderPolling = true
+    try {
+      const res = await callCore('calendar.dueReminders', { markFired: true }, { timeoutMs: 15_000 })
+      const reminders = res.available && Array.isArray(res.value?.reminders) ? res.value.reminders : []
+      if (reminders.length > 0) {
+        broadcastSse('calendar.reminder', {
+          reminders,
+          desktopNotifications: activeCalendarConfig.desktopNotifications,
+        })
+      }
+    } catch {
+      // ignore transient reminder poll failures
+    } finally {
+      reminderPolling = false
+    }
+  }
+
+  ctx.effect(() => {
+    const timer = setInterval(() => {
+      void pollCalendarReminders()
+    }, 30_000)
+    timer.unref?.()
+    return () => clearInterval(timer)
+  }, 'mail: calendar reminder timer')
+
+  // 4) 心跳：刷新 Core 状态 + 同步所有账号核心文件夹 + 节流执行 CalDAV 双向同步
+  let lastCaldavSyncAtMs = 0
   ctx.effect(() => {
     const tick = async () => {
       if (core.state === 'failed') {
@@ -672,6 +766,29 @@ export function apply(ctx, config) {
           if (stored > 0 && /^INBOX$/i.test(String(item?.folder || ''))) {
             autoTriage?.onNewMail({ accountId: item.accountId, stored })
           }
+        }
+      }
+
+      // 节流触发 CalDAV 日历自动双向同步（仅在已配置启用的 CalDAV 源时发起）
+      const calInterval = activeCalendarConfig.caldavSyncIntervalMs
+      const nowMs = Date.now()
+      if (calInterval > 0 && (lastCaldavSyncAtMs === 0 || nowMs - lastCaldavSyncAtMs >= calInterval)) {
+        lastCaldavSyncAtMs = nowMs
+        try {
+          const calSync = await callCore('calendar.sync', {}, { timeoutMs: 120_000 })
+          const results = calSync.available && Array.isArray(calSync.value?.results) ? calSync.value.results : []
+          const changed = results.some(
+            (r) =>
+              (Number(r?.pushed) || 0) > 0 ||
+              (Number(r?.pulled) || 0) > 0 ||
+              (Number(r?.deleted) || 0) > 0 ||
+              (Number(r?.conflicts) || 0) > 0,
+          )
+          if (changed) {
+            broadcastSse('calendar', { event: 'calendar.synced', results })
+          }
+        } catch (error) {
+          log(`caldav auto-sync skipped: ${error?.message ?? error}`)
         }
       }
     }
