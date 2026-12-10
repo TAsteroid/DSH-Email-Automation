@@ -52,6 +52,12 @@ Schema v17 adds ``contact_groups``, ``contacts.group_id``, and
 uncategorized and blacklist buckets) and bidirectional sender blocking.
 Schema v18 adds ``drafts.bcc_addr`` so compose drafts persist BCC recipients
 for RFC 5322 envelope delivery without exposing a Bcc header on the wire.
+Schema v19 adds the calendar subsystem: ``calendar_sources`` (local and CalDAV
+calendars with DPAPI-encrypted ``password_blob``), ``calendar_events`` (events
+with RRULE, reminders, source-mail linkage, and CalDAV sync/conflict metadata),
+``message_invites`` (parsed RFC 6047 iMIP / ``.ics`` invitations linked to
+messages), plus ``drafts.calendar_ics`` and ``drafts.calendar_method`` so
+approval-gated Agent invite/RSVP drafts are hash-bound.
 """
 
 from __future__ import annotations
@@ -63,11 +69,11 @@ import sqlite3
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Callable, Iterable, Optional, Union
+from typing import Any, Callable, Iterable, Optional, Union
 
-from . import threads
+from . import ical, threads
 
-SCHEMA_VERSION = 18
+SCHEMA_VERSION = 19
 
 _MIGRATION_1 = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -608,6 +614,147 @@ def _migrate_to_v18(conn: sqlite3.Connection) -> None:
         )
 
 
+def _migrate_to_v19(conn: sqlite3.Connection) -> None:
+    """Add calendar tables and draft iMIP columns (idempotent)."""
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS calendar_sources (
+            id                       TEXT PRIMARY KEY,
+            account_id               TEXT NOT NULL DEFAULT '',
+            name                     TEXT NOT NULL,
+            kind                     TEXT NOT NULL DEFAULT 'local',
+            caldav_url               TEXT NOT NULL DEFAULT '',
+            calendar_home_url        TEXT NOT NULL DEFAULT '',
+            calendar_url             TEXT NOT NULL DEFAULT '',
+            username                 TEXT NOT NULL DEFAULT '',
+            password_blob            TEXT,
+            reuse_account_credential INTEGER NOT NULL DEFAULT 0,
+            color                    TEXT NOT NULL DEFAULT '#3b82f6',
+            ctag                     TEXT NOT NULL DEFAULT '',
+            sync_token               TEXT NOT NULL DEFAULT '',
+            read_only                INTEGER NOT NULL DEFAULT 0,
+            enabled                  INTEGER NOT NULL DEFAULT 1,
+            last_sync_at             TEXT NOT NULL DEFAULT '',
+            last_error               TEXT NOT NULL DEFAULT '',
+            created_at               TEXT NOT NULL,
+            updated_at               TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_cal_sources_account "
+        "ON calendar_sources (account_id, kind)"
+    )
+
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS calendar_events (
+            id                     TEXT PRIMARY KEY,
+            source_id              TEXT NOT NULL REFERENCES calendar_sources (id) ON DELETE CASCADE,
+            account_id             TEXT NOT NULL DEFAULT '',
+            uid                    TEXT NOT NULL,
+            etag                   TEXT NOT NULL DEFAULT '',
+            href                   TEXT NOT NULL DEFAULT '',
+            title                  TEXT NOT NULL DEFAULT '',
+            description            TEXT NOT NULL DEFAULT '',
+            location               TEXT NOT NULL DEFAULT '',
+            meeting_url            TEXT NOT NULL DEFAULT '',
+            start_at               TEXT NOT NULL,
+            end_at                 TEXT NOT NULL,
+            timezone               TEXT NOT NULL DEFAULT 'Asia/Shanghai',
+            all_day                INTEGER NOT NULL DEFAULT 0,
+            rrule                  TEXT NOT NULL DEFAULT '',
+            exdates_json           TEXT NOT NULL DEFAULT '[]',
+            recurrence_id          TEXT NOT NULL DEFAULT '',
+            status                 TEXT NOT NULL DEFAULT 'confirmed',
+            busy_status            TEXT NOT NULL DEFAULT 'busy',
+            color                  TEXT NOT NULL DEFAULT '',
+            organizer_email        TEXT NOT NULL DEFAULT '',
+            organizer_name         TEXT NOT NULL DEFAULT '',
+            attendees_json         TEXT NOT NULL DEFAULT '[]',
+            reminder_minutes       INTEGER,
+            reminder_snoozed_until TEXT NOT NULL DEFAULT '',
+            reminder_fired_for     TEXT NOT NULL DEFAULT '',
+            source_message_id      TEXT NOT NULL DEFAULT '',
+            ical_sequence          INTEGER NOT NULL DEFAULT 0,
+            raw_ical               TEXT NOT NULL DEFAULT '',
+            conflict_remote_ical   TEXT NOT NULL DEFAULT '',
+            sync_state             TEXT NOT NULL DEFAULT 'synced',
+            created_at             TEXT NOT NULL,
+            updated_at             TEXT NOT NULL,
+            UNIQUE (source_id, uid, recurrence_id)
+        )
+        """
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_cal_events_range "
+        "ON calendar_events (start_at, end_at)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_cal_events_uid "
+        "ON calendar_events (uid)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_cal_events_source_sync "
+        "ON calendar_events (source_id, sync_state)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_cal_events_message "
+        "ON calendar_events (source_message_id)"
+    )
+
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS message_invites (
+            id              TEXT PRIMARY KEY,
+            message_id      TEXT NOT NULL REFERENCES messages (id) ON DELETE CASCADE,
+            account_id      TEXT NOT NULL DEFAULT '',
+            uid             TEXT NOT NULL DEFAULT '',
+            sequence        INTEGER NOT NULL DEFAULT 0,
+            method          TEXT NOT NULL DEFAULT 'REQUEST',
+            title           TEXT NOT NULL DEFAULT '',
+            description     TEXT NOT NULL DEFAULT '',
+            location        TEXT NOT NULL DEFAULT '',
+            meeting_url     TEXT NOT NULL DEFAULT '',
+            start_at        TEXT NOT NULL DEFAULT '',
+            end_at          TEXT NOT NULL DEFAULT '',
+            timezone        TEXT NOT NULL DEFAULT '',
+            all_day         INTEGER NOT NULL DEFAULT 0,
+            rrule           TEXT NOT NULL DEFAULT '',
+            organizer_email TEXT NOT NULL DEFAULT '',
+            organizer_name  TEXT NOT NULL DEFAULT '',
+            attendees_json  TEXT NOT NULL DEFAULT '[]',
+            raw_ical        TEXT NOT NULL DEFAULT '',
+            rsvp_status     TEXT NOT NULL DEFAULT 'none',
+            linked_event_id TEXT NOT NULL DEFAULT '',
+            created_at      TEXT NOT NULL,
+            updated_at      TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_msg_invites_message "
+        "ON message_invites (message_id)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_msg_invites_uid "
+        "ON message_invites (uid)"
+    )
+
+    draft_cols = {
+        row[1]
+        for row in conn.execute("PRAGMA table_info(drafts)").fetchall()
+    }
+    if "calendar_ics" not in draft_cols:
+        conn.execute(
+            "ALTER TABLE drafts ADD COLUMN calendar_ics TEXT NOT NULL DEFAULT ''"
+        )
+    if "calendar_method" not in draft_cols:
+        conn.execute(
+            "ALTER TABLE drafts ADD COLUMN calendar_method TEXT NOT NULL DEFAULT ''"
+        )
+
+
 MIGRATIONS: dict[int, Union[str, Callable[[sqlite3.Connection], None]]] = {
     1: _MIGRATION_1,
     2: _migrate_to_v2,
@@ -627,7 +774,16 @@ MIGRATIONS: dict[int, Union[str, Callable[[sqlite3.Connection], None]]] = {
     16: _migrate_to_v16,
     17: _migrate_to_v17,
     18: _migrate_to_v18,
+    19: _migrate_to_v19,
 }
+
+DEFAULT_CALENDAR_SOURCE_ID = "local_default"
+CALENDAR_SOURCE_KINDS = ("local", "caldav")
+CALENDAR_EVENT_STATUSES = ("confirmed", "tentative", "cancelled")
+CALENDAR_BUSY_STATUSES = ("busy", "free", "tentative")
+CALENDAR_SYNC_STATES = ("synced", "dirty", "deleted", "conflict")
+INVITE_METHODS = ("REQUEST", "CANCEL", "REPLY", "PUBLISH")
+INVITE_RSVP_STATUSES = ("none", "accepted", "tentative", "declined")
 
 KB_ITEM_KINDS = ("attachment", "summary")
 
@@ -848,6 +1004,8 @@ class Store:
             # A v6 mailbox has messages but no thread ids.  Recompute them once
             # (repeatable: with nothing left to fill this is a cheap no-op).
             self.backfill_threads()
+        if version >= 19:
+            self.ensure_default_calendar_source()
         return version
 
     def close(self) -> None:
@@ -3357,6 +3515,8 @@ class Store:
             "subject": row["subject"],
             "body": row["body"],
             "bodyHtml": row["body_html"],
+            "calendarIcs": row["calendar_ics"] if "calendar_ics" in keys else "",
+            "calendarMethod": row["calendar_method"] if "calendar_method" in keys else "",
             "contentHash": row["content_hash"],
             "status": row["status"],
             "createdAt": row["created_at"],
@@ -3387,6 +3547,8 @@ class Store:
         subject: str = "",
         body: str = "",
         body_html: str = "",
+        calendar_ics: str = "",
+        calendar_method: str = "",
         content_hash: str = "",
         draft_id: Optional[str] = None,
         created_at: Optional[str] = None,
@@ -3398,8 +3560,8 @@ class Store:
                 """
                 INSERT INTO drafts (
                     id, account_id, to_addr, cc_addr, bcc_addr, subject, body, body_html,
-                    content_hash, status, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?)
+                    calendar_ics, calendar_method, content_hash, status, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?)
                 """,
                 (
                     draft_id,
@@ -3410,6 +3572,8 @@ class Store:
                     subject,
                     body,
                     body_html,
+                    calendar_ics,
+                    calendar_method,
                     content_hash,
                     timestamp,
                     timestamp,
@@ -3428,6 +3592,8 @@ class Store:
         subject: str = "",
         body: str = "",
         body_html: str = "",
+        calendar_ics: str = "",
+        calendar_method: str = "",
         content_hash: str = "",
         status: str = "draft",
         updated_at: Optional[str] = None,
@@ -3438,8 +3604,8 @@ class Store:
                 """
                 UPDATE drafts SET
                     account_id = ?, to_addr = ?, cc_addr = ?, bcc_addr = ?, subject = ?,
-                    body = ?, body_html = ?, content_hash = ?, status = ?,
-                    updated_at = ?
+                    body = ?, body_html = ?, calendar_ics = ?, calendar_method = ?,
+                    content_hash = ?, status = ?, updated_at = ?
                 WHERE id = ?
                 """,
                 (
@@ -3450,6 +3616,8 @@ class Store:
                     subject,
                     body,
                     body_html,
+                    calendar_ics,
+                    calendar_method,
                     content_hash,
                     status,
                     updated_at or utc_now(),
@@ -3953,4 +4121,1045 @@ class Store:
                 cleared += cursor.rowcount
         return cleared
 
+    # -- calendar (schema v19) ---------------------------------------------
 
+    @staticmethod
+    def _safe_json_list(raw: Any) -> list:
+        if isinstance(raw, list):
+            return raw
+        if not raw:
+            return []
+        try:
+            parsed = json.loads(str(raw))
+            return parsed if isinstance(parsed, list) else []
+        except (ValueError, TypeError):
+            return []
+
+    @staticmethod
+    def _calendar_source_to_dict(row: sqlite3.Row) -> dict:
+        """Public shape of a calendar source (never includes ``password_blob``)."""
+        has_blob = bool(row["password_blob"])
+        reuse = bool(row["reuse_account_credential"])
+        return {
+            "id": row["id"],
+            "accountId": row["account_id"],
+            "name": row["name"],
+            "kind": row["kind"],
+            "caldavUrl": row["caldav_url"],
+            "calendarHomeUrl": row["calendar_home_url"],
+            "calendarUrl": row["calendar_url"],
+            "username": row["username"],
+            "hasCredential": has_blob or reuse,
+            "reuseAccountCredential": reuse,
+            "color": row["color"],
+            "ctag": row["ctag"],
+            "syncToken": row["sync_token"],
+            "readOnly": bool(row["read_only"]),
+            "enabled": bool(row["enabled"]),
+            "lastSyncAt": row["last_sync_at"],
+            "lastError": row["last_error"],
+            "createdAt": row["created_at"],
+            "updatedAt": row["updated_at"],
+        }
+
+    def ensure_default_calendar_source(self) -> dict:
+        """Ensure the built-in local calendar source exists (idempotent)."""
+        existing = self.get_calendar_source(DEFAULT_CALENDAR_SOURCE_ID)
+        if existing is not None:
+            return existing
+        now = utc_now()
+        with self._conn:
+            self._conn.execute(
+                """
+                INSERT OR IGNORE INTO calendar_sources (
+                    id, account_id, name, kind, color, enabled, created_at, updated_at
+                ) VALUES (?, '', '本地日历', 'local', '#3b82f6', 1, ?, ?)
+                """,
+                (DEFAULT_CALENDAR_SOURCE_ID, now, now),
+            )
+        return self.get_calendar_source(DEFAULT_CALENDAR_SOURCE_ID) or {}
+
+    def list_calendar_sources(self, *, enabled_only: bool = False) -> list[dict]:
+        sql = "SELECT * FROM calendar_sources"
+        if enabled_only:
+            sql += " WHERE enabled = 1"
+        sql += " ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END, created_at ASC, id ASC"
+        rows = self._conn.execute(sql, (DEFAULT_CALENDAR_SOURCE_ID,)).fetchall()
+        return [self._calendar_source_to_dict(row) for row in rows]
+
+    def get_calendar_source(self, source_id: str) -> Optional[dict]:
+        row = self._conn.execute(
+            "SELECT * FROM calendar_sources WHERE id = ?", (source_id,)
+        ).fetchone()
+        return self._calendar_source_to_dict(row) if row is not None else None
+
+    def get_calendar_source_password_blob(self, source_id: str) -> Optional[str]:
+        row = self._conn.execute(
+            "SELECT password_blob FROM calendar_sources WHERE id = ?", (source_id,)
+        ).fetchone()
+        if row is None:
+            return None
+        return row["password_blob"]
+
+    def save_calendar_source(
+        self,
+        *,
+        source_id: Optional[str] = None,
+        account_id: str = "",
+        name: str,
+        kind: str = "local",
+        caldav_url: str = "",
+        calendar_home_url: str = "",
+        calendar_url: str = "",
+        username: str = "",
+        password_blob: Optional[str] = None,
+        keep_existing_password: bool = True,
+        reuse_account_credential: bool = False,
+        color: str = "#3b82f6",
+        read_only: bool = False,
+        enabled: bool = True,
+    ) -> dict:
+        clean_name = str(name or "").strip()
+        if not clean_name:
+            raise ValueError("calendar source name is required")
+        clean_kind = str(kind or "local").strip().lower()
+        if clean_kind not in CALENDAR_SOURCE_KINDS:
+            raise ValueError(f"unsupported calendar source kind: {kind!r}")
+        now = utc_now()
+        sid = str(source_id or "").strip() or f"csrc_{uuid.uuid4().hex[:16]}"
+        existing = self._conn.execute(
+            "SELECT * FROM calendar_sources WHERE id = ?", (sid,)
+        ).fetchone()
+        if existing is None:
+            with self._conn:
+                self._conn.execute(
+                    """
+                    INSERT INTO calendar_sources (
+                        id, account_id, name, kind, caldav_url, calendar_home_url,
+                        calendar_url, username, password_blob, reuse_account_credential,
+                        color, read_only, enabled, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        sid,
+                        str(account_id or "").strip(),
+                        clean_name,
+                        clean_kind,
+                        str(caldav_url or "").strip(),
+                        str(calendar_home_url or "").strip(),
+                        str(calendar_url or "").strip(),
+                        str(username or "").strip(),
+                        password_blob,
+                        1 if reuse_account_credential else 0,
+                        str(color or "#3b82f6").strip(),
+                        1 if read_only else 0,
+                        1 if enabled else 0,
+                        now,
+                        now,
+                    ),
+                )
+        else:
+            effective_blob = (
+                existing["password_blob"]
+                if (password_blob is None and keep_existing_password)
+                else password_blob
+            )
+            with self._conn:
+                self._conn.execute(
+                    """
+                    UPDATE calendar_sources SET
+                        account_id = ?, name = ?, kind = ?, caldav_url = ?,
+                        calendar_home_url = ?, calendar_url = ?, username = ?,
+                        password_blob = ?, reuse_account_credential = ?,
+                        color = ?, read_only = ?, enabled = ?, updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        str(account_id or "").strip(),
+                        clean_name,
+                        clean_kind,
+                        str(caldav_url or "").strip(),
+                        str(calendar_home_url or "").strip(),
+                        str(calendar_url or "").strip(),
+                        str(username or "").strip(),
+                        effective_blob,
+                        1 if reuse_account_credential else 0,
+                        str(color or "#3b82f6").strip(),
+                        1 if read_only else 0,
+                        1 if enabled else 0,
+                        now,
+                        sid,
+                    ),
+                )
+        return self.get_calendar_source(sid) or {}
+
+    def update_calendar_source_sync(
+        self,
+        source_id: str,
+        *,
+        ctag: Optional[str] = None,
+        sync_token: Optional[str] = None,
+        last_sync_at: Optional[str] = None,
+        last_error: Optional[str] = None,
+    ) -> Optional[dict]:
+        existing = self._conn.execute(
+            "SELECT * FROM calendar_sources WHERE id = ?", (source_id,)
+        ).fetchone()
+        if existing is None:
+            return None
+        with self._conn:
+            self._conn.execute(
+                """
+                UPDATE calendar_sources SET
+                    ctag = ?, sync_token = ?, last_sync_at = ?, last_error = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    existing["ctag"] if ctag is None else str(ctag),
+                    existing["sync_token"] if sync_token is None else str(sync_token),
+                    existing["last_sync_at"] if last_sync_at is None else str(last_sync_at),
+                    existing["last_error"] if last_error is None else str(last_error),
+                    utc_now(),
+                    source_id,
+                ),
+            )
+        return self.get_calendar_source(source_id)
+
+    def delete_calendar_source(self, source_id: str) -> bool:
+        if source_id == DEFAULT_CALENDAR_SOURCE_ID:
+            raise ValueError("cannot delete default local calendar source")
+        with self._conn:
+            cursor = self._conn.execute(
+                "DELETE FROM calendar_sources WHERE id = ?", (source_id,)
+            )
+        return cursor.rowcount > 0
+
+    @classmethod
+    def _calendar_event_to_dict(cls, row: sqlite3.Row) -> dict:
+        return {
+            "id": row["id"],
+            "sourceId": row["source_id"],
+            "accountId": row["account_id"],
+            "uid": row["uid"],
+            "etag": row["etag"],
+            "href": row["href"],
+            "title": row["title"],
+            "description": row["description"],
+            "location": row["location"],
+            "meetingUrl": row["meeting_url"],
+            "startAt": row["start_at"],
+            "endAt": row["end_at"],
+            "timezone": row["timezone"],
+            "allDay": bool(row["all_day"]),
+            "rrule": row["rrule"],
+            "exdates": cls._safe_json_list(row["exdates_json"]),
+            "recurrenceId": row["recurrence_id"],
+            "status": row["status"],
+            "busyStatus": row["busy_status"],
+            "color": row["color"],
+            "organizerEmail": row["organizer_email"],
+            "organizerName": row["organizer_name"],
+            "attendees": cls._safe_json_list(row["attendees_json"]),
+            "reminderMinutes": row["reminder_minutes"],
+            "reminderSnoozedUntil": row["reminder_snoozed_until"],
+            "reminderFiredFor": row["reminder_fired_for"],
+            "sourceMessageId": row["source_message_id"],
+            "icalSequence": int(row["ical_sequence"] or 0),
+            "rawIcal": row["raw_ical"],
+            "conflictRemoteIcal": row["conflict_remote_ical"],
+            "hasConflict": bool(row["conflict_remote_ical"]) or row["sync_state"] == "conflict",
+            "syncState": row["sync_state"],
+            "createdAt": row["created_at"],
+            "updatedAt": row["updated_at"],
+        }
+
+    def get_calendar_event(self, event_id: str) -> Optional[dict]:
+        row = self._conn.execute(
+            "SELECT * FROM calendar_events WHERE id = ?", (event_id,)
+        ).fetchone()
+        return self._calendar_event_to_dict(row) if row is not None else None
+
+    def get_calendar_event_by_uid(
+        self,
+        uid: str,
+        *,
+        source_id: Optional[str] = None,
+        recurrence_id: str = "",
+    ) -> Optional[dict]:
+        if source_id:
+            row = self._conn.execute(
+                "SELECT * FROM calendar_events WHERE source_id = ? AND uid = ? AND recurrence_id = ?",
+                (source_id, uid, recurrence_id),
+            ).fetchone()
+        else:
+            row = self._conn.execute(
+                "SELECT * FROM calendar_events WHERE uid = ? AND recurrence_id = ? "
+                "ORDER BY updated_at DESC LIMIT 1",
+                (uid, recurrence_id),
+            ).fetchone()
+        return self._calendar_event_to_dict(row) if row is not None else None
+
+    def get_calendar_event_by_href(self, source_id: str, href: str) -> Optional[dict]:
+        row = self._conn.execute(
+            "SELECT * FROM calendar_events WHERE source_id = ? AND href = ? LIMIT 1",
+            (source_id, href),
+        ).fetchone()
+        return self._calendar_event_to_dict(row) if row is not None else None
+
+    def save_calendar_event(
+        self,
+        *,
+        event_id: Optional[str] = None,
+        source_id: Optional[str] = None,
+        account_id: str = "",
+        uid: Optional[str] = None,
+        etag: Optional[str] = None,
+        href: Optional[str] = None,
+        title: str = "",
+        description: str = "",
+        location: str = "",
+        meeting_url: str = "",
+        start_at: str,
+        end_at: str,
+        timezone_name: str = "Asia/Shanghai",
+        all_day: bool = False,
+        rrule: str = "",
+        exdates: Optional[list[str]] = None,
+        recurrence_id: str = "",
+        status: str = "confirmed",
+        busy_status: str = "busy",
+        color: str = "",
+        organizer_email: str = "",
+        organizer_name: str = "",
+        attendees: Optional[list[dict]] = None,
+        reminder_minutes: Optional[int] = None,
+        source_message_id: str = "",
+        ical_sequence: Optional[int] = None,
+        raw_ical: Optional[str] = None,
+        from_sync: bool = False,
+    ) -> dict:
+        """Create or update a calendar event (upsert by ``event_id`` or ``(source_id, uid, recurrence_id)``)."""
+        start_dt = ical.parse_iso_datetime(start_at)
+        end_dt = ical.parse_iso_datetime(end_at)
+        if start_dt is None:
+            raise ValueError("valid startAt is required")
+        if end_dt is None or end_dt <= start_dt:
+            end_dt = start_dt + (timedelta(days=1) if all_day else timedelta(hours=1))
+        norm_start = ical.format_utc_iso(start_dt)
+        norm_end = ical.format_utc_iso(end_dt)
+
+        clean_status = str(status or "confirmed").strip().lower()
+        if clean_status not in CALENDAR_EVENT_STATUSES:
+            raise ValueError(f"unsupported event status: {status!r}")
+        clean_busy = str(busy_status or "busy").strip().lower()
+        if clean_busy not in CALENDAR_BUSY_STATUSES:
+            raise ValueError(f"unsupported busyStatus: {busy_status!r}")
+
+        self.ensure_default_calendar_source()
+        effective_source_id = str(source_id or "").strip() or DEFAULT_CALENDAR_SOURCE_ID
+        source = self.get_calendar_source(effective_source_id)
+        if source is None:
+            raise LookupError(f"calendar source not found: {effective_source_id}")
+
+        clean_rec_id = str(recurrence_id or "").strip()
+        existing = None
+        if event_id:
+            existing = self._conn.execute(
+                "SELECT * FROM calendar_events WHERE id = ?", (event_id,)
+            ).fetchone()
+        if existing is None and uid:
+            existing = self._conn.execute(
+                "SELECT * FROM calendar_events WHERE source_id = ? AND uid = ? AND recurrence_id = ?",
+                (effective_source_id, uid.strip(), clean_rec_id),
+            ).fetchone()
+
+        now = utc_now()
+        is_caldav = source["kind"] == "caldav"
+        clean_meeting_url = str(meeting_url or "").strip() or ical.extract_meeting_url(location, description)
+        norm_attendees = [
+            {
+                "email": str(a.get("email") or "").strip(),
+                "name": str(a.get("name") or "").strip(),
+                "status": str(a.get("status") or "needs-action").strip().lower(),
+                "role": str(a.get("role") or "REQ-PARTICIPANT").strip().upper(),
+            }
+            for a in (attendees or [])
+            if isinstance(a, dict) and str(a.get("email") or "").strip()
+        ]
+        norm_exdates = sorted({str(x).strip() for x in (exdates or []) if str(x).strip()})
+
+        if reminder_minutes is not None:
+            reminder_minutes = max(0, int(reminder_minutes))
+
+        if existing is None:
+            eid = str(event_id or "").strip() or f"evt_{uuid.uuid4().hex[:16]}"
+            clean_uid = str(uid or "").strip() or f"{uuid.uuid4().hex}@dsh-mail.local"
+            sync_state = "synced" if (from_sync or not is_caldav) else "dirty"
+            seq = int(ical_sequence) if ical_sequence is not None else 0
+            eff_account = str(account_id or "").strip() or source["accountId"]
+            with self._conn:
+                self._conn.execute(
+                    """
+                    INSERT INTO calendar_events (
+                        id, source_id, account_id, uid, etag, href, title, description,
+                        location, meeting_url, start_at, end_at, timezone, all_day,
+                        rrule, exdates_json, recurrence_id, status, busy_status, color,
+                        organizer_email, organizer_name, attendees_json,
+                        reminder_minutes, reminder_snoozed_until, reminder_fired_for,
+                        source_message_id, ical_sequence, raw_ical, conflict_remote_ical,
+                        sync_state, created_at, updated_at
+                    ) VALUES (
+                        ?, ?, ?, ?, ?, ?, ?, ?,
+                        ?, ?, ?, ?, ?, ?,
+                        ?, ?, ?, ?, ?, ?,
+                        ?, ?, ?,
+                        ?, '', '',
+                        ?, ?, ?, '',
+                        ?, ?, ?
+                    )
+                    """,
+                    (
+                        eid,
+                        effective_source_id,
+                        eff_account,
+                        clean_uid,
+                        str(etag or ""),
+                        str(href or ""),
+                        str(title or "").strip(),
+                        str(description or ""),
+                        str(location or "").strip(),
+                        clean_meeting_url,
+                        norm_start,
+                        norm_end,
+                        ical.normalize_tz_name(timezone_name),
+                        1 if all_day else 0,
+                        str(rrule or "").strip(),
+                        json.dumps(norm_exdates, ensure_ascii=False),
+                        clean_rec_id,
+                        clean_status,
+                        clean_busy,
+                        str(color or "").strip(),
+                        str(organizer_email or "").strip(),
+                        str(organizer_name or "").strip(),
+                        json.dumps(norm_attendees, ensure_ascii=False),
+                        reminder_minutes,
+                        str(source_message_id or "").strip(),
+                        seq,
+                        str(raw_ical or ""),
+                        sync_state,
+                        now,
+                        now,
+                    ),
+                )
+            return self.get_calendar_event(eid) or {}
+
+        eid = existing["id"]
+        eff_uid = str(uid or existing["uid"]).strip()
+        eff_etag = existing["etag"] if etag is None else str(etag)
+        eff_href = existing["href"] if href is None else str(href)
+        eff_raw_ical = existing["raw_ical"] if raw_ical is None else str(raw_ical)
+        eff_account = str(account_id or "").strip() or existing["account_id"] or source["accountId"]
+
+        schedule_changed = (
+            existing["start_at"] != norm_start
+            or existing["end_at"] != norm_end
+            or existing["rrule"] != str(rrule or "").strip()
+            or existing["location"] != str(location or "").strip()
+        )
+        if ical_sequence is not None:
+            seq = int(ical_sequence)
+        else:
+            seq = int(existing["ical_sequence"] or 0) + (1 if (not from_sync and schedule_changed) else 0)
+
+        reminder_changed = (
+            existing["start_at"] != norm_start
+            or existing["reminder_minutes"] != reminder_minutes
+        )
+        fired_for = "" if reminder_changed else existing["reminder_fired_for"]
+        snoozed_until = "" if reminder_changed else existing["reminder_snoozed_until"]
+
+        if from_sync:
+            sync_state = "synced"
+            conflict_remote = ""
+        else:
+            sync_state = "dirty" if is_caldav else "synced"
+            conflict_remote = existing["conflict_remote_ical"]
+
+        with self._conn:
+            self._conn.execute(
+                """
+                UPDATE calendar_events SET
+                    source_id = ?, account_id = ?, uid = ?, etag = ?, href = ?,
+                    title = ?, description = ?, location = ?, meeting_url = ?,
+                    start_at = ?, end_at = ?, timezone = ?, all_day = ?,
+                    rrule = ?, exdates_json = ?, recurrence_id = ?,
+                    status = ?, busy_status = ?, color = ?,
+                    organizer_email = ?, organizer_name = ?, attendees_json = ?,
+                    reminder_minutes = ?, reminder_snoozed_until = ?, reminder_fired_for = ?,
+                    source_message_id = ?, ical_sequence = ?, raw_ical = ?,
+                    conflict_remote_ical = ?, sync_state = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    effective_source_id,
+                    eff_account,
+                    eff_uid,
+                    eff_etag,
+                    eff_href,
+                    str(title or "").strip(),
+                    str(description or ""),
+                    str(location or "").strip(),
+                    clean_meeting_url,
+                    norm_start,
+                    norm_end,
+                    ical.normalize_tz_name(timezone_name),
+                    1 if all_day else 0,
+                    str(rrule or "").strip(),
+                    json.dumps(norm_exdates, ensure_ascii=False),
+                    clean_rec_id,
+                    clean_status,
+                    clean_busy,
+                    str(color or "").strip(),
+                    str(organizer_email or "").strip(),
+                    str(organizer_name or "").strip(),
+                    json.dumps(norm_attendees, ensure_ascii=False),
+                    reminder_minutes,
+                    snoozed_until,
+                    fired_for,
+                    str(source_message_id or "").strip() or existing["source_message_id"],
+                    seq,
+                    eff_raw_ical,
+                    conflict_remote,
+                    sync_state,
+                    now,
+                    eid,
+                ),
+            )
+        return self.get_calendar_event(eid) or {}
+
+    def delete_calendar_event(
+        self,
+        event_id: str,
+        *,
+        scope: str = "series",
+        occurrence_start_at: str = "",
+        hard_delete: bool = False,
+    ) -> dict:
+        """Delete an event or exclude one recurring occurrence.
+
+        For synced CalDAV events (with a remote ``href``), non-hard deletes mark
+        ``sync_state='deleted'`` so the next sync issues an HTTP DELETE remotely.
+        """
+        row = self._conn.execute(
+            "SELECT * FROM calendar_events WHERE id = ?", (event_id,)
+        ).fetchone()
+        if row is None:
+            return {"deleted": False, "mode": "not_found"}
+
+        source = self.get_calendar_source(row["source_id"])
+        is_caldav = bool(source and source["kind"] == "caldav")
+
+        if scope == "occurrence" and occurrence_start_at and row["rrule"]:
+            occ_dt = ical.parse_iso_datetime(occurrence_start_at)
+            if occ_dt is None:
+                raise ValueError("invalid occurrenceStartAt")
+            occ_iso = ical.format_utc_iso(occ_dt)
+            exdates = self._safe_json_list(row["exdates_json"])
+            if occ_iso not in exdates:
+                exdates.append(occ_iso)
+            with self._conn:
+                self._conn.execute(
+                    """
+                    UPDATE calendar_events SET
+                        exdates_json = ?, sync_state = ?, updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        json.dumps(sorted(exdates), ensure_ascii=False),
+                        "dirty" if is_caldav else "synced",
+                        utc_now(),
+                        event_id,
+                    ),
+                )
+            return {"deleted": True, "mode": "excluded_occurrence", "occurrenceStartAt": occ_iso}
+
+        if is_caldav and row["href"] and not hard_delete:
+            with self._conn:
+                self._conn.execute(
+                    "UPDATE calendar_events SET sync_state = 'deleted', updated_at = ? WHERE id = ?",
+                    (utc_now(), event_id),
+                )
+            return {"deleted": True, "mode": "pending_remote_delete"}
+
+        with self._conn:
+            cursor = self._conn.execute(
+                "DELETE FROM calendar_events WHERE id = ?", (event_id,)
+            )
+        return {"deleted": cursor.rowcount > 0, "mode": "hard_delete"}
+
+    def list_calendar_events_in_range(
+        self,
+        start_at: str,
+        end_at: str,
+        *,
+        source_ids: Optional[Iterable[str]] = None,
+        account_id: Optional[str] = None,
+        query: str = "",
+        expand_recurring: bool = True,
+        include_cancelled: bool = True,
+    ) -> list[dict]:
+        """Return events intersecting ``[start_at, end_at)``, optionally expanding RRULEs."""
+        win_start_dt = ical.parse_iso_datetime(start_at)
+        win_end_dt = ical.parse_iso_datetime(end_at)
+        if win_start_dt is None or win_end_dt is None or win_end_dt <= win_start_dt:
+            return []
+        win_start = ical.format_utc_iso(win_start_dt)
+        win_end = ical.format_utc_iso(win_end_dt)
+
+        clauses = ["sync_state <> 'deleted'"]
+        params: list[Any] = []
+        if source_ids is not None:
+            sids = [str(s).strip() for s in source_ids if str(s).strip()]
+            if not sids:
+                return []
+            placeholders = ",".join("?" for _ in sids)
+            clauses.append(f"source_id IN ({placeholders})")
+            params.extend(sids)
+        if account_id:
+            clauses.append("account_id = ?")
+            params.append(account_id.strip())
+        if not include_cancelled:
+            clauses.append("status <> 'cancelled'")
+
+        # Select normal events overlapping window OR recurring master events starting before window end
+        # OR exception override rows (recurrence_id <> '') for those series.
+        clauses.append(
+            "((rrule = '' AND recurrence_id = '' AND end_at > ? AND start_at < ?) "
+            "OR (rrule <> '' AND start_at < ?) "
+            "OR (recurrence_id <> ''))"
+        )
+        params.extend([win_start, win_end, win_end])
+
+        sql = f"SELECT * FROM calendar_events WHERE {' AND '.join(clauses)} ORDER BY start_at ASC, id ASC"
+        rows = self._conn.execute(sql, params).fetchall()
+        raw_events = [self._calendar_event_to_dict(row) for row in rows]
+
+        exceptions_by_key: dict[tuple[str, str], dict[str, dict]] = {}
+        for ev in raw_events:
+            if ev["recurrenceId"]:
+                key = (ev["sourceId"], ev["uid"])
+                exceptions_by_key.setdefault(key, {})[ev["recurrenceId"]] = ev
+
+        out: list[dict] = []
+        for ev in raw_events:
+            if ev["recurrenceId"]:
+                # Standalone exception whose master wasn't selected still shows if inside window
+                master_exists = any(
+                    m["sourceId"] == ev["sourceId"] and m["uid"] == ev["uid"] and not m["recurrenceId"]
+                    for m in raw_events
+                )
+                if not master_exists:
+                    ev_s = ical.parse_iso_datetime(ev["startAt"])
+                    ev_e = ical.parse_iso_datetime(ev["endAt"])
+                    if ev_s and ev_e and ev_e > win_start_dt and ev_s < win_end_dt:
+                        out.append(ev)
+                continue
+
+            if ev["rrule"] and expand_recurring:
+                exc_map = exceptions_by_key.get((ev["sourceId"], ev["uid"]))
+                out.extend(
+                    ical.expand_event_occurrences(
+                        ev, win_start_dt, win_end_dt, exceptions=exc_map
+                    )
+                )
+            else:
+                out.append(ev)
+
+        needle = str(query or "").strip().lower()
+        if needle:
+            def _matches(item: dict) -> bool:
+                haystack = " ".join(
+                    [
+                        item.get("title", ""),
+                        item.get("description", ""),
+                        item.get("location", ""),
+                        item.get("organizerEmail", ""),
+                        item.get("organizerName", ""),
+                        " ".join(
+                            f"{a.get('name', '')} {a.get('email', '')}"
+                            for a in (item.get("attendees") or [])
+                        ),
+                    ]
+                ).lower()
+                return needle in haystack
+
+            out = [item for item in out if _matches(item)]
+
+        out.sort(key=lambda item: (str(item.get("startAt") or ""), str(item.get("id") or "")))
+        return out
+
+    def list_pending_sync_events(self, source_id: str) -> list[dict]:
+        rows = self._conn.execute(
+            "SELECT * FROM calendar_events WHERE source_id = ? AND sync_state IN ('dirty', 'deleted') "
+            "ORDER BY updated_at ASC",
+            (source_id,),
+        ).fetchall()
+        return [self._calendar_event_to_dict(row) for row in rows]
+
+    def list_calendar_events_by_source(
+        self, source_id: str, *, include_deleted: bool = False
+    ) -> list[dict]:
+        if include_deleted:
+            rows = self._conn.execute(
+                "SELECT * FROM calendar_events WHERE source_id = ? ORDER BY start_at ASC",
+                (source_id,),
+            ).fetchall()
+        else:
+            rows = self._conn.execute(
+                "SELECT * FROM calendar_events WHERE source_id = ? AND sync_state <> 'deleted' "
+                "ORDER BY start_at ASC",
+                (source_id,),
+            ).fetchall()
+        return [self._calendar_event_to_dict(row) for row in rows]
+
+    def mark_calendar_event_synced(
+        self, event_id: str, *, etag: str, href: str, raw_ical: str = ""
+    ) -> Optional[dict]:
+        with self._conn:
+            cursor = self._conn.execute(
+                """
+                UPDATE calendar_events SET
+                    etag = ?, href = ?, raw_ical = CASE WHEN ? <> '' THEN ? ELSE raw_ical END,
+                    conflict_remote_ical = '', sync_state = 'synced', updated_at = ?
+                WHERE id = ?
+                """,
+                (etag, href, raw_ical, raw_ical, utc_now(), event_id),
+            )
+        if cursor.rowcount <= 0:
+            return None
+        return self.get_calendar_event(event_id)
+
+    def mark_calendar_event_conflict(
+        self, event_id: str, *, remote_ical: str, remote_etag: str = ""
+    ) -> Optional[dict]:
+        with self._conn:
+            cursor = self._conn.execute(
+                """
+                UPDATE calendar_events SET
+                    conflict_remote_ical = ?,
+                    etag = CASE WHEN ? <> '' THEN ? ELSE etag END,
+                    sync_state = 'conflict',
+                    updated_at = ?
+                WHERE id = ?
+                """,
+                (remote_ical, remote_etag, remote_etag, utc_now(), event_id),
+            )
+        if cursor.rowcount <= 0:
+            return None
+        return self.get_calendar_event(event_id)
+
+    def count_calendar_events_in_range(self, start_at: str, end_at: str) -> int:
+        return len(
+            self.list_calendar_events_in_range(
+                start_at, end_at, expand_recurring=True, include_cancelled=False
+            )
+        )
+
+    # -- calendar reminders (schema v19) -----------------------------------
+
+    def list_due_reminders(
+        self,
+        *,
+        now_iso: Optional[str] = None,
+        lookahead_minutes: int = 1440,
+        mark_fired: bool = False,
+    ) -> list[dict]:
+        """Find upcoming events whose reminder window is active now."""
+        now_dt = ical.parse_iso_datetime(now_iso) if now_iso else ical.utc_now_dt()
+        if now_dt is None:
+            now_dt = ical.utc_now_dt()
+        win_start = ical.format_utc_iso(now_dt - timedelta(minutes=15))
+        win_end = ical.format_utc_iso(now_dt + timedelta(minutes=max(15, int(lookahead_minutes))))
+
+        events = self.list_calendar_events_in_range(
+            win_start, win_end, expand_recurring=True, include_cancelled=False
+        )
+        due: list[dict] = []
+        for ev in events:
+            rem_mins = ev.get("reminderMinutes")
+            if rem_mins is None:
+                continue
+            occ_start_iso = str(ev.get("startAt") or "")
+            occ_start = ical.parse_iso_datetime(occ_start_iso)
+            if occ_start is None:
+                continue
+
+            snoozed_str = str(ev.get("reminderSnoozedUntil") or "")
+            snoozed_dt = ical.parse_iso_datetime(snoozed_str) if snoozed_str else None
+            fired_for = str(ev.get("reminderFiredFor") or "")
+
+            if snoozed_dt is not None:
+                # Snoozed reminder fires once snooze time arrives (even if originally fired)
+                if now_dt < snoozed_dt:
+                    continue
+                if now_dt > occ_start + timedelta(minutes=15):
+                    continue
+            else:
+                if fired_for == occ_start_iso:
+                    continue
+                trigger_at = occ_start - timedelta(minutes=int(rem_mins))
+                if now_dt < trigger_at or now_dt > occ_start + timedelta(minutes=15):
+                    continue
+
+            mins_until = int((occ_start - now_dt).total_seconds() // 60)
+            due.append(
+                {
+                    "eventId": ev["id"],
+                    "uid": ev["uid"],
+                    "title": ev["title"],
+                    "startAt": occ_start_iso,
+                    "endAt": ev["endAt"],
+                    "location": ev["location"],
+                    "meetingUrl": ev["meetingUrl"],
+                    "reminderMinutes": int(rem_mins),
+                    "minutesUntilStart": mins_until,
+                }
+            )
+            if mark_fired:
+                self.mark_reminder_fired(ev["id"], occ_start_iso)
+
+        due.sort(key=lambda item: item["startAt"])
+        return due
+
+    def mark_reminder_fired(self, event_id: str, occurrence_start_at: str) -> bool:
+        with self._conn:
+            cursor = self._conn.execute(
+                """
+                UPDATE calendar_events SET
+                    reminder_fired_for = ?, reminder_snoozed_until = ''
+                WHERE id = ?
+                """,
+                (str(occurrence_start_at or ""), event_id),
+            )
+        return cursor.rowcount > 0
+
+    def snooze_reminder(
+        self,
+        event_id: str,
+        *,
+        minutes: int = 5,
+        now_iso: Optional[str] = None,
+    ) -> Optional[dict]:
+        now_dt = ical.parse_iso_datetime(now_iso) if now_iso else ical.utc_now_dt()
+        if now_dt is None:
+            now_dt = ical.utc_now_dt()
+        until_iso = ical.format_utc_iso(now_dt + timedelta(minutes=max(1, int(minutes))))
+        with self._conn:
+            cursor = self._conn.execute(
+                "UPDATE calendar_events SET reminder_snoozed_until = ? WHERE id = ?",
+                (until_iso, event_id),
+            )
+        if cursor.rowcount <= 0:
+            return None
+        return {"eventId": event_id, "snoozedUntil": until_iso}
+
+    # -- message invites (schema v19) --------------------------------------
+
+    @classmethod
+    def _message_invite_to_dict(cls, row: sqlite3.Row) -> dict:
+        return {
+            "id": row["id"],
+            "messageId": row["message_id"],
+            "accountId": row["account_id"],
+            "uid": row["uid"],
+            "sequence": int(row["sequence"] or 0),
+            "method": row["method"],
+            "title": row["title"],
+            "description": row["description"],
+            "location": row["location"],
+            "meetingUrl": row["meeting_url"],
+            "startAt": row["start_at"],
+            "endAt": row["end_at"],
+            "timezone": row["timezone"],
+            "allDay": bool(row["all_day"]),
+            "rrule": row["rrule"],
+            "organizerEmail": row["organizer_email"],
+            "organizerName": row["organizer_name"],
+            "attendees": cls._safe_json_list(row["attendees_json"]),
+            "rawIcal": row["raw_ical"],
+            "rsvpStatus": row["rsvp_status"],
+            "linkedEventId": row["linked_event_id"],
+            "createdAt": row["created_at"],
+            "updatedAt": row["updated_at"],
+        }
+
+    def save_message_invite(
+        self,
+        *,
+        message_id: str,
+        account_id: str,
+        uid: str,
+        sequence: int = 0,
+        method: str = "REQUEST",
+        title: str = "",
+        description: str = "",
+        location: str = "",
+        meeting_url: str = "",
+        start_at: str = "",
+        end_at: str = "",
+        timezone_name: str = "Asia/Shanghai",
+        all_day: bool = False,
+        rrule: str = "",
+        organizer_email: str = "",
+        organizer_name: str = "",
+        attendees: Optional[list[dict]] = None,
+        raw_ical: str = "",
+        rsvp_status: str = "none",
+        linked_event_id: str = "",
+    ) -> dict:
+        """Upsert one parsed iMIP invite for ``(message_id, uid)``."""
+        clean_method = str(method or "REQUEST").strip().upper()
+        if clean_method not in INVITE_METHODS:
+            clean_method = "REQUEST"
+        clean_rsvp = str(rsvp_status or "none").strip().lower()
+        if clean_rsvp not in INVITE_RSVP_STATUSES:
+            clean_rsvp = "none"
+        clean_uid = str(uid or "").strip()
+        existing = self._conn.execute(
+            "SELECT * FROM message_invites WHERE message_id = ? AND uid = ? LIMIT 1",
+            (message_id, clean_uid),
+        ).fetchone()
+        now = utc_now()
+        att_json = json.dumps(attendees or [], ensure_ascii=False)
+        if existing is None:
+            inv_id = f"inv_{uuid.uuid4().hex[:16]}"
+            with self._conn:
+                self._conn.execute(
+                    """
+                    INSERT INTO message_invites (
+                        id, message_id, account_id, uid, sequence, method,
+                        title, description, location, meeting_url,
+                        start_at, end_at, timezone, all_day, rrule,
+                        organizer_email, organizer_name, attendees_json,
+                        raw_ical, rsvp_status, linked_event_id,
+                        created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        inv_id,
+                        message_id,
+                        account_id,
+                        clean_uid,
+                        int(sequence or 0),
+                        clean_method,
+                        str(title or ""),
+                        str(description or ""),
+                        str(location or ""),
+                        str(meeting_url or ""),
+                        str(start_at or ""),
+                        str(end_at or ""),
+                        str(timezone_name or ""),
+                        1 if all_day else 0,
+                        str(rrule or ""),
+                        str(organizer_email or ""),
+                        str(organizer_name or ""),
+                        att_json,
+                        str(raw_ical or ""),
+                        clean_rsvp,
+                        str(linked_event_id or ""),
+                        now,
+                        now,
+                    ),
+                )
+            return self.get_message_invite(inv_id) or {}
+
+        inv_id = existing["id"]
+        with self._conn:
+            self._conn.execute(
+                """
+                UPDATE message_invites SET
+                    sequence = ?, method = ?, title = ?, description = ?,
+                    location = ?, meeting_url = ?, start_at = ?, end_at = ?,
+                    timezone = ?, all_day = ?, rrule = ?,
+                    organizer_email = ?, organizer_name = ?, attendees_json = ?,
+                    raw_ical = ?,
+                    rsvp_status = CASE WHEN ? <> 'none' THEN ? ELSE rsvp_status END,
+                    linked_event_id = CASE WHEN ? <> '' THEN ? ELSE linked_event_id END,
+                    updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    int(sequence or 0),
+                    clean_method,
+                    str(title or ""),
+                    str(description or ""),
+                    str(location or ""),
+                    str(meeting_url or ""),
+                    str(start_at or ""),
+                    str(end_at or ""),
+                    str(timezone_name or ""),
+                    1 if all_day else 0,
+                    str(rrule or ""),
+                    str(organizer_email or ""),
+                    str(organizer_name or ""),
+                    att_json,
+                    str(raw_ical or ""),
+                    clean_rsvp,
+                    clean_rsvp,
+                    str(linked_event_id or ""),
+                    str(linked_event_id or ""),
+                    now,
+                    inv_id,
+                ),
+            )
+        return self.get_message_invite(inv_id) or {}
+
+    def get_message_invite(self, invite_id: str) -> Optional[dict]:
+        row = self._conn.execute(
+            "SELECT * FROM message_invites WHERE id = ?", (invite_id,)
+        ).fetchone()
+        return self._message_invite_to_dict(row) if row is not None else None
+
+    def list_message_invites(self, message_id: str) -> list[dict]:
+        rows = self._conn.execute(
+            "SELECT * FROM message_invites WHERE message_id = ? ORDER BY created_at ASC, id ASC",
+            (message_id,),
+        ).fetchall()
+        return [self._message_invite_to_dict(row) for row in rows]
+
+    def update_message_invite(
+        self,
+        invite_id: str,
+        *,
+        rsvp_status: Optional[str] = None,
+        linked_event_id: Optional[str] = None,
+    ) -> Optional[dict]:
+        existing = self._conn.execute(
+            "SELECT * FROM message_invites WHERE id = ?", (invite_id,)
+        ).fetchone()
+        if existing is None:
+            return None
+        next_rsvp = existing["rsvp_status"]
+        if rsvp_status is not None:
+            clean = str(rsvp_status).strip().lower()
+            if clean not in INVITE_RSVP_STATUSES:
+                raise ValueError(f"unsupported rsvpStatus: {rsvp_status!r}")
+            next_rsvp = clean
+        next_linked = existing["linked_event_id"] if linked_event_id is None else str(linked_event_id).strip()
+        with self._conn:
+            self._conn.execute(
+                """
+                UPDATE message_invites SET
+                    rsvp_status = ?, linked_event_id = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (next_rsvp, next_linked, utc_now(), invite_id),
+            )
+        return self.get_message_invite(invite_id)
+
+    def count_pending_invites(self) -> int:
+        row = self._conn.execute(
+            "SELECT COUNT(*) AS n FROM message_invites "
+            "WHERE method = 'REQUEST' AND rsvp_status = 'none' AND linked_event_id = ''"
+        ).fetchone()
+        return int(row["n"])
