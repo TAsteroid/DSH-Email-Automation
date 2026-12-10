@@ -866,6 +866,56 @@ function runRealReactPass() {
     check(composeMarkup.includes('a@b.com'), '[真实渲染] 编辑页应回显预填收件人')
     check(composeMarkup.includes('t:mail.composeSubmit'), '[真实渲染] 编辑页应有发送按钮')
     check(!composeMarkup.includes('t:mail.composeSendBlocked'), '[真实渲染] 人类编辑页已支持直接发送，不应再显示旧版先审批误导提示')
+    check(
+      composeMarkup.includes('data-compose-recipients="true"') &&
+        composeMarkup.includes('data-recipient-field="to"') &&
+        composeMarkup.includes('data-recipient-field="cc"') &&
+        composeMarkup.includes('data-recipient-chip="true"'),
+      '[真实渲染-收件人芯片] 编辑页应渲染上下全宽收件人/抄送芯片栏',
+    )
+
+    // 收件人芯片解析、去重、格式校验与序列化
+    check(
+      views.isValidEmailAddress('alice@example.com') === true &&
+        views.isValidEmailAddress('test@t') === false &&
+        views.isValidEmailAddress('not-an-email') === false,
+      '[收件人芯片] 邮箱格式校验应拦住缺失顶级域名等非法地址',
+    )
+    const parsedChips = views.parseRecipientTokens(
+      '"Song, Serena" <serena@example.com>, Bob <bob@example.org>; bob@example.org；test@t',
+    )
+    check(parsedChips.length === 3, `[收件人芯片] 应正确拆出 3 个去重后的芯片（尊重带逗号引号显示名），实际 ${parsedChips.length}`)
+    check(
+      parsedChips[0].name === 'Song, Serena' &&
+        parsedChips[0].email === 'serena@example.com' &&
+        parsedChips[0].valid === true &&
+        parsedChips[1].label === 'Bob' &&
+        parsedChips[1].valid === true &&
+        parsedChips[2].raw === 'test@t' &&
+        parsedChips[2].valid === false,
+      '[收件人芯片] 合法芯片应显示姓名、非法芯片应标 valid=false',
+    )
+    const formattedHeader = views.formatRecipients(parsedChips.slice(0, 2))
+    check(
+      formattedHeader === '"Song, Serena" <serena@example.com>, Bob <bob@example.org>',
+      `[收件人芯片] 序列化邮件头应保留引号与标准格式，实际 ${formattedHeader}`,
+    )
+
+    const invalidChipMarkup = renderToStaticMarkup(
+      h(views.ComposeModal, {
+        t,
+        initial: { mode: 'new', to: 'Wendy Franks <wendy@example.com>, test@t', cc: 'cc@example.com', subject: 'Hi', body: '' },
+        onClose: () => {},
+      }),
+    )
+    check(
+      invalidChipMarkup.includes('Wendy Franks') &&
+        invalidChipMarkup.includes('data-recipient-valid="true"') &&
+        invalidChipMarkup.includes('data-recipient-valid="false"') &&
+        invalidChipMarkup.includes('t:mail.composeEditRecipient') &&
+        invalidChipMarkup.includes('t:mail.composeRemoveRecipient'),
+      '[真实渲染-收件人芯片] 应展示紧凑显示名芯片、非法地址红标、编辑铅笔与移除按钮',
+    )
 
     // 审批栏：待审批项要能批准发送 / 拒绝
     const pendingStatus = {
