@@ -47,6 +47,12 @@ function makeFakeChild() {
   })
   let closed = false
 
+  const finish = () => {
+    if (closed) return
+    closed = true
+    resolveDone({ exitCode: 0 })
+  }
+
   stdin.on('data', (chunk) => {
     for (const line of String(chunk).split('\n')) {
       if (line.trim().length === 0) continue
@@ -59,19 +65,19 @@ function makeFakeChild() {
         response = { id: request.id, ok: false, error: { code: error.code ?? 'INTERNAL', message: error.message } }
       }
       stdout.write(`${JSON.stringify(response)}\n`)
+      if (request.method === 'core.shutdown') {
+        setImmediate(finish)
+      }
     }
   })
+  stdin.on('end', () => setImmediate(finish))
 
   return {
     stdin,
     stdout,
     stderr,
     done,
-    terminate() {
-      if (closed) return
-      closed = true
-      resolveDone({ exitCode: 0 })
-    },
+    terminate: finish,
   }
 }
 
@@ -372,7 +378,7 @@ const spawnSpecs = []
 let sessionApprovalOverride = undefined
 
 const testDataDir = join(here, '..', '.tmp', 'verify-host-data')
-const testCoreDir = join(here, '..', 'mail-core')
+const testCoreDir = join(here, '..', 'packages', 'dsh-mail-plugin', 'mail-core')
 const testOutsidePath = join(here, '..', 'package.json')
 
 const prevApiKey = process.env.DEEPSEEK_API_KEY
@@ -481,7 +487,7 @@ const ctx = {
   },
   configEditor: {
     entries: () => [
-      { id: 'internal-1', options: { id: 'dsh-email-plugin', name: 'dsh-email-plugin', config: {} } },
+      { id: 'internal-1', options: { id: 'dsh-mail-plugin', name: 'dsh-email-plugin', config: {} } },
       { id: 'internal-2', options: { id: 'approval', name: '@deepseek-ai/dsh-user-approval', config: { policy: approvalPolicyConfig } } },
     ],
     edit: async (entry, change) => {
@@ -1748,7 +1754,7 @@ check(intervals[0] && intervals[0].ms === 60_000, `心跳间隔应被下限抬�
 {
   const repoRootReal = realpathSync(join(here, '..'))
   const pluginDirReal = realpathSync(join(repoRootReal, 'packages', 'dsh-mail-plugin'))
-  const expectedCoreDir = realpathSync(join(repoRootReal, 'mail-core'))
+  const expectedCoreDir = realpathSync(join(pluginDirReal, 'mail-core'))
   const tmpLinkRoot = join(repoRootReal, '.tmp', 'verify-host-link')
   rmSync(tmpLinkRoot, { recursive: true, force: true })
   try {

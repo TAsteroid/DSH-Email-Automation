@@ -4,9 +4,9 @@
 
 把邮箱接进 DeepSeek Harness：IMAP 实时推送与全文件夹同步、动态自定义文件夹树、DSH 原生嵌入式 AI 分屏协作、知识库文件资源管理器、精简 4 工具模式与受控发信审批。
 
-插件由两部分组成：一个 DSH 宿主插件（`packages/dsh-mail-plugin/`）+ 一个纯标准库的 Python Core（`mail-core/`，由插件自动拉起，无需单独运行）。数据全部落本地 SQLite，邮箱密码用 Windows DPAPI 加密。
+插件由两部分组成：一个 DSH 宿主插件 + 内置纯标准库 Python Core（统一位于 `packages/dsh-mail-plugin/`，由插件自动拉起，无需单独运行）。数据全部落本地 SQLite，邮箱密码用 Windows DPAPI 加密。
 
-当前版本：**v0.5.2**（npm 包名 `dsh-email-plugin`，数据库 schema v17，要求 DSH `>=0.2.3-alpha.4`）
+当前版本：**v0.5.3**（npm 包名 `dsh-email-plugin`，数据库 schema v17，要求 DSH `>=0.2.3-alpha.4`）
 
 ![DSH 邮箱自动化插件工作区展示](https://raw.githubusercontent.com/TAsteroid/DSH-Email-Automation/main/docs/assets/showcase.jpg)
 
@@ -45,14 +45,14 @@ dsh plugin --profile web add dsh-email-plugin
 
 ```powershell
 # 下载 https://github.com/TAsteroid/DSH-Email-Automation/releases/latest 里的 tgz
-dsh plugin --profile desktop add file:<下载位置>/dsh-email-plugin-0.5.2.tgz
+dsh plugin --profile desktop add file:<下载位置>/dsh-email-plugin-0.5.3.tgz
 ```
 
 ### 从源码打包安装
 
 ```powershell
 node scripts/build-package.mjs     # 产出 dist\dsh-email-plugin-<version>.tgz
-dsh plugin --profile desktop add file:./dist/dsh-email-plugin-0.5.2.tgz
+dsh plugin --profile desktop add file:./dist/dsh-email-plugin-0.5.3.tgz
 ```
 
 > 换机器时把 `.tgz` 拷到目标机器，把上面的 `./dist/...` 换成它的实际路径即可。
@@ -125,7 +125,7 @@ DSH 宿主插件（Node，原生 ESM 模块化）
 
 ```powershell
 # Python Core 测试
-python -m unittest discover -s mail-core/tests -t mail-core
+python -m unittest discover -s packages/dsh-mail-plugin/mail-core/tests -t packages/dsh-mail-plugin/mail-core
 
 # 宿主/客户端静态验证
 node scripts/verify-host.mjs

@@ -19,7 +19,7 @@ import { spawnSync } from 'node:child_process'
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 const pluginDir = join(repoRoot, 'packages', 'dsh-mail-plugin')
-const coreDir = join(repoRoot, 'mail-core')
+const coreDir = join(pluginDir, 'mail-core')
 const stageRoot = join(repoRoot, '.tmp', 'package-stage')
 
 const outArg = process.argv.indexOf('--out')
@@ -59,7 +59,7 @@ function main() {
   for (const entry of ['lib', 'locale', 'icon.svg', 'cordis.patch.yml']) {
     cpSync(join(pluginDir, entry), join(stagePkg, entry), { recursive: true })
   }
-  copyCore(coreDir, join(stagePkg, 'mail-core'))
+  copyCore(join(coreDir, 'mail_core'), join(stagePkg, 'mail-core', 'mail_core'))
 
   const extraFiles = []
   for (const doc of ['README.md', 'LICENSE']) {
@@ -71,7 +71,7 @@ function main() {
   }
 
   delete manifest.private
-  manifest.files = ['lib', 'locale', 'icon.svg', 'cordis.patch.yml', 'mail-core', ...extraFiles]
+  manifest.files = ['lib', 'locale', 'icon.svg', 'cordis.patch.yml', 'mail-core/mail_core', ...extraFiles]
   writeFileSync(join(stagePkg, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8')
 
   mkdirSync(outDir, { recursive: true })

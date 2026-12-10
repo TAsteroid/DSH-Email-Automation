@@ -13,5 +13,5 @@
 #   pythonPath: ""             # 自定义 Python 解释器路径（默认自动探测 DSH 内置 Python）
 #   coreDir: ""                # 自定义 mail-core 目录路径
 - insert:
-    - id: dsh-email-plugin
+    - id: dsh-mail-plugin
       name: dsh-email-plugin

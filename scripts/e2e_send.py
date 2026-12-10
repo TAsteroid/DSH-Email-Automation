@@ -17,7 +17,7 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "mail-core"))
+sys.path.insert(0, str(ROOT / "packages" / "dsh-mail-plugin" / "mail-core"))
 
 from tests.fake_servers import FakeSmtpServer  # noqa: E402
 

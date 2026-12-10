@@ -11,7 +11,8 @@ if (-not (Get-Variable -Name LogPrefix -Scope Script -ErrorAction SilentlyContin
     $script:LogPrefix = '[mail-plugin]'
 }
 
-$script:PluginId = 'dsh-email-plugin'
+$script:PluginId = 'dsh-mail-plugin'
+$script:PackageName = 'dsh-email-plugin'
 $script:EntryLineRegex = '^[ \t]*-[ \t]+id:[ \t]*["'']?' + [regex]::Escape($script:PluginId) + '["'']?[ \t]*(#.*)?$'
 
 function Write-Log([string]$Message) {
@@ -449,7 +450,7 @@ function Set-PluginDisabled([System.Collections.Generic.List[string]]$Lines, [bo
 
 function Add-PluginEntry([System.Collections.Generic.List[string]]$Lines, $ConfigValues, [bool]$Disabled) {
     $Lines.Add('- id: ' + $script:PluginId)
-    $Lines.Add('  name: ' + $script:PluginId)
+    $Lines.Add('  name: ' + $script:PackageName)
     $Lines.Add('  config:')
     foreach ($key in $ConfigValues.Keys) {
         $Lines.Add('    ' + $key + ': ' + (Format-YamlScalar ([string]$ConfigValues[$key])))

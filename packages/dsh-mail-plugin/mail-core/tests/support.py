@@ -25,7 +25,7 @@ from unittest import mock
 
 from mail_core import crypto
 
-_WORKSPACE_TMP = Path(__file__).resolve().parents[2] / ".tmp" / "mail-core-tests"
+_WORKSPACE_TMP = Path(__file__).resolve().parents[4] / ".tmp" / "mail-core-tests"
 _TEST_TOKEN_PREFIX = "test-dpapi:"
 
 

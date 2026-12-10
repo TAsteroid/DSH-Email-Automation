@@ -43,7 +43,7 @@ try {
     $pluginDir = Join-Path $repoDir 'packages\dsh-mail-plugin'
     $patchPath = Join-Path $profileDir 'cordis.patch.yml'
     $packagePath = Join-Path $profileDir 'package.json'
-    $linkPath = Join-Path (Join-Path $profileDir 'node_modules') $script:PluginId
+    $linkPath = Join-Path (Join-Path $profileDir 'node_modules') $script:PackageName
 
     Write-Log "仓库：$repoDir"
     Write-Log "profile：$profileDir"
@@ -88,16 +88,16 @@ try {
         Set-JsonProperty $package.Data 'dependencies' ([pscustomobject]@{})
         Write-Log 'package.json：已创建 dependencies 对象'
     }
-    $dependency = $package.Data.dependencies.PSObject.Properties[$script:PluginId]
+    $dependency = $package.Data.dependencies.PSObject.Properties[$script:PackageName]
     if ($null -eq $dependency) {
-        $package.Data.dependencies | Add-Member -NotePropertyName $script:PluginId -NotePropertyValue $desiredSpec
-        Write-Log "package.json：已补充依赖 $($script:PluginId) = $desiredSpec"
+        $package.Data.dependencies | Add-Member -NotePropertyName $script:PackageName -NotePropertyValue $desiredSpec
+        Write-Log "package.json：已补充依赖 $($script:PackageName) = $desiredSpec"
     }
     elseif (Test-LinkSpecPointsTo ([string]$dependency.Value) $pluginDir) {
         Write-Log 'package.json：依赖已指向本仓库，无需修改'
     }
     else {
-        Fail "package.json 中 $($script:PluginId) 依赖为 '$($dependency.Value)'，与本仓库 $desiredSpec 不一致；请先运行 install.ps1 -Force 修正。"
+        Fail "package.json 中 $($script:PackageName) 依赖为 '$($dependency.Value)'，与本仓库 $desiredSpec 不一致；请先运行 install.ps1 -Force 修正。"
     }
 
     $dshProp = $package.Data.PSObject.Properties['dsh']
@@ -122,12 +122,12 @@ try {
     $beforeBundles = $bundles -join "`0"
     $filtered = [System.Collections.Generic.List[string]]::new()
     foreach ($item in $bundles) {
-        if ($item -ne $script:PluginId) { $filtered.Add($item) }
+        if ($item -ne $script:PackageName) { $filtered.Add($item) }
     }
-    $filtered.Add($script:PluginId)
+    $filtered.Add($script:PackageName)
     if (($filtered -join "`0") -ne $beforeBundles) {
         Set-JsonProperty $profileData 'bundles' ([string[]]$filtered.ToArray())
-        Write-Log "package.json：dsh.profile.bundles 已确保包含 $($script:PluginId)"
+        Write-Log "package.json：dsh.profile.bundles 已确保包含 $($script:PackageName)"
     }
     else {
         Write-Log 'package.json：dsh.profile.bundles 已包含条目标识，无需修改'

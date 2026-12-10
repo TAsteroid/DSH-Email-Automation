@@ -4,6 +4,24 @@
 
 ---
 
+## v0.5.3 — 内置 `mail-core` 修复 GitHub 子路径安装、兼容旧配置 ID 与全量测试提速 10×
+
+> 彻底修复通过 GitHub `#path:/packages/dsh-mail-plugin` 安装时缺失 `mail-core` 目录的问题，恢复 `cordis.patch.yml` 的 `id: dsh-mail-plugin` 以无缝继承老用户配置，并修复测试套件中的 TCP Nagle 延迟、假子进程 5 秒退出超时与 `test_idle` 偶发竞态。
+
+### 问题修复与改进
+
+- **将 `mail-core/` 迁入插件包目录 `packages/dsh-mail-plugin/mail-core/`**：
+  - 在 `packages/dsh-mail-plugin/package.json` 的 `files` 中直接声明 `mail-core/mail_core`（仅打包运行时代码，自动排除 `tests/` 与 `__pycache__`）。
+  - 无论用户通过 **npm（`dsh-email-plugin`）**、**GitHub Release `.tgz`**、**GitHub 子路径（`github:TAsteroid/DSH-Email-Automation#path:/packages/dsh-mail-plugin`）** 还是 **本地源码安装**，安装产物均天然自带完整 Python Mail Core，彻底消除 `mail core directory does not exist` 报错。
+- **修复改名后老用户配置失配（`cordis.patch.yml`）**：
+  - 保留 `cordis.patch.yml` 的逻辑条目 ID 为 `id: dsh-mail-plugin`、包名为 `name: dsh-email-plugin`（并同步调整 Windows 安装/升级/卸载脚本分离 `PluginId` 与 `PackageName`），老用户 profile 中原有的 `defaultModelProvider` / `defaultModelId` / `accountWorkspaces` / `dataDir` 等配置无缝恢复生效。
+- **测试基础设施性能与稳定性优化**：
+  - `fake_servers.py` 为回环测试连接启用 `TCP_NODELAY` 并在 `stop()` 时主动唤醒监听套接字（消除每次 IMAP/POP3 多行响应 40ms Nagle 延迟与 200ms 停机等待）；
+  - 修复 `test_idle.py` 中 `test_stop_ends_the_thread_and_clears_status` 对服务端记录 `DONE` 的竞态断言；
+  - 修复 `packages/dsh-mail-plugin/lib/core-client.js` 的 `stop()` 未清理 5 秒回退定时器导致进程/测试尾延迟的问题，全量验证总耗时由 ~71s 降至 ~19s（`verify-host.mjs` 5.4s → 0.4s，Python 262 项 65s → 18s）。
+
+---
+
 ## v0.5.2 — 最低宿主版本升级至 DSH `>=0.2.3-alpha.4` 与 README 展示图
 
 > 将 `engines.dsh` 统一提升至 `>=0.2.3-alpha.4`（完整支持原生嵌入式会话渲染与新版模型目录 API），同步补充工作区界面展示图、DSH Market `screenshots.json` 自动发现配置与 npm 安装指南。

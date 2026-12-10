@@ -66,7 +66,7 @@ try {
     $repoDir = Resolve-RepoDirectory -RepoValue $null -ScriptRoot $PSScriptRoot -RequirePlugin $false
     $patchPath = Join-Path $profileDir 'cordis.patch.yml'
     $packagePath = Join-Path $profileDir 'package.json'
-    $linkPath = Join-Path (Join-Path $profileDir 'node_modules') $script:PluginId
+    $linkPath = Join-Path (Join-Path $profileDir 'node_modules') $script:PackageName
 
     Write-Log "profile：$profileDir"
 
@@ -108,9 +108,9 @@ try {
         $package = Read-PackageJson $packagePath
         $dependenciesProp = $package.Data.PSObject.Properties['dependencies']
         if ($null -ne $dependenciesProp -and $null -ne $dependenciesProp.Value) {
-            if ($null -ne $package.Data.dependencies.PSObject.Properties[$script:PluginId]) {
-                Remove-JsonProperty $package.Data.dependencies $script:PluginId
-                Write-Log "package.json：已删除依赖 $($script:PluginId)"
+            if ($null -ne $package.Data.dependencies.PSObject.Properties[$script:PackageName]) {
+                Remove-JsonProperty $package.Data.dependencies $script:PackageName
+                Write-Log "package.json：已删除依赖 $($script:PackageName)"
             }
         }
         $dshProp = $package.Data.PSObject.Properties['dsh']
@@ -122,11 +122,11 @@ try {
                     $original = @($bundlesProp.Value)
                     $kept = [System.Collections.Generic.List[string]]::new()
                     foreach ($item in $original) {
-                        if ([string]$item -ne $script:PluginId) { $kept.Add([string]$item) }
+                        if ([string]$item -ne $script:PackageName) { $kept.Add([string]$item) }
                     }
                     if ($kept.Count -ne $original.Count) {
                         Set-JsonProperty $package.Data.dsh.profile 'bundles' ([string[]]$kept.ToArray())
-                        Write-Log "package.json：已从 dsh.profile.bundles 移除 $($script:PluginId)"
+                        Write-Log "package.json：已从 dsh.profile.bundles 移除 $($script:PackageName)"
                     }
                 }
             }

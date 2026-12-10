@@ -4,9 +4,9 @@ English | [中文](README.md)
 
 Brings a full-featured, AI-native mailbox into DeepSeek Harness: real-time IMAP IDLE & all-folder sync, dynamic custom mailbox folders, native embedded DSH AI collaboration split-pane, Knowledge Base explorer, compact 4-tool Agent mode, and human-approved Agent sending.
 
-The plugin has two halves: a DSH host plugin (`packages/dsh-mail-plugin/`) and a pure-stdlib Python Core (`mail-core/`, spawned and supervised by the plugin — you never run it yourself). All data lives in a local SQLite database; mailbox passwords are encrypted with Windows DPAPI.
+The plugin has two halves: a DSH host plugin and a bundled pure-stdlib Python Core (both under `packages/dsh-mail-plugin/`, spawned and supervised by the plugin — you never run it yourself). All data lives in a local SQLite database; mailbox passwords are encrypted with Windows DPAPI.
 
-Current version: **v0.5.2** (npm package `dsh-email-plugin`, database schema v17; requires DSH `>=0.2.3-alpha.4`)
+Current version: **v0.5.3** (npm package `dsh-email-plugin`, database schema v17; requires DSH `>=0.2.3-alpha.4`)
 
 ![DSH Email Automation Plugin Workspace Showcase](https://raw.githubusercontent.com/TAsteroid/DSH-Email-Automation/main/docs/assets/showcase.jpg)
 
@@ -45,14 +45,14 @@ dsh plugin --profile web add dsh-email-plugin
 
 ```powershell
 # download the tgz from https://github.com/TAsteroid/DSH-Email-Automation/releases/latest
-dsh plugin --profile desktop add file:<path>/dsh-email-plugin-0.5.2.tgz
+dsh plugin --profile desktop add file:<path>/dsh-email-plugin-0.5.3.tgz
 ```
 
 ### Build and install from source
 
 ```powershell
 node scripts/build-package.mjs     # produces dist\dsh-email-plugin-<version>.tgz
-dsh plugin --profile desktop add file:./dist/dsh-email-plugin-0.5.2.tgz
+dsh plugin --profile desktop add file:./dist/dsh-email-plugin-0.5.3.tgz
 ```
 
 > On another machine, copy the `.tgz` over and replace `./dist/...` with its real path.
@@ -125,7 +125,7 @@ The original requirements plan is a private local document (`docs/PLAN.md`, not 
 
 ```powershell
 # Python Core tests
-python -m unittest discover -s mail-core/tests -t mail-core
+python -m unittest discover -s packages/dsh-mail-plugin/mail-core/tests -t packages/dsh-mail-plugin/mail-core
 
 # Host/client static verification
 node scripts/verify-host.mjs

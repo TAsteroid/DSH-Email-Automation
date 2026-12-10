@@ -225,10 +225,17 @@ export function createCoreClient({ spawn, argv, cwd, env, log, onState, onEvent,
       exitWait = closing.done
     }
     if (exitWait) {
-      await Promise.race([
-        Promise.resolve(exitWait).catch(() => {}),
-        new Promise((done) => setTimeout(done, timeoutMs)),
-      ])
+      let timer = null
+      try {
+        await Promise.race([
+          Promise.resolve(exitWait).catch(() => {}),
+          new Promise((done) => {
+            timer = setTimeout(done, timeoutMs)
+          }),
+        ])
+      } finally {
+        if (timer !== null) clearTimeout(timer)
+      }
     }
   }
 

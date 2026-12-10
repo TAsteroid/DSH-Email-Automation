@@ -193,7 +193,12 @@ class IdleTests(unittest.TestCase):
             self.assertEqual(worker.status()["state"], "stopped")
             self.assertEqual(self.service.dispatch("idle.status", {})["workers"], [])
             self.assertTrue(
-                any(line.strip().upper() == "DONE" for line in server.commands)
+                _wait_for(
+                    lambda: any(
+                        line.strip().upper() == "DONE" for line in server.commands
+                    ),
+                    timeout=2,
+                )
             )
 
     def test_start_skips_pop3_and_already_running(self):

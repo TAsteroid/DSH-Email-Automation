@@ -70,7 +70,7 @@ jobs:
         run: |
           node scripts/verify-host.mjs
           node scripts/verify-client.mjs
-          python3 -m unittest discover -s mail-core/tests -t mail-core
+          python3 -m unittest discover -s packages/dsh-mail-plugin/mail-core/tests -t packages/dsh-mail-plugin/mail-core
 
       - name: Build plugin tarball
         run: |
