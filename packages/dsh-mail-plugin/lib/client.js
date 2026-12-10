@@ -394,8 +394,18 @@ window.__ModuleLoader__.load({
         composeNew: '新建邮件',
         composeTo: '收件人',
         composeCc: '抄送',
+        composeBcc: '密送',
         composeToPlaceholder: '输入邮箱后回车，可粘贴多个地址',
         composeCcPlaceholder: '添加抄送人（可选）',
+        composeBccPlaceholder: '添加密送人（其他收件人不可见）',
+        composeAddBcc: '添加密送',
+        composeRemoveBcc: '删除密送',
+        composeSeparateSend: '分别发送',
+        composeCancelSeparateSend: '取消分别发送',
+        composeSeparateSendHint: '分别发送模式：每位收件人将收到一封独立邮件，彼此不可见',
+        composeSeparateSending: '正在分别发送',
+        composeSeparateSentAll: '已分别发送完成',
+        composeSeparatePartial: '部分发送失败，失败收件人已保留在收件栏以便重发',
         composeEditRecipient: '编辑地址',
         composeRemoveRecipient: '移除收件人',
         composeInvalidRecipient: '邮箱格式有误，点击铅笔图标修改',
@@ -947,8 +957,18 @@ window.__ModuleLoader__.load({
         composeNew: 'New mail',
         composeTo: 'To',
         composeCc: 'Cc',
+        composeBcc: 'Bcc',
         composeToPlaceholder: 'Type an email and press Enter (paste multiple supported)',
         composeCcPlaceholder: 'Add Cc recipients (optional)',
+        composeBccPlaceholder: 'Add Bcc recipients (hidden from others)',
+        composeAddBcc: 'Add Bcc',
+        composeRemoveBcc: 'Remove Bcc',
+        composeSeparateSend: 'Separate send',
+        composeCancelSeparateSend: 'Cancel separate',
+        composeSeparateSendHint: 'Separate send: each recipient gets an individual private email',
+        composeSeparateSending: 'Sending individually',
+        composeSeparateSentAll: 'Sent individually to all recipients',
+        composeSeparatePartial: 'Some sends failed; failed recipients remain in To for retry',
         composeEditRecipient: 'Edit address',
         composeRemoveRecipient: 'Remove recipient',
         composeInvalidRecipient: 'Invalid email format — click the pencil icon to fix',
@@ -2237,6 +2257,15 @@ window.__ModuleLoader__.load({
         alignItems: 'center',
         gap: 8,
         paddingTop: 3,
+      },
+      recipientActionLink: {
+        border: 'none',
+        background: 'transparent',
+        padding: '2px 4px',
+        fontSize: 12,
+        color: 'var(--dsw-alias-state-business-primary)',
+        cursor: 'pointer',
+        whiteSpace: 'nowrap',
       },
       recipientPickerBtn: {
         display: 'inline-flex',
@@ -4690,10 +4719,36 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /**
+     * 分别发送执行器：逐个收件人独立发送；中途若某位失败不中断其余收件人，
+     * 返回 { total, succeeded, failed }，便于界面汇总成功数并将失败收件人留回输入栏重试。
+     */
+    async function runSeparateSend(recipients, sendOne) {
+      const list = Array.isArray(recipients) ? recipients : []
+      const succeeded = []
+      const failed = []
+      for (let i = 0; i < list.length; i += 1) {
+        const recipient = list[i]
+        try {
+          await sendOne(recipient, i, list.length)
+          succeeded.push(recipient)
+        } catch (error) {
+          failed.push({
+            recipient,
+            error: error && error.message ? String(error.message) : String(error || 'send failed'),
+          })
+        }
+      }
+      return { total: list.length, succeeded, failed }
+    }
+
     function ComposeModal({ t, initial, onClose, accountId, onSubmitted }) {
       const [draft, setDraft] = React.useState(initial)
       const [toChips, setToChips] = React.useState(() => parseRecipientTokens(initial && initial.to))
       const [ccChips, setCcChips] = React.useState(() => parseRecipientTokens(initial && initial.cc))
+      const [bccChips, setBccChips] = React.useState(() => parseRecipientTokens(initial && initial.bcc))
+      const [bccOpen, setBccOpen] = React.useState(() => parseRecipientTokens(initial && initial.bcc).length > 0)
+      const [separateSend, setSeparateSend] = React.useState(false)
       const [copied, setCopied] = React.useState(false)
       const [busy, setBusy] = React.useState(false)
       const [note, setNote] = React.useState(null)
@@ -4709,6 +4764,7 @@ window.__ModuleLoader__.load({
       const linkRangeRef = React.useRef(null)
       const toPendingRef = React.useRef('')
       const ccPendingRef = React.useRef('')
+      const bccPendingRef = React.useRef('')
       const editorRef = React.useRef(null)
       const sourceRef = React.useRef(null)
       const readyRef = React.useRef(false)
@@ -4721,6 +4777,21 @@ window.__ModuleLoader__.load({
       const updateCcChips = (next) => {
         setCcChips(next)
         setDraft((prev) => ({ ...prev, cc: formatRecipients(next) }))
+      }
+
+      const updateBccChips = (next) => {
+        setBccChips(next)
+        setDraft((prev) => ({ ...prev, bcc: formatRecipients(next) }))
+      }
+
+      const toggleBccRow = () => {
+        if (bccOpen) {
+          bccPendingRef.current = ''
+          updateBccChips([])
+          setBccOpen(false)
+        } else {
+          setBccOpen(true)
+        }
       }
 
       const applyContactPicker = (pickedContacts, allBookContacts) => {
@@ -4738,6 +4809,7 @@ window.__ModuleLoader__.load({
         }
         if (pickerTarget === 'to') updateToChips(mergeTarget(toChips))
         else if (pickerTarget === 'cc') updateCcChips(mergeTarget(ccChips))
+        else if (pickerTarget === 'bcc') updateBccChips(mergeTarget(bccChips))
         setPickerTarget(null)
       }
 
@@ -4746,16 +4818,26 @@ window.__ModuleLoader__.load({
         const nextTo = toPendingRef.current.trim()
           ? mergeRecipientChips(toChips, parseRecipientTokens(toPendingRef.current))
           : toChips
-        const nextCc = ccPendingRef.current.trim()
-          ? mergeRecipientChips(ccChips, parseRecipientTokens(ccPendingRef.current))
-          : ccChips
+        const nextCc =
+          !separateSend && ccPendingRef.current.trim()
+            ? mergeRecipientChips(ccChips, parseRecipientTokens(ccPendingRef.current))
+            : ccChips
+        const nextBcc =
+          !separateSend && bccOpen && bccPendingRef.current.trim()
+            ? mergeRecipientChips(bccChips, parseRecipientTokens(bccPendingRef.current))
+            : bccChips
         if (nextTo !== toChips) updateToChips(nextTo)
         if (nextCc !== ccChips) updateCcChips(nextCc)
+        if (nextBcc !== bccChips) updateBccChips(nextBcc)
+        const effectiveCc = separateSend ? [] : nextCc
+        const effectiveBcc = separateSend || !bccOpen ? [] : nextBcc
         return {
           toList: nextTo,
-          ccList: nextCc,
+          ccList: effectiveCc,
+          bccList: effectiveBcc,
           toStr: formatRecipients(nextTo),
-          ccStr: formatRecipients(nextCc),
+          ccStr: formatRecipients(effectiveCc),
+          bccStr: formatRecipients(effectiveBcc),
         }
       }
 
@@ -4915,12 +4997,60 @@ window.__ModuleLoader__.load({
           setNote(t('accountNoCredential'))
           return
         }
-        const { toList, ccList, toStr, ccStr } = flushPendingRecipients()
-        if (toList.length === 0) {
+        const { toList, ccList, bccList, toStr, ccStr, bccStr } = flushPendingRecipients()
+        if (separateSend) {
+          if (toList.length === 0) {
+            setNote(t('composeRecipientRequired'))
+            return
+          }
+          if (toList.some((chip) => !chip.valid)) {
+            setNote(t('composeInvalidRecipientError'))
+            return
+          }
+          setBusy(true)
+          setNote(null)
+          try {
+            const bodyHtml = currentHtml()
+            const body = currentText() || draft.body
+            const summary = await runSeparateSend(toList, async (chip, idx, total) => {
+              setNote(`${t('composeSeparateSending')} ${idx + 1} / ${total}…`)
+              const saved = await call('/drafts/save', {
+                accountId,
+                to: chip.raw || chip.email,
+                cc: '',
+                bcc: '',
+                subject: draft.subject,
+                body,
+                bodyHtml,
+              })
+              await call('/drafts/send', { draftId: saved.id, accountId }, undefined, { 'X-DSH-Mail-UI': '1' })
+            })
+            if (summary.failed.length === 0) {
+              setNote(`${t('composeSeparateSentAll')} (${summary.succeeded.length}/${summary.total})`)
+              if (onSubmitted) onSubmitted()
+            } else {
+              // 仅保留失败收件人在收件栏，方便用户直接重发
+              updateToChips(summary.failed.map((entry) => entry.recipient))
+              const failedLabels = summary.failed
+                .map((entry) => `${entry.recipient.label || entry.recipient.email}: ${entry.error}`)
+                .join('；')
+              setNote(
+                `${summary.succeeded.length}/${summary.total} ${t('composeSeparateSentAll')} · ${t('composeSeparatePartial')} (${failedLabels})`,
+              )
+            }
+          } catch (error) {
+            setNote(error.message)
+          } finally {
+            setBusy(false)
+          }
+          return
+        }
+
+        if (toList.length === 0 && bccList.length === 0) {
           setNote(t('composeRecipientRequired'))
           return
         }
-        if ([...toList, ...ccList].some((chip) => !chip.valid)) {
+        if ([...toList, ...ccList, ...bccList].some((chip) => !chip.valid)) {
           setNote(t('composeInvalidRecipientError'))
           return
         }
@@ -4934,6 +5064,7 @@ window.__ModuleLoader__.load({
             draftId: savedDraftId || undefined,
             to: toStr,
             cc: ccStr,
+            bcc: bccStr,
             subject: draft.subject,
             body,
             bodyHtml,
@@ -4956,7 +5087,7 @@ window.__ModuleLoader__.load({
           setNote(t('accountNoCredential'))
           return
         }
-        const { toStr, ccStr } = flushPendingRecipients()
+        const { toStr, ccStr, bccStr } = flushPendingRecipients()
         setBusy(true)
         setNote(null)
         try {
@@ -4967,6 +5098,7 @@ window.__ModuleLoader__.load({
             draftId: savedDraftId || undefined,
             to: toStr,
             cc: ccStr,
+            bcc: bccStr,
             subject: draft.subject,
             body,
             bodyHtml,
@@ -4994,8 +5126,12 @@ window.__ModuleLoader__.load({
         )
 
       const copy = async () => {
-        const { toStr, ccStr } = flushPendingRecipients()
-        const text = `收件人: ${toStr}\n抄送: ${ccStr}\n主题: ${draft.subject}\n\n${sourceMode ? plainFromHtml(String((sourceRef.current && sourceRef.current.value) || '')) : currentText()}`
+        const { toStr, ccStr, bccStr } = flushPendingRecipients()
+        const headerLines = [`收件人: ${toStr}`]
+        if (ccStr) headerLines.push(`抄送: ${ccStr}`)
+        if (bccStr) headerLines.push(`密送: ${bccStr}`)
+        headerLines.push(`主题: ${draft.subject}`)
+        const text = `${headerLines.join('\n')}\n\n${sourceMode ? plainFromHtml(String((sourceRef.current && sourceRef.current.value) || '')) : currentText()}`
         try {
           if (typeof navigator !== 'undefined' && navigator.clipboard) await navigator.clipboard.writeText(text)
           setCopied(true)
@@ -5057,7 +5193,7 @@ window.__ModuleLoader__.load({
             h(RecipientField, {
               t,
               fieldId: 'to',
-              label: t('composeTo'),
+              label: separateSend ? t('composeSeparateSend') : t('composeTo'),
               chips: toChips,
               onChangeChips: updateToChips,
               placeholder: t('composeToPlaceholder'),
@@ -5065,20 +5201,73 @@ window.__ModuleLoader__.load({
               accountId,
               localContacts: contacts,
               onOpenContactPicker: () => setPickerTarget('to'),
+              rightActions: h(
+                'button',
+                {
+                  type: 'button',
+                  style: styles.recipientActionLink,
+                  'data-separate-send-toggle': 'true',
+                  'aria-pressed': separateSend,
+                  disabled: busy,
+                  onClick: () => setSeparateSend((prev) => !prev),
+                },
+                separateSend ? t('composeCancelSeparateSend') : t('composeSeparateSend'),
+              ),
             }),
-            h(RecipientField, {
-              t,
-              fieldId: 'cc',
-              label: t('composeCc'),
-              chips: ccChips,
-              onChangeChips: updateCcChips,
-              placeholder: t('composeCcPlaceholder'),
-              divider: true,
-              pendingTextRef: ccPendingRef,
-              accountId,
-              localContacts: contacts,
-              onOpenContactPicker: () => setPickerTarget('cc'),
-            }),
+            separateSend
+              ? h(
+                  'div',
+                  {
+                    style: {
+                      ...styles.recipientRowDivider,
+                      padding: '5px 12px',
+                      fontSize: 11,
+                      color: 'var(--dsw-alias-label-tertiary)',
+                    },
+                    'data-separate-send-hint': 'true',
+                  },
+                  t('composeSeparateSendHint'),
+                )
+              : h(RecipientField, {
+                  t,
+                  fieldId: 'cc',
+                  label: t('composeCc'),
+                  chips: ccChips,
+                  onChangeChips: updateCcChips,
+                  placeholder: t('composeCcPlaceholder'),
+                  divider: true,
+                  pendingTextRef: ccPendingRef,
+                  accountId,
+                  localContacts: contacts,
+                  onOpenContactPicker: () => setPickerTarget('cc'),
+                  rightActions: h(
+                    'button',
+                    {
+                      type: 'button',
+                      style: styles.recipientActionLink,
+                      'data-bcc-toggle': 'true',
+                      'aria-expanded': bccOpen,
+                      disabled: busy,
+                      onClick: toggleBccRow,
+                    },
+                    bccOpen ? t('composeRemoveBcc') : t('composeAddBcc'),
+                  ),
+                }),
+            !separateSend && bccOpen
+              ? h(RecipientField, {
+                  t,
+                  fieldId: 'bcc',
+                  label: t('composeBcc'),
+                  chips: bccChips,
+                  onChangeChips: updateBccChips,
+                  placeholder: t('composeBccPlaceholder'),
+                  divider: true,
+                  pendingTextRef: bccPendingRef,
+                  accountId,
+                  localContacts: contacts,
+                  onOpenContactPicker: () => setPickerTarget('bcc'),
+                })
+              : null,
           ),
           field('composeSubject', 'subject'),
           h(
@@ -5164,10 +5353,17 @@ window.__ModuleLoader__.load({
         pickerTarget
           ? h(ContactPickerModal, {
               t,
-              targetLabel: pickerTarget === 'cc' ? t('composeCc') : t('composeTo'),
+              targetLabel:
+                pickerTarget === 'cc'
+                  ? t('composeCc')
+                  : pickerTarget === 'bcc'
+                    ? t('composeBcc')
+                    : separateSend
+                      ? t('composeSeparateSend')
+                      : t('composeTo'),
               contacts,
               groups: contactGroups,
-              initialEmails: (pickerTarget === 'cc' ? ccChips : toChips)
+              initialEmails: (pickerTarget === 'cc' ? ccChips : pickerTarget === 'bcc' ? bccChips : toChips)
                 .filter((chip) => chip.valid)
                 .map((chip) => chip.email),
               onApply: applyContactPicker,
@@ -17381,6 +17577,7 @@ window.__ModuleLoader__.load({
         formatRecipients,
         filterRecipientSuggestions,
         ContactPickerModal,
+        runSeparateSend,
         ContactCardPopover,
         KbFilePreviewPane,
         AgentSplitPane,

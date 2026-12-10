@@ -417,5 +417,37 @@ class SenderTransportTests(unittest.TestCase):
         with self.assertRaises(sender.SendError):
             sender.send_message("smtp.example.com", 25, "tls", "user", "pass", _message())
 
+    def test_send_draft_with_bcc_uses_envelope_without_bcc_header(self):
+        with mock.patch.object(sender.smtplib, "SMTP_SSL") as ssl_class:
+            client = ssl_class.return_value
+            sender.send_draft(
+                {
+                    "address": "me@example.com",
+                    "smtpHost": "smtp.example.com",
+                    "smtpPort": 465,
+                    "smtpSecurity": "ssl",
+                    "username": "me@example.com",
+                },
+                "secret-pw",
+                {
+                    "to": "Alice <alice@example.com>",
+                    "cc": "Bob <bob@example.com>",
+                    "bcc": "Hidden <hidden@example.org>, alice@example.com",
+                    "subject": "Confidential",
+                    "body": "Hello",
+                },
+            )
+
+        client.send_message.assert_called_once()
+        args, kwargs = client.send_message.call_args
+        wire_msg = args[0]
+        self.assertIsNone(wire_msg["Bcc"])
+        self.assertEqual(wire_msg["To"], "Alice <alice@example.com>")
+        self.assertEqual(wire_msg["Cc"], "Bob <bob@example.com>")
+        self.assertEqual(
+            kwargs["to_addrs"],
+            ["alice@example.com", "bob@example.com", "hidden@example.org"],
+        )
+
 if __name__ == "__main__":
     unittest.main()

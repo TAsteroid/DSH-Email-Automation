@@ -50,6 +50,8 @@ drops its membership rows and never deletes underlying summaries or files.
 Schema v17 adds ``contact_groups``, ``contacts.group_id``, and
 ``blocked_senders`` to support collapsible contact categories (with built-in
 uncategorized and blacklist buckets) and bidirectional sender blocking.
+Schema v18 adds ``drafts.bcc_addr`` so compose drafts persist BCC recipients
+for RFC 5322 envelope delivery without exposing a Bcc header on the wire.
 """
 
 from __future__ import annotations
@@ -65,7 +67,7 @@ from typing import Callable, Iterable, Optional, Union
 
 from . import threads
 
-SCHEMA_VERSION = 17
+SCHEMA_VERSION = 18
 
 _MIGRATION_1 = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -572,7 +574,7 @@ def _migrate_to_v17(conn: sqlite3.Connection) -> None:
         "ON contact_groups (name COLLATE NOCASE)"
     )
     cols = {
-        row["name"]
+        row[1]
         for row in conn.execute("PRAGMA table_info(contacts)").fetchall()
     }
     if "group_id" not in cols:
@@ -594,6 +596,18 @@ def _migrate_to_v17(conn: sqlite3.Connection) -> None:
     )
 
 
+def _migrate_to_v18(conn: sqlite3.Connection) -> None:
+    """Add ``bcc_addr`` to ``drafts`` so drafts persist BCC recipients."""
+    cols = {
+        row[1]
+        for row in conn.execute("PRAGMA table_info(drafts)").fetchall()
+    }
+    if "bcc_addr" not in cols:
+        conn.execute(
+            "ALTER TABLE drafts ADD COLUMN bcc_addr TEXT NOT NULL DEFAULT ''"
+        )
+
+
 MIGRATIONS: dict[int, Union[str, Callable[[sqlite3.Connection], None]]] = {
     1: _MIGRATION_1,
     2: _migrate_to_v2,
@@ -612,6 +626,7 @@ MIGRATIONS: dict[int, Union[str, Callable[[sqlite3.Connection], None]]] = {
     15: _migrate_to_v15,
     16: _migrate_to_v16,
     17: _migrate_to_v17,
+    18: _migrate_to_v18,
 }
 
 KB_ITEM_KINDS = ("attachment", "summary")
@@ -3332,11 +3347,13 @@ class Store:
     @staticmethod
     def _draft_to_dict(row: sqlite3.Row) -> dict:
         """Full draft shape returned by ``draft.save`` / ``draft.get``."""
+        keys = row.keys()
         return {
             "id": row["id"],
             "accountId": row["account_id"],
             "to": row["to_addr"],
             "cc": row["cc_addr"],
+            "bcc": row["bcc_addr"] if "bcc_addr" in keys else "",
             "subject": row["subject"],
             "body": row["body"],
             "bodyHtml": row["body_html"],
@@ -3366,6 +3383,7 @@ class Store:
         account_id: str,
         to_addr: str,
         cc_addr: str = "",
+        bcc_addr: str = "",
         subject: str = "",
         body: str = "",
         body_html: str = "",
@@ -3379,15 +3397,16 @@ class Store:
             self._conn.execute(
                 """
                 INSERT INTO drafts (
-                    id, account_id, to_addr, cc_addr, subject, body, body_html,
+                    id, account_id, to_addr, cc_addr, bcc_addr, subject, body, body_html,
                     content_hash, status, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?)
                 """,
                 (
                     draft_id,
                     account_id,
                     to_addr,
                     cc_addr,
+                    bcc_addr,
                     subject,
                     body,
                     body_html,
@@ -3405,6 +3424,7 @@ class Store:
         account_id: str,
         to_addr: str,
         cc_addr: str = "",
+        bcc_addr: str = "",
         subject: str = "",
         body: str = "",
         body_html: str = "",
@@ -3417,7 +3437,7 @@ class Store:
             cursor = self._conn.execute(
                 """
                 UPDATE drafts SET
-                    account_id = ?, to_addr = ?, cc_addr = ?, subject = ?,
+                    account_id = ?, to_addr = ?, cc_addr = ?, bcc_addr = ?, subject = ?,
                     body = ?, body_html = ?, content_hash = ?, status = ?,
                     updated_at = ?
                 WHERE id = ?
@@ -3426,6 +3446,7 @@ class Store:
                     account_id,
                     to_addr,
                     cc_addr,
+                    bcc_addr,
                     subject,
                     body,
                     body_html,

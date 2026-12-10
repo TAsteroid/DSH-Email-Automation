@@ -887,13 +887,18 @@ check(draftNoAccount && draftNoAccount.status === 400, `草稿缺 accountId 应 
 
 const draftSave = await invoke('/api/dsh-mail/drafts/save', {
   method: 'POST',
-  body: JSON.stringify({ accountId: 'acc_1', to: 'a@b.com', subject: 's', body: 'b' }),
+  body: JSON.stringify({ accountId: 'acc_1', to: 'a@b.com', cc: 'c@b.com', bcc: 'hidden@b.com', subject: 's', body: 'b' }),
 })
 check(draftSave && draftSave.status === 200, `保存草稿应 200，实际 ${draftSave && draftSave.status}`)
 if (draftSave && draftSave.body) {
   const parsed = JSON.parse(draftSave.body)
   check(parsed.value.id === 'drf_new' && parsed.value.contentHash === 'deadbeef', '草稿应返回 id 与 hash')
 }
+const lastDraftSaveRpc = [...received].reverse().find((req) => req.method === 'draft.save')
+check(
+  lastDraftSaveRpc && lastDraftSaveRpc.params && lastDraftSaveRpc.params.bcc === 'hidden@b.com',
+  'draft.save RPC 应透传 bcc 密送字段',
+)
 
 const approvalsRoute = await invoke('/api/dsh-mail/approvals', { method: 'POST', body: '{}' })
 check(approvalsRoute && approvalsRoute.status === 200, `approvals 应 200，实际 ${approvalsRoute && approvalsRoute.status}`)

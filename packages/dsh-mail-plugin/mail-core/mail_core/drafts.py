@@ -27,10 +27,11 @@ def content_hash(
     subject: str,
     body: str,
     body_html: str = "",
+    bcc_addr: str = "",
 ) -> str:
-    """Return ``sha256(to\\ncc\\nsubject\\nbody\\nbodyHtml)`` in hexadecimal."""
-    material = HASH_SEPARATOR.join(
-        normalize(value)
-        for value in (to_addr, cc_addr, subject, body, body_html)
-    )
+    """Return ``sha256(to\\ncc\\nsubject\\nbody\\nbodyHtml[\\nbcc])`` in hexadecimal."""
+    fields = [to_addr, cc_addr, subject, body, body_html]
+    if normalize(bcc_addr):
+        fields.append(bcc_addr)
+    material = HASH_SEPARATOR.join(normalize(value) for value in fields)
     return hashlib.sha256(material.encode("utf-8")).hexdigest()

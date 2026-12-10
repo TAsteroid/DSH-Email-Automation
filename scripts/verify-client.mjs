@@ -574,7 +574,7 @@ async function runInteractivePass() {
 // ===========================================================================
 // B. 真实 React 遍：逐视图静态渲染
 // ===========================================================================
-function runRealReactPass() {
+async function runRealReactPass() {
   const dictionaries = []
   const registrations = []
   const { id, module } = loadClient((name) => {
@@ -957,6 +957,44 @@ function runRealReactPass() {
         pickerMarkup.includes('VIP') &&
         !pickerMarkup.includes('Blocked User'),
       '[真实渲染-通讯录选择器] 应渲染分组筛选与可选联系人，并排除黑名单',
+    )
+
+    // 密送与分别发送入口及带初始密送时的展开渲染
+    check(
+      invalidChipMarkup.includes('data-separate-send-toggle="true"') &&
+        invalidChipMarkup.includes('t:mail.composeSeparateSend') &&
+        invalidChipMarkup.includes('data-bcc-toggle="true"') &&
+        invalidChipMarkup.includes('t:mail.composeAddBcc') &&
+        !invalidChipMarkup.includes('data-recipient-field="bcc"'),
+      '[真实渲染-密送/分别发送] 默认应显示「分别发送」与「添加密送」且密送行收起',
+    )
+    const withBccMarkup = renderToStaticMarkup(
+      h(views.ComposeModal, {
+        t,
+        initial: { mode: 'new', to: 'a@example.com', cc: '', bcc: 'Secret <secret@example.org>', subject: 'Hi', body: '' },
+        onClose: () => {},
+      }),
+    )
+    check(
+      withBccMarkup.includes('data-recipient-field="bcc"') &&
+        withBccMarkup.includes('t:mail.composeRemoveBcc') &&
+        withBccMarkup.includes('data-contact-picker-trigger="bcc"') &&
+        withBccMarkup.includes('Secret'),
+      '[真实渲染-密送] 有初始密送时应展开密送行、显示「删除密送」与密送通讯录直选按钮',
+    )
+
+    // 分别发送部分失败：继续尝试其余收件人并返回准确成功/失败清单（便于只留失败项重发）
+    const separateTargets = views.parseRecipientTokens('ok1@example.com, fail@example.com, ok2@example.com')
+    const separateOutcome = await views.runSeparateSend(separateTargets, async (chip) => {
+      if (chip.email === 'fail@example.com') throw new Error('550 mailbox unavailable')
+    })
+    check(
+      separateOutcome.total === 3 &&
+        separateOutcome.succeeded.length === 2 &&
+        separateOutcome.failed.length === 1 &&
+        separateOutcome.failed[0].recipient.email === 'fail@example.com' &&
+        separateOutcome.failed[0].error.includes('550'),
+      `[分别发送] 部分失败应继续发送其余收件人并仅把失败项归入 failed，实际 ${JSON.stringify(separateOutcome)}`,
     )
 
     // 审批栏：待审批项要能批准发送 / 拒绝
@@ -3308,7 +3346,7 @@ async function runNativeConversationPass() {
 }
 
 await runInteractivePass()
-runRealReactPass()
+await runRealReactPass()
 await runInlineAgentPass()
 await runNativeConversationPass()
 

@@ -26,7 +26,7 @@ import re
 import smtplib
 import ssl
 from email.message import EmailMessage
-from email.utils import formatdate, make_msgid
+from email.utils import formatdate, getaddresses, make_msgid
 from typing import Iterable, Optional
 
 from . import signature as signature_html
@@ -297,7 +297,8 @@ def build_message(
         html_body = str(body_html)
         message = EmailMessage()
         message["From"] = from_addr
-        message["To"] = to_addr
+        if to_addr:
+            message["To"] = to_addr
         if cc_addr:
             message["Cc"] = cc_addr
         message["Subject"] = subject
@@ -312,7 +313,8 @@ def build_message(
     text_body, html_body, _ = _compose_bodies(body, signature_html)
     message = EmailMessage()
     message["From"] = from_addr
-    message["To"] = to_addr
+    if to_addr:
+        message["To"] = to_addr
     if cc_addr:
         message["Cc"] = cc_addr
     message["Subject"] = subject
@@ -358,6 +360,22 @@ def _open(host: str, port: int, security: str, timeout: float):
     raise SendError(f"unsupported SMTP security mode: {security!r}")
 
 
+def _envelope_recipients(to_addr: str, cc_addr: str, bcc_addr: str) -> list[str]:
+    """Extract deduplicated SMTP RCPT TO addresses across To, Cc, and Bcc."""
+    values = [v for v in (to_addr, cc_addr, bcc_addr) if v]
+    if not values:
+        return []
+    seen: set[str] = set()
+    recipients: list[str] = []
+    for _, addr in getaddresses(values):
+        clean = addr.strip()
+        key = clean.lower()
+        if clean and key not in seen:
+            seen.add(key)
+            recipients.append(clean)
+    return recipients
+
+
 def send_message(
     host: str,
     port: int,
@@ -367,6 +385,7 @@ def send_message(
     message: EmailMessage,
     *,
     timeout: float = DEFAULT_TIMEOUT,
+    to_addrs: Optional[list[str]] = None,
 ) -> None:
     """``login`` then ``send_message`` over the configured transport.
 
@@ -379,7 +398,10 @@ def send_message(
     try:
         if username:
             client.login(username, password)
-        client.send_message(message)
+        if to_addrs is not None:
+            client.send_message(message, to_addrs=to_addrs)
+        else:
+            client.send_message(message)
     finally:
         _close(client)
 
@@ -392,14 +414,24 @@ def send_draft(
     timeout: float = DEFAULT_TIMEOUT,
     signature_images: Optional[Iterable[dict]] = None,
 ) -> str:
-    """Send one draft with the account's SMTP settings; returns its Message-ID."""
+    """Send one draft with the account's SMTP settings; returns its Message-ID.
+
+    BCC recipients are included in the SMTP envelope ``to_addrs`` only and are
+    never written into a MIME ``Bcc`` header on the wire.
+    """
     from_addr = str(account.get("address") or "").strip()
     if not from_addr:
         raise SendError("account has no address")
+    to_addr = str(draft.get("to") or "").strip()
+    cc_addr = str(draft.get("cc") or "").strip()
+    bcc_addr = str(draft.get("bcc") or "").strip()
+    rcpt_addrs = _envelope_recipients(to_addr, cc_addr, bcc_addr)
+    if not rcpt_addrs:
+        raise SendError("draft has no valid recipients")
     message, message_id = build_message(
         from_addr=from_addr,
-        to_addr=str(draft.get("to") or ""),
-        cc_addr=str(draft.get("cc") or ""),
+        to_addr=to_addr,
+        cc_addr=cc_addr,
         subject=str(draft.get("subject") or ""),
         body=str(draft.get("body") or ""),
         body_html=str(draft.get("bodyHtml") or ""),
@@ -414,5 +446,6 @@ def send_draft(
         password,
         message,
         timeout=timeout,
+        to_addrs=rcpt_addrs if bcc_addr or not to_addr else None,
     )
     return message_id
