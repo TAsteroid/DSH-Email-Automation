@@ -394,6 +394,13 @@ window.__ModuleLoader__.load({
         composeNew: '新建邮件',
         composeTo: '收件人',
         composeCc: '抄送',
+        composeToPlaceholder: '输入邮箱后回车，可粘贴多个地址',
+        composeCcPlaceholder: '添加抄送人（可选）',
+        composeEditRecipient: '编辑地址',
+        composeRemoveRecipient: '移除收件人',
+        composeInvalidRecipient: '邮箱格式有误，点击铅笔图标修改',
+        composeInvalidRecipientError: '存在格式有误的邮箱地址，请先修改标红项再发送',
+        composeRecipientRequired: '请至少填写一位收件人',
         composeSubject: '主题',
         composeBody: '正文',
         composeLink: '链接',
@@ -930,6 +937,13 @@ window.__ModuleLoader__.load({
         composeNew: 'New mail',
         composeTo: 'To',
         composeCc: 'Cc',
+        composeToPlaceholder: 'Type an email and press Enter (paste multiple supported)',
+        composeCcPlaceholder: 'Add Cc recipients (optional)',
+        composeEditRecipient: 'Edit address',
+        composeRemoveRecipient: 'Remove recipient',
+        composeInvalidRecipient: 'Invalid email format — click the pencil icon to fix',
+        composeInvalidRecipientError: 'Some recipient addresses are invalid. Please fix the highlighted items before sending.',
+        composeRecipientRequired: 'Please enter at least one recipient',
         composeSubject: 'Subject',
         composeBody: 'Body',
         composeLink: 'Link',
@@ -2083,6 +2097,126 @@ window.__ModuleLoader__.load({
         color: 'var(--dsw-alias-label-primary)',
         fontSize: 13,
         lineHeight: 1.7,
+      },
+      composeRecipientsCard: {
+        display: 'flex',
+        flexDirection: 'column',
+        border: '0.5px solid var(--dsw-alias-border-l2)',
+        borderRadius: 10,
+        background: 'var(--dsw-alias-bg-base)',
+      },
+      recipientRow: {
+        position: 'relative',
+        display: 'flex',
+        alignItems: 'flex-start',
+        gap: 8,
+        padding: '6px 10px',
+        minHeight: 38,
+      },
+      recipientRowDivider: {
+        borderTop: '0.5px solid var(--dsw-alias-border-l1)',
+      },
+      recipientLabel: {
+        flex: 'none',
+        width: 58,
+        paddingTop: 4,
+        fontSize: 12,
+        color: 'var(--dsw-alias-label-secondary)',
+        userSelect: 'none',
+        whiteSpace: 'nowrap',
+      },
+      recipientChipsWrap: {
+        flex: 1,
+        minWidth: 0,
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: 5,
+        maxHeight: 96,
+        overflowY: 'auto',
+        padding: '1px 0',
+        cursor: 'text',
+      },
+      recipientChip: {
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 4,
+        maxWidth: '100%',
+        padding: '2px 4px 2px 8px',
+        borderRadius: 6,
+        fontSize: 12,
+        lineHeight: '18px',
+        background: 'color-mix(in srgb, var(--dsw-alias-state-business-primary) 16%, transparent)',
+        color: 'var(--dsw-alias-label-primary)',
+        border: '0.5px solid color-mix(in srgb, var(--dsw-alias-state-business-primary) 30%, transparent)',
+      },
+      recipientChipInvalid: {
+        paddingLeft: 3,
+        background: 'color-mix(in srgb, var(--dsw-alias-state-error-primary, #d93025) 14%, transparent)',
+        border: '0.5px solid color-mix(in srgb, var(--dsw-alias-state-error-primary, #d93025) 45%, transparent)',
+      },
+      recipientChipWarn: {
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        width: 16,
+        height: 16,
+        borderRadius: 4,
+        flex: 'none',
+        fontSize: 11,
+        fontWeight: 700,
+        background: 'var(--dsw-alias-state-error-primary, #d93025)',
+        color: '#ffffff',
+      },
+      recipientChipText: {
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+        whiteSpace: 'nowrap',
+        maxWidth: 220,
+      },
+      recipientChipBtn: {
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        width: 18,
+        height: 18,
+        padding: 0,
+        border: 'none',
+        borderRadius: 4,
+        background: 'transparent',
+        color: 'var(--dsw-alias-label-secondary)',
+        cursor: 'pointer',
+        flex: 'none',
+      },
+      recipientInlineInput: {
+        flex: '1 1 130px',
+        minWidth: 110,
+        border: 'none',
+        outline: 'none',
+        background: 'transparent',
+        color: 'var(--dsw-alias-label-primary)',
+        fontSize: 13,
+        lineHeight: '22px',
+        padding: '1px 4px',
+      },
+      recipientEditInput: {
+        minWidth: 180,
+        maxWidth: '100%',
+        border: '0.5px solid var(--dsw-alias-state-business-primary)',
+        borderRadius: 6,
+        outline: 'none',
+        background: 'var(--dsw-alias-bg-layer-1)',
+        color: 'var(--dsw-alias-label-primary)',
+        fontSize: 12,
+        lineHeight: '20px',
+        padding: '1px 6px',
+      },
+      recipientRightActions: {
+        flex: 'none',
+        display: 'flex',
+        alignItems: 'center',
+        gap: 8,
+        paddingTop: 3,
       },
       bodyViewBar: { display: 'flex', gap: 4, marginBottom: 10 },
       bodyViewActive: { background: 'var(--dsw-alias-interactive-bg-hover)' },
@@ -3636,8 +3770,330 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /** 基础邮箱地址格式校验（用于收件人芯片红标提示与发前拦截）。 */
+    function isValidEmailAddress(email) {
+      const value = String(email || '').trim()
+      if (!value || value.length > 254 || /\s/.test(value)) return false
+      return /^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]{2,}$/.test(value)
+    }
+
+    /** 按逗号/分号/换行拆分多人收件列表，同时尊重双引号包裹的显示名（如 "Song, Serena" <...>）。 */
+    function splitRawRecipientList(text) {
+      const source = String(text || '')
+      const parts = []
+      let current = ''
+      let inQuotes = false
+      let angleDepth = 0
+      for (let i = 0; i < source.length; i += 1) {
+        const ch = source[i]
+        if (ch === '"' && source[i - 1] !== '\\') {
+          inQuotes = !inQuotes
+          current += ch
+          continue
+        }
+        if (!inQuotes) {
+          if (ch === '<') angleDepth += 1
+          else if (ch === '>' && angleDepth > 0) angleDepth -= 1
+          if (angleDepth === 0 && (ch === ',' || ch === ';' || ch === '，' || ch === '；' || ch === '\n' || ch === '\r')) {
+            const trimmed = current.trim()
+            if (trimmed) parts.push(trimmed)
+            current = ''
+            continue
+          }
+        }
+        current += ch
+      }
+      const tail = current.trim()
+      if (tail) parts.push(tail)
+      return parts
+    }
+
+    /** 解析单个收件人片段为结构化芯片对象 { name, email, label, raw, valid }。 */
+    function parseSingleRecipient(rawToken) {
+      const token = String(rawToken || '').trim()
+      if (!token) return null
+      const angleMatch = /^(.*?)<([^<>]+)>$/.exec(token)
+      let name = ''
+      let email = ''
+      if (angleMatch) {
+        name = angleMatch[1].trim().replace(/^["']+|["']+$/g, '').trim()
+        email = angleMatch[2].trim()
+      } else {
+        email = token
+      }
+      const valid = isValidEmailAddress(email)
+      const displayName = valid ? name : ''
+      const formattedName = displayName && /[,;]/.test(displayName) ? `"${displayName.replace(/"/g, '\\"')}"` : displayName
+      const raw = displayName && email ? `${formattedName} <${email}>` : email || token
+      return {
+        name: displayName,
+        email: valid ? email : token,
+        label: displayName || email || token,
+        raw,
+        valid,
+      }
+    }
+
+    /** 将逗号/分号分隔的收件人字符串解析为去重后的芯片数组。 */
+    function parseRecipientTokens(text) {
+      const seen = new Set()
+      const chips = []
+      for (const part of splitRawRecipientList(text)) {
+        const item = parseSingleRecipient(part)
+        if (!item) continue
+        const dedupeKey = item.valid ? item.email.toLowerCase() : `raw:${item.raw.toLowerCase()}`
+        if (seen.has(dedupeKey)) continue
+        seen.add(dedupeKey)
+        chips.push(item)
+      }
+      return chips
+    }
+
+    /** 合并新收件人芯片到已有列表（按有效邮箱小写去重）。 */
+    function mergeRecipientChips(existing, incoming) {
+      const result = Array.isArray(existing) ? [...existing] : []
+      const seen = new Set(result.map((c) => (c.valid ? c.email.toLowerCase() : `raw:${c.raw.toLowerCase()}`)))
+      for (const item of incoming || []) {
+        if (!item) continue
+        const key = item.valid ? item.email.toLowerCase() : `raw:${item.raw.toLowerCase()}`
+        if (seen.has(key)) continue
+        seen.add(key)
+        result.push(item)
+      }
+      return result
+    }
+
+    /** 将收件人芯片数组序列化回标准逗号分隔的邮件头字符串。 */
+    function formatRecipients(chips) {
+      return (Array.isArray(chips) ? chips : [])
+        .map((chip) => (chip && chip.raw ? String(chip.raw).trim() : ''))
+        .filter(Boolean)
+        .join(', ')
+    }
+
+    /**
+     * 全宽单行芯片式收件人输入栏：
+     * - 输完回车/逗号/分号/Tab/失焦立即缩成紧凑芯片，超行自动换行并限高滚动；
+     * - 非法邮箱前置红色 `!` 警示；点击铅笔图标或双击芯片原地回改；
+     * - 预留 rightActions 槽位供通讯录直选、密送与分别发送接入。
+     */
+    function RecipientField({
+      t,
+      label,
+      chips,
+      onChangeChips,
+      placeholder = '',
+      rightActions = null,
+      divider = false,
+      fieldId = '',
+      pendingTextRef = null,
+      disabled = false,
+    }) {
+      const [inputText, setInputText] = React.useState('')
+      const [editingIndex, setEditingIndex] = React.useState(-1)
+      const [editingText, setEditingText] = React.useState('')
+      const inputRef = React.useRef(null)
+      const editInputRef = React.useRef(null)
+
+      if (pendingTextRef) pendingTextRef.current = inputText
+
+      const commitText = (rawText) => {
+        const trimmed = String(rawText || '').trim()
+        if (!trimmed) return chips
+        const parsed = parseRecipientTokens(trimmed)
+        if (parsed.length === 0) return chips
+        const next = mergeRecipientChips(chips, parsed)
+        onChangeChips(next)
+        setInputText('')
+        if (pendingTextRef) pendingTextRef.current = ''
+        return next
+      }
+
+      const removeAt = (idx) => {
+        const next = chips.filter((_, i) => i !== idx)
+        onChangeChips(next)
+        if (editingIndex === idx) {
+          setEditingIndex(-1)
+          setEditingText('')
+        }
+      }
+
+      const startEdit = (idx) => {
+        if (disabled) return
+        const target = chips[idx]
+        if (!target) return
+        setEditingIndex(idx)
+        setEditingText(target.raw || target.email || '')
+        setTimeout(() => {
+          if (editInputRef.current) {
+            editInputRef.current.focus()
+            editInputRef.current.select()
+          }
+        }, 0)
+      }
+
+      const commitEdit = (idx, rawValue) => {
+        const trimmed = String(rawValue || '').trim()
+        setEditingIndex(-1)
+        setEditingText('')
+        if (!trimmed) {
+          removeAt(idx)
+          return
+        }
+        const replacement = parseRecipientTokens(trimmed)
+        const before = chips.slice(0, idx)
+        const after = chips.slice(idx + 1)
+        const next = mergeRecipientChips(mergeRecipientChips(before, replacement), after)
+        onChangeChips(next)
+      }
+
+      const handleInputKeyDown = (event) => {
+        if (disabled) return
+        if (
+          event.key === 'Enter' ||
+          event.key === ',' ||
+          event.key === ';' ||
+          event.key === '，' ||
+          event.key === '；' ||
+          (event.key === 'Tab' && inputText.trim().length > 0)
+        ) {
+          if (inputText.trim().length > 0) {
+            event.preventDefault()
+            commitText(inputText)
+          } else if (event.key !== 'Tab') {
+            event.preventDefault()
+          }
+          return
+        }
+        if (event.key === 'Backspace' && inputText === '' && chips.length > 0) {
+          event.preventDefault()
+          removeAt(chips.length - 1)
+        }
+      }
+
+      const handlePaste = (event) => {
+        if (disabled) return
+        const pasted = event.clipboardData ? event.clipboardData.getData('text') : ''
+        if (pasted && /[,;，；\r\n]/.test(pasted)) {
+          event.preventDefault()
+          commitText(`${inputText} ${pasted}`)
+        }
+      }
+
+      return h(
+        'div',
+        {
+          style: { ...styles.recipientRow, ...(divider ? styles.recipientRowDivider : null) },
+          'data-recipient-field': fieldId || undefined,
+        },
+        h('span', { style: styles.recipientLabel }, label),
+        h(
+          'div',
+          {
+            style: styles.recipientChipsWrap,
+            onClick: (event) => {
+              if (event.target === event.currentTarget && inputRef.current) {
+                inputRef.current.focus()
+              }
+            },
+          },
+          chips.map((chip, idx) => {
+            if (editingIndex === idx) {
+              return h('input', {
+                key: `edit-${idx}`,
+                ref: editInputRef,
+                type: 'text',
+                style: styles.recipientEditInput,
+                value: editingText,
+                onChange: (event) => setEditingText(event.target.value),
+                onBlur: () => commitEdit(idx, editingText),
+                onKeyDown: (event) => {
+                  if (event.key === 'Enter' || event.key === 'Tab') {
+                    event.preventDefault()
+                    commitEdit(idx, editingText)
+                    if (inputRef.current) inputRef.current.focus()
+                  } else if (event.key === 'Escape') {
+                    event.preventDefault()
+                    setEditingIndex(-1)
+                    setEditingText('')
+                  }
+                },
+              })
+            }
+            const chipTitle = chip.valid ? chip.raw || chip.email : `${chip.raw} · ${t('composeInvalidRecipient')}`
+            return h(
+              'span',
+              {
+                key: `${chip.raw}-${idx}`,
+                'data-recipient-chip': 'true',
+                'data-recipient-valid': chip.valid ? 'true' : 'false',
+                title: chipTitle,
+                style: {
+                  ...styles.recipientChip,
+                  ...(chip.valid ? null : styles.recipientChipInvalid),
+                },
+                onDoubleClick: () => startEdit(idx),
+              },
+              chip.valid ? null : h('span', { style: styles.recipientChipWarn, 'aria-hidden': 'true' }, '!'),
+              h('span', { style: styles.recipientChipText }, chip.label),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  style: styles.recipientChipBtn,
+                  title: t('composeEditRecipient'),
+                  'aria-label': t('composeEditRecipient'),
+                  onClick: (event) => {
+                    event.stopPropagation()
+                    startEdit(idx)
+                  },
+                },
+                h(SvgIcon, { name: 'pen', size: 11 }),
+              ),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  style: styles.recipientChipBtn,
+                  title: t('composeRemoveRecipient'),
+                  'aria-label': t('composeRemoveRecipient'),
+                  onClick: (event) => {
+                    event.stopPropagation()
+                    removeAt(idx)
+                  },
+                },
+                h(SvgIcon, { name: 'close', size: 10 }),
+              ),
+            )
+          }),
+          h('input', {
+            ref: inputRef,
+            type: 'text',
+            disabled,
+            style: styles.recipientInlineInput,
+            value: inputText,
+            placeholder: chips.length === 0 ? placeholder : '',
+            'aria-label': label,
+            onChange: (event) => {
+              const nextVal = event.target.value
+              setInputText(nextVal)
+              if (pendingTextRef) pendingTextRef.current = nextVal
+            },
+            onKeyDown: handleInputKeyDown,
+            onPaste: handlePaste,
+            onBlur: () => {
+              if (inputText.trim()) commitText(inputText)
+            },
+          }),
+        ),
+        rightActions ? h('div', { style: styles.recipientRightActions }, rightActions) : null,
+      )
+    }
+
     function ComposeModal({ t, initial, onClose, accountId, onSubmitted }) {
       const [draft, setDraft] = React.useState(initial)
+      const [toChips, setToChips] = React.useState(() => parseRecipientTokens(initial && initial.to))
+      const [ccChips, setCcChips] = React.useState(() => parseRecipientTokens(initial && initial.cc))
       const [copied, setCopied] = React.useState(false)
       const [busy, setBusy] = React.useState(false)
       const [note, setNote] = React.useState(null)
@@ -3648,9 +4104,39 @@ window.__ModuleLoader__.load({
       const [linkUrl, setLinkUrl] = React.useState('https://')
       const [linkText, setLinkText] = React.useState('')
       const linkRangeRef = React.useRef(null)
+      const toPendingRef = React.useRef('')
+      const ccPendingRef = React.useRef('')
       const editorRef = React.useRef(null)
       const sourceRef = React.useRef(null)
       const readyRef = React.useRef(false)
+
+      const updateToChips = (next) => {
+        setToChips(next)
+        setDraft((prev) => ({ ...prev, to: formatRecipients(next) }))
+      }
+
+      const updateCcChips = (next) => {
+        setCcChips(next)
+        setDraft((prev) => ({ ...prev, cc: formatRecipients(next) }))
+      }
+
+      /** 发送/保存/复制前先冲刷输入框里尚未回车的尾部文本，避免漏掉最后一个刚打完的地址。 */
+      const flushPendingRecipients = () => {
+        const nextTo = toPendingRef.current.trim()
+          ? mergeRecipientChips(toChips, parseRecipientTokens(toPendingRef.current))
+          : toChips
+        const nextCc = ccPendingRef.current.trim()
+          ? mergeRecipientChips(ccChips, parseRecipientTokens(ccPendingRef.current))
+          : ccChips
+        if (nextTo !== toChips) updateToChips(nextTo)
+        if (nextCc !== ccChips) updateCcChips(nextCc)
+        return {
+          toList: nextTo,
+          ccList: nextCc,
+          toStr: formatRecipients(nextTo),
+          ccStr: formatRecipients(nextCc),
+        }
+      }
 
       // 取账户签名（HTML 版），用于初始正文与「插入签名」
       React.useEffect(() => {
@@ -3785,6 +4271,15 @@ window.__ModuleLoader__.load({
           setNote(t('accountNoCredential'))
           return
         }
+        const { toList, ccList, toStr, ccStr } = flushPendingRecipients()
+        if (toList.length === 0) {
+          setNote(t('composeRecipientRequired'))
+          return
+        }
+        if ([...toList, ...ccList].some((chip) => !chip.valid)) {
+          setNote(t('composeInvalidRecipientError'))
+          return
+        }
         setBusy(true)
         setNote(null)
         try {
@@ -3793,8 +4288,8 @@ window.__ModuleLoader__.load({
           const saved = await call('/drafts/save', {
             accountId,
             draftId: savedDraftId || undefined,
-            to: draft.to,
-            cc: draft.cc,
+            to: toStr,
+            cc: ccStr,
             subject: draft.subject,
             body,
             bodyHtml,
@@ -3817,6 +4312,7 @@ window.__ModuleLoader__.load({
           setNote(t('accountNoCredential'))
           return
         }
+        const { toStr, ccStr } = flushPendingRecipients()
         setBusy(true)
         setNote(null)
         try {
@@ -3825,8 +4321,8 @@ window.__ModuleLoader__.load({
           const saved = await call('/drafts/save', {
             accountId,
             draftId: savedDraftId || undefined,
-            to: draft.to,
-            cc: draft.cc,
+            to: toStr,
+            cc: ccStr,
             subject: draft.subject,
             body,
             bodyHtml,
@@ -3854,7 +4350,8 @@ window.__ModuleLoader__.load({
         )
 
       const copy = async () => {
-        const text = `收件人: ${draft.to}\n抄送: ${draft.cc}\n主题: ${draft.subject}\n\n${sourceMode ? plainFromHtml(String((sourceRef.current && sourceRef.current.value) || '')) : currentText()}`
+        const { toStr, ccStr } = flushPendingRecipients()
+        const text = `收件人: ${toStr}\n抄送: ${ccStr}\n主题: ${draft.subject}\n\n${sourceMode ? plainFromHtml(String((sourceRef.current && sourceRef.current.value) || '')) : currentText()}`
         try {
           if (typeof navigator !== 'undefined' && navigator.clipboard) await navigator.clipboard.writeText(text)
           setCopied(true)
@@ -3910,7 +4407,29 @@ window.__ModuleLoader__.load({
               h(SvgIcon, { name: 'close', size: 14 }),
             ),
           ),
-          h('div', { style: styles.formGrid }, field('composeTo', 'to'), field('composeCc', 'cc')),
+          h(
+            'div',
+            { style: styles.composeRecipientsCard, 'data-compose-recipients': 'true' },
+            h(RecipientField, {
+              t,
+              fieldId: 'to',
+              label: t('composeTo'),
+              chips: toChips,
+              onChangeChips: updateToChips,
+              placeholder: t('composeToPlaceholder'),
+              pendingTextRef: toPendingRef,
+            }),
+            h(RecipientField, {
+              t,
+              fieldId: 'cc',
+              label: t('composeCc'),
+              chips: ccChips,
+              onChangeChips: updateCcChips,
+              placeholder: t('composeCcPlaceholder'),
+              divider: true,
+              pendingTextRef: ccPendingRef,
+            }),
+          ),
           field('composeSubject', 'subject'),
           h(
             'label',
@@ -16192,6 +16711,11 @@ window.__ModuleLoader__.load({
         DSH_MAIL_CSS,
         API,
         ComposeModal,
+        RecipientField,
+        isValidEmailAddress,
+        parseRecipientTokens,
+        mergeRecipientChips,
+        formatRecipients,
         ContactCardPopover,
         KbFilePreviewPane,
         AgentSplitPane,
