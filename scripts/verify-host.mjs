@@ -519,6 +519,19 @@ check(
   spawnSpecs[0] && spawnSpecs[0].env && !('DEEPSEEK_API_KEY' in spawnSpecs[0].env),
   '子进程 env 不得透传宿主敏感环境变量（需遵循 scrubbedParentEnv）',
 )
+check(
+  spawnSpecs[0] && spawnSpecs[0].cwd === testDataDir,
+  `Core 子进程 cwd 必须是 node_modules 之外的 dataDir（防 Windows os error 32 锁目录），实际 ${spawnSpecs[0] && spawnSpecs[0].cwd}`,
+)
+check(
+  spawnSpecs[0] &&
+    spawnSpecs[0].env &&
+    spawnSpecs[0].env.PYTHONPATH === testCoreDir &&
+    spawnSpecs[0].env.PYTHONDONTWRITEBYTECODE === '1' &&
+    Array.isArray(spawnSpecs[0].argv) &&
+    spawnSpecs[0].argv.includes('-B'),
+  'Core 子进程应通过 PYTHONPATH 导入 coreDir 且禁用 .pyc 字节码写入（-B / PYTHONDONTWRITEBYTECODE=1）',
+)
 
 // ---- 协议接线 -------------------------------------------------------------
 check(received.length > 0, 'Core 子进程没有收到任何请求')
@@ -1848,6 +1861,65 @@ check(intervals[0] && intervals[0].ms === 60_000, `心跳间隔应被下限抬�
   check(
     provider.text({ session: { id: 'sess_unrelated' } }) === '',
     '写入邮件会话上下文后，普通非邮件会话仍应返回空字符串',
+  )
+
+  // 发件箱上下文应注明「用户已发送」与收件人身份
+  const setSent = await invoke('/api/dsh-mail/sessions/context', {
+    method: 'POST',
+    body: JSON.stringify({
+      sessionId: 'sess_mail_blank',
+      kind: 'message',
+      folderRole: 'sent',
+      messageId: 'msg_sent_1',
+      accountId: 'acc_1',
+      subject: 'Proposal Follow-up',
+      fromAddr: 'me@example.com',
+      toAddr: 'partner@example.org',
+      date: '2026-12-08T09:00:00Z',
+      snippet: 'Please find our updated proposal.',
+    }),
+  })
+  const setSentJson = setSent && setSent.body ? JSON.parse(setSent.body) : null
+  check(
+    setSent.status === 200 && setSentJson?.value?.folderRole === 'sent',
+    '/sessions/context 应保留 folderRole=sent',
+  )
+  const sentPrompt = provider.text({ session: { id: 'sess_mail_blank' } })
+  check(
+    sentPrompt.includes('[DSH Mail Active Sent Email Context]') &&
+      sentPrompt.includes('from (user): me@example.com') &&
+      sentPrompt.includes('to (recipient): partner@example.org') &&
+      sentPrompt.includes('mail_template_save'),
+    `发件箱上下文注入内容异常: ${sentPrompt}`,
+  )
+
+  // 草稿箱上下文应注明「尚未发送的草稿」与目标收件人
+  const setDraft = await invoke('/api/dsh-mail/sessions/context', {
+    method: 'POST',
+    body: JSON.stringify({
+      sessionId: 'sess_mail_blank',
+      kind: 'message',
+      folderRole: 'drafts',
+      messageId: 'msg_draft_1',
+      accountId: 'acc_1',
+      subject: 'Re: Contract Terms',
+      fromAddr: 'me@example.com',
+      toAddr: 'buyer@example.org',
+      date: '2026-12-09T11:00:00Z',
+      snippet: 'Draft outline: 1) pricing 2) delivery schedule',
+    }),
+  })
+  const setDraftJson = setDraft && setDraft.body ? JSON.parse(setDraft.body) : null
+  check(
+    setDraft.status === 200 && setDraftJson?.value?.folderRole === 'drafts',
+    '/sessions/context 应保留 folderRole=drafts',
+  )
+  const draftPrompt = provider.text({ session: { id: 'sess_mail_blank' } })
+  check(
+    draftPrompt.includes('[DSH Mail Active Draft Email Context]') &&
+      draftPrompt.includes('to (intended recipient): buyer@example.org') &&
+      draftPrompt.includes('mail_draft_save'),
+    `草稿箱上下文注入内容异常: ${draftPrompt}`,
   )
 
   // 同一空白槽位切换为联系人上下文

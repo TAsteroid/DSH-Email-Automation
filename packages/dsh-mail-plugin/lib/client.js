@@ -721,6 +721,26 @@ window.__ModuleLoader__.load({
         agentChipHistoryPrompt: '请先查询同主题及该发件人的历史往来邮件，结合前情脉络帮我梳理当前邮件背景。',
         agentChipAttachments: '解析附件要点',
         agentChipAttachmentsPrompt: '请读取并解析这封邮件的附件内容，提炼关键要点和需要注意的细节。',
+        agentChipSentCheckProgress: '查进展与回复',
+        agentChipSentCheckProgressPrompt: '请查询同主题及该收件人的最新往来邮件，确认对方是否已回复、目前进展如何，以及有没有需要我处理的遗漏事项。',
+        agentChipSentFollowUp: '写跟进 / 催复',
+        agentChipSentFollowUpPrompt: '请基于我已发出的这封邮件内容和发送时间，起草一封礼貌、得体的 Follow-up 跟进/催复邮件。',
+        agentChipSentCommitments: '核对承诺与节点',
+        agentChipSentCommitmentsPrompt: '请梳理我在这封已发邮件里向对方做出的所有承诺、报价/条件、交付项及关键时间节点，方便我复盘与盯进。',
+        agentChipSentToTemplate: '沉淀为模板',
+        agentChipSentToTemplatePrompt: '请把这封已发邮件提炼成一份可复用的标准邮件模板（抽离可变字段为占位符），整理好标题与正文并在我确认后或直接帮我保存为模板。',
+        agentChipSentAttachments: '核对附件要点',
+        agentChipSentAttachmentsPrompt: '请读取并回顾我在这封已发邮件里附带的附件内容，提炼关键数据与要点，方便我对外核对或继续跟进。',
+        agentChipDraftPolish: '润色与调语气',
+        agentChipDraftPolishPrompt: '请帮我润色这封草稿的措辞、逻辑结构与专业礼貌程度，指出可优化之处并给出可直接使用的改写版（如需更正式或更简洁也可给建议）。',
+        agentChipDraftPrecheck: '发前体检',
+        agentChipDraftPrecheckPrompt: '请对照同主题的历史往来邮件，为这封草稿做一次发前体检：检查是否漏答了对方的问题、数字/日期是否前后矛盾、是否提到附件却漏附或有表述风险。',
+        agentChipDraftComplete: '补全正文',
+        agentChipDraftCompletePrompt: '请结合同主题历史往来和这封草稿现有的提纲/内容，帮我把正文补充完整，生成一封结构清晰、可直接发送的邮件。',
+        agentChipDraftTranslate: '商务翻译 / 改写',
+        agentChipDraftTranslatePrompt: '请把这封草稿翻译或改写为地道、专业的商务英文（若原文为英文则译为自然流畅的商务中文），保持邮件礼仪与原意准确。',
+        agentChipDraftAttachments: '核对正文与附件',
+        agentChipDraftAttachmentsPrompt: '请读取这封草稿的附件内容，核对草稿正文里的数据、版本、标题及引用描述与附件是否完全一致。',
         settingsDefaultModel: 'AI 协作默认模型',
         defaultModelLabel: '默认模型',
         defaultModelFollowDsh: '跟随 DSH 全局默认',
@@ -1240,6 +1260,26 @@ window.__ModuleLoader__.load({
         agentChipHistoryPrompt: 'Look up earlier messages in this thread and from this sender to summarize the background context.',
         agentChipAttachments: 'Analyze attachments',
         agentChipAttachmentsPrompt: 'Read and analyze the attachments in this email, highlighting key points and details to watch.',
+        agentChipSentCheckProgress: 'Check reply & status',
+        agentChipSentCheckProgressPrompt: 'Look up the latest messages in this thread and with this recipient to check whether they replied, current progress, and any missed items.',
+        agentChipSentFollowUp: 'Draft follow-up',
+        agentChipSentFollowUpPrompt: 'Draft a polite, well-timed follow-up email based on what I sent and when it was sent.',
+        agentChipSentCommitments: 'Audit commitments',
+        agentChipSentCommitmentsPrompt: 'List all commitments, terms/quotes, deliverables, and key dates I stated in this sent email so I can track them.',
+        agentChipSentToTemplate: 'Save as template',
+        agentChipSentToTemplatePrompt: 'Distill this sent email into a reusable template with placeholders for variable fields, and save it as a template.',
+        agentChipSentAttachments: 'Review sent attachments',
+        agentChipSentAttachmentsPrompt: 'Read and summarize the key figures and points in the attachments I sent with this email for follow-up reference.',
+        agentChipDraftPolish: 'Polish & tune tone',
+        agentChipDraftPolishPrompt: 'Polish the wording, structure, and professional tone of this draft, highlight improvements, and provide a ready-to-send revision.',
+        agentChipDraftPrecheck: 'Pre-send check',
+        agentChipDraftPrecheckPrompt: 'Cross-check this draft against earlier messages in the thread for unanswered questions, date/number inconsistencies, missing mentioned attachments, or tone risks.',
+        agentChipDraftComplete: 'Complete draft',
+        agentChipDraftCompletePrompt: 'Expand and complete this unfinished draft or outline into a clear, ready-to-send email using the thread context.',
+        agentChipDraftTranslate: 'Translate / rewrite',
+        agentChipDraftTranslatePrompt: 'Translate or rewrite this draft into natural, idiomatic business English (or natural business Chinese if written in English) while preserving intent and etiquette.',
+        agentChipDraftAttachments: 'Check draft vs attachments',
+        agentChipDraftAttachmentsPrompt: 'Read the attachments on this draft and verify that all numbers, titles, versions, and references in the draft body match them.',
         settingsDefaultModel: 'Default AI model',
         defaultModelLabel: 'Default model',
         defaultModelFollowDsh: 'Follow DSH global default',
@@ -4453,10 +4493,50 @@ window.__ModuleLoader__.load({
       return text ? { label: text, prompt: text } : null
     }
 
-    /** 构造邮件 AI 协作快捷建议泡泡：总结邮件 · 生成回复 · 提取待办与时间 · 查历史往来（带附件时自动追加解析附件要点）。 */
-    function buildMailSuggestionChips(t, message, customChips) {
+    /** 发件箱/草稿箱优先以收件人首地址作为对手方邮箱，收件箱沿用发件人。 */
+    function extractMessageCounterpartyEmail(message, folderRole = '', fallbackEmail = '') {
+      if (folderRole === 'sent' || folderRole === 'drafts') {
+        const firstRecipient = String((message && message.toAddr) || '')
+          .split(',')[0]
+          .trim()
+        const toEmail = extractEmail(firstRecipient)
+        if (toEmail) return toEmail
+      }
+      return extractEmail((message && message.fromAddr) || fallbackEmail)
+    }
+
+    /** 构造邮件 AI 协作快捷建议泡泡：按分区（收件箱 / 发件箱 / 草稿箱）给出对应高频场景，带附件时自动追加附件核对/解析。 */
+    function buildMailSuggestionChips(t, message, customChips, folderRole = '') {
       if (Array.isArray(customChips) && customChips.length > 0) {
         return customChips.map(normalizeSuggestionChip).filter(Boolean)
+      }
+      const hasAttachments = Boolean(
+        message &&
+          ((Array.isArray(message.attachments) && message.attachments.length > 0) || Number(message.attachmentCount || 0) > 0),
+      )
+      if (folderRole === 'sent') {
+        const list = [
+          { label: t('agentChipSentCheckProgress'), prompt: t('agentChipSentCheckProgressPrompt') },
+          { label: t('agentChipSentFollowUp'), prompt: t('agentChipSentFollowUpPrompt') },
+          { label: t('agentChipSentCommitments'), prompt: t('agentChipSentCommitmentsPrompt') },
+          { label: t('agentChipSentToTemplate'), prompt: t('agentChipSentToTemplatePrompt') },
+        ]
+        if (hasAttachments) {
+          list.push({ label: t('agentChipSentAttachments'), prompt: t('agentChipSentAttachmentsPrompt') })
+        }
+        return list
+      }
+      if (folderRole === 'drafts') {
+        const list = [
+          { label: t('agentChipDraftPolish'), prompt: t('agentChipDraftPolishPrompt') },
+          { label: t('agentChipDraftPrecheck'), prompt: t('agentChipDraftPrecheckPrompt') },
+          { label: t('agentChipDraftComplete'), prompt: t('agentChipDraftCompletePrompt') },
+          { label: t('agentChipDraftTranslate'), prompt: t('agentChipDraftTranslatePrompt') },
+        ]
+        if (hasAttachments) {
+          list.push({ label: t('agentChipDraftAttachments'), prompt: t('agentChipDraftAttachmentsPrompt') })
+        }
+        return list
       }
       const list = [
         { label: t('agentChipSummarize'), prompt: t('agentChipSummarizePrompt') },
@@ -4464,10 +4544,6 @@ window.__ModuleLoader__.load({
         { label: t('agentChipActionItems'), prompt: t('agentChipActionItemsPrompt') },
         { label: t('agentChipHistory'), prompt: t('agentChipHistoryPrompt') },
       ]
-      const hasAttachments = Boolean(
-        message &&
-          ((Array.isArray(message.attachments) && message.attachments.length > 0) || Number(message.attachmentCount || 0) > 0),
-      )
       if (hasAttachments) {
         list.push({ label: t('agentChipAttachments'), prompt: t('agentChipAttachmentsPrompt') })
       }
@@ -4516,6 +4592,7 @@ window.__ModuleLoader__.load({
     function NativeMailAgentPane({
       t,
       message,
+      folderRole = '',
       contactEmail = '',
       contactName = '',
       contactNotes = '',
@@ -4539,7 +4616,7 @@ window.__ModuleLoader__.load({
       const nativeSlotCtx = React.useContext(NativeSlotContext)
       const modelCtx = React.useContext(ModelCatalogContext)
 
-      const senderEmail = extractEmail((message && message.fromAddr) || contactEmail)
+      const senderEmail = extractMessageCounterpartyEmail(message, folderRole, contactEmail)
       const messageKey = contextKey || (message && (message.id || message.messageId || message.subject)) || ''
       const effectiveAccountId = (message && message.accountId) || accountId || ''
       const pluginDefaultModel = React.useMemo(
@@ -4552,8 +4629,8 @@ window.__ModuleLoader__.load({
           ? message.attachments.length
           : Number((message && message.attachmentCount) || 0)
       const chips = React.useMemo(
-        () => buildMailSuggestionChips(t, message, customChips),
-        [customChips, t, message && message.id, messageAttachmentCount],
+        () => buildMailSuggestionChips(t, message, customChips, folderRole),
+        [customChips, folderRole, t, message && message.id, messageAttachmentCount],
       )
 
       const mailContextPayload = React.useMemo(() => {
@@ -4575,9 +4652,10 @@ window.__ModuleLoader__.load({
             templateBody: String(tpl.body || '').slice(0, 3000),
           }
         }
-        if (message && (message.id || message.subject || message.fromAddr)) {
+        if (message && (message.id || message.subject || message.fromAddr || message.toAddr)) {
           return {
             kind: 'message',
+            folderRole: folderRole || '',
             messageId: message.id || '',
             accountId: effectiveAccountId,
             subject: message.subject || '',
@@ -4598,6 +4676,7 @@ window.__ModuleLoader__.load({
         }
       }, [
         contextKind,
+        folderRole,
         kbItems,
         templateContext && templateContext.id,
         templateContext && templateContext.name,
@@ -4624,11 +4703,14 @@ window.__ModuleLoader__.load({
           const tplName = templateContext && templateContext.name ? `模板：${templateContext.name}` : '模板协作'
           return tplName.slice(0, 80)
         }
-        if (message && message.subject) return `邮件：${message.subject}`.slice(0, 80)
+        if (message && message.subject) {
+          const prefix = folderRole === 'drafts' ? '草稿' : folderRole === 'sent' ? '已发' : '邮件'
+          return `${prefix}：${message.subject}`.slice(0, 80)
+        }
         if (isNewContact) return '新建联系人'
         if (contactName || senderEmail) return `联系人：${contactName || senderEmail}`.slice(0, 80)
         return '邮件协作'
-      }, [contextKind, templateContext && templateContext.name, message && message.subject, isNewContact, contactName, senderEmail])
+      }, [contextKind, folderRole, templateContext && templateContext.name, message && message.subject, isNewContact, contactName, senderEmail])
 
       const [nativeTarget, setNativeTarget] = React.useState({ sessionId: '', ref: null, isBlank: false })
       const [nativeStatus, setNativeStatus] = React.useState({ hasSession: false, hasContent: false, running: false })
@@ -4859,6 +4941,7 @@ window.__ModuleLoader__.load({
         return h(BuiltInAgentMailComposer, {
           t,
           message,
+          folderRole,
           contactEmail,
           contextKey,
           accountId,
@@ -4905,6 +4988,7 @@ window.__ModuleLoader__.load({
       const builtInFallback = h(BuiltInAgentMailComposer, {
         t,
         message,
+        folderRole,
         contactEmail,
         contextKey,
         accountId,
@@ -5066,6 +5150,7 @@ window.__ModuleLoader__.load({
     function BuiltInAgentMailComposer({
       t,
       message,
+      folderRole = '',
       contactEmail = '',
       contextKey = '',
       accountId = '',
@@ -5094,7 +5179,7 @@ window.__ModuleLoader__.load({
         promptError: '',
         currentModel: null,
       })
-      const senderEmail = extractEmail((message && message.fromAddr) || contactEmail)
+      const senderEmail = extractMessageCounterpartyEmail(message, folderRole, contactEmail)
       const messageKey = contextKey || (message && (message.id || message.messageId || message.subject)) || ''
       const effectiveAccountId = (message && message.accountId) || accountId || ''
 
@@ -5387,7 +5472,7 @@ window.__ModuleLoader__.load({
 
       const hasFeedContent =
         chatState.items.length > 0 || Boolean(chatState.liveText) || chatState.activeTools.length > 0 || chatState.running || Boolean(chatState.promptError)
-      const chips = buildMailSuggestionChips(t, message, customChips)
+      const chips = buildMailSuggestionChips(t, message, customChips, folderRole)
 
       const onStatusChangeRef = React.useRef(onStatusChange)
       onStatusChangeRef.current = onStatusChange
@@ -6938,7 +7023,18 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function MessageDetail({ t, message, accountAddress, accountId = '', actions, agentChat, onAgentSend, agentBusy }) {
+    function MessageDetail({
+      t,
+      message,
+      accountAddress,
+      accountId = '',
+      actions,
+      agentChat,
+      folderRole = '',
+      agentStorageKey = 'agentSideInbox',
+      onAgentSend,
+      agentBusy,
+    }) {
       const hasHtml = Boolean(message && message.html && String(message.html).trim())
       const [agentOpen, setAgentOpen, toggleAgentOpen] = useAgentPaneOpen()
       const [agentStatus, setAgentStatus] = React.useState({ hasSession: false, hasContent: false, running: false })
@@ -7156,11 +7252,12 @@ window.__ModuleLoader__.load({
         h(AgentSplitPane, {
           t,
           open: agentOpen,
-          storageKey: 'agentSideInbox',
+          storageKey: agentStorageKey || 'agentSideInbox',
           main: readingNode,
           agent: h(AgentMailComposer, {
             t,
             message,
+            folderRole,
             accountId,
             onSend: onAgentSend,
             sending: agentBusy,
@@ -9565,6 +9662,8 @@ window.__ModuleLoader__.load({
       emptyHintKey,
       composeMode,
       agentChat,
+      folderRole = '',
+      agentStorageKey = '',
       onRefresh,
       syncTick = 0,
       accountId,
@@ -9574,12 +9673,14 @@ window.__ModuleLoader__.load({
       const effectiveAccountId = fixedAccountId || accountId || ''
       // 跟着账户栏或指定自定义文件夹所属账户走；否则退回第一个
       const account = (effectiveAccountId ? accounts.find((item) => item.id === effectiveAccountId) : null) || accounts[0] || null
+      const hostActions = React.useContext(HostActionsContext)
       const [folder, setFolder] = React.useState(() => exactFolder || null)
       const [messages, setMessages] = React.useState([])
       const [selectedId, setSelectedId] = React.useState(null)
       const [detail, setDetail] = React.useState(null)
       const [note, setNote] = React.useState(null)
       const [busy, setBusy] = React.useState(false)
+      const [agentBusy, setAgentBusy] = React.useState(false)
       const [compose, setCompose] = React.useState(null)
       const [loadingOlder, setLoadingOlder] = React.useState(false)
       const [pendingDelete, setPendingDelete] = React.useState(null)
@@ -9588,6 +9689,53 @@ window.__ModuleLoader__.load({
       const [bulkBusy, setBulkBusy] = React.useState(false)
       const selection = useSelection()
       const folders = useAccountFolders(effectiveAccountId || (account && account.id) || '', accounts)
+
+      /** 发件箱/草稿箱降级内联会话发送处理器（使用收件人作为对手方邮箱并注明分区身份）。 */
+      const startAgent = async (custom, options) => {
+        if (!detail || agentBusy) return { ok: false }
+        setAgentBusy(true)
+        try {
+          const triageToolHint =
+            status && status.toolMode === 'full' ? 'mail_triage_context' : 'mail_call({ action: "triage_context", params: { messageId } })'
+          const roleIntro =
+            folderRole === 'sent'
+              ? `请基于这封我已发出的邮件帮我处理（messageId: ${detail.id}，主题：${detail.subject || '(无主题)'}，收件人：${detail.toAddr || '未知'}）。`
+              : folderRole === 'drafts'
+                ? `请基于这封尚未发送的草稿帮我处理（messageId: ${detail.id}，主题：${detail.subject || '(无主题)'}，收件人：${detail.toAddr || '未填'}）。`
+                : `请基于这封邮件帮我处理（messageId: ${detail.id}，主题：${detail.subject || '(无主题)'}，发件人：${detail.fromAddr || '未知'}）。`
+          const base = [
+            roleIntro,
+            '',
+            `可按需先调用 ${triageToolHint} 拉取同线程、相关往来与附件上下文，再按下面的要求处理。`,
+          ].join('\n')
+          const isFollowUp = Boolean(options && options.isFollowUp && custom)
+          const prompt = isFollowUp ? custom : custom ? `${base}\n\n我的要求：${custom}` : base
+          const email = extractMessageCounterpartyEmail(detail, folderRole)
+          const targetAccountId = detail.accountId || effectiveAccountId || (account ? account.id : '') || ''
+          const title = email || detail.toAddr || detail.fromAddr || detail.subject || '邮件会话'
+          const send =
+            typeof hostActions.sendInlineAgentMessage === 'function'
+              ? hostActions.sendInlineAgentMessage
+              : hostActions.openAgentSession
+          const result = await send({
+            prompt,
+            email,
+            title,
+            messageId: isFollowUp ? '' : detail.id,
+            contextKey: detail.id,
+            sessionId: options && options.sessionId ? options.sessionId : '',
+            accountId: targetAccountId,
+            model: options && options.model ? options.model : null,
+          })
+          if (!result.ok) {
+            const fallback = await hostActions.fallbackToDraft(prompt, result.error)
+            setNote(`${fallback.opened ? t('todoSessionDraftOpened') : t('todoSessionFailed')}${fallback.message}`)
+          }
+          return result
+        } finally {
+          setAgentBusy(false)
+        }
+      }
 
       const bulkDelete = async () => {
         if (selection.count === 0 || bulkBusy) return
@@ -9920,6 +10068,10 @@ window.__ModuleLoader__.load({
               accountId: accountId || (account ? account.id : ''),
               actions: folderActions(detail),
               agentChat: agentChat === true,
+              folderRole,
+              agentStorageKey: agentStorageKey || 'agentSideInbox',
+              onAgentSend: agentChat === true ? startAgent : undefined,
+              agentBusy,
             }),
       })
       React.useEffect(() => {
@@ -9982,6 +10134,9 @@ window.__ModuleLoader__.load({
         titleKey: 'sent',
         emptyHintKey: 'sentEmptyHint',
         composeMode: 'reply',
+        agentChat: true,
+        folderRole: 'sent',
+        agentStorageKey: 'agentSideSent',
       })
     }
 
@@ -9999,6 +10154,9 @@ window.__ModuleLoader__.load({
         titleKey: 'drafts',
         emptyHintKey: 'sentEmptyHint',
         composeMode: 'send',
+        agentChat: true,
+        folderRole: 'drafts',
+        agentStorageKey: 'agentSideDrafts',
       })
     }
 
@@ -16046,6 +16204,7 @@ window.__ModuleLoader__.load({
         MailSuggestionDock,
         FixedMailChatView,
         buildMailSuggestionChips,
+        extractMessageCounterpartyEmail,
         normalizeSuggestionChip,
         TodoView,
         DraftsView,

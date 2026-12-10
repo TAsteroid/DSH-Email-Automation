@@ -16,7 +16,7 @@
  * 本机 HTTP 路由**不提供**批准/执行入口，否则 Agent 用命令行即可自我批准。
  */
 
-import { existsSync, readFileSync, unlinkSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { createAutoTriageSource } from './auto-triage.js'
 import { createCoreClient } from './core-client.js'
@@ -49,9 +49,14 @@ export function apply(ctx, config) {
   const python = resolvePython(config)
 
   // ctx.subprocess 要求显式 stdio；stdio 三个流都要 pipe，协议走 stdin/stdout
+  // 注意：Windows 进程会长期锁住自身 cwd 目录（导致 DSH 装/更新插件时触发 os error 32），
+  // 因此 cwd 必须设在 node_modules 之外的 dataDir，通过 PYTHONPATH 导入 coreDir 且禁用 .pyc 写入。
   const spawnCore = (spec) => {
+    if (!existsSync(coreDir)) {
+      throw new Error(`mail core directory does not exist: ${coreDir}`)
+    }
     if (spec?.cwd && !existsSync(spec.cwd)) {
-      throw new Error(`mail core directory does not exist: ${spec.cwd}`)
+      mkdirSync(spec.cwd, { recursive: true })
     }
     return ctx.subprocess.spawn({
       ...spec,
@@ -83,9 +88,14 @@ export function apply(ctx, config) {
   // 仅传入必需增量环境变量，保留 ctx.subprocess 的 scrubbedParentEnv 凭据清洗边界
   const coreOptions = () => ({
     spawn: spawnCore,
-    argv: [python, '-m', 'mail_core', '--data-dir', dataDir],
-    cwd: coreDir,
-    env: { PYTHONUNBUFFERED: '1', MAIL_CORE_DATA_DIR: dataDir },
+    argv: [python, '-B', '-m', 'mail_core', '--data-dir', dataDir],
+    cwd: dataDir,
+    env: {
+      PYTHONUNBUFFERED: '1',
+      PYTHONDONTWRITEBYTECODE: '1',
+      PYTHONPATH: coreDir,
+      MAIL_CORE_DATA_DIR: dataDir,
+    },
     log,
     onEvent(event) {
       lastCoreEvent = event
@@ -185,6 +195,8 @@ export function apply(ctx, config) {
     }
     const rawKind = typeof payload?.kind === 'string' ? payload.kind.trim() : ''
     const kind = ['contact', 'knowledge', 'template'].includes(rawKind) ? rawKind : 'message'
+    const rawFolderRole = typeof payload?.folderRole === 'string' ? payload.folderRole.trim().toLowerCase() : ''
+    const folderRole = ['inbox', 'sent', 'drafts'].includes(rawFolderRole) ? rawFolderRole : ''
     const kbItems = Array.isArray(payload?.kbItems)
       ? payload.kbItems.slice(0, 30).map((item) => ({
           kind: item?.kind === 'summary' ? 'summary' : 'attachment',
@@ -199,6 +211,7 @@ export function apply(ctx, config) {
     const entry = {
       sessionId,
       kind,
+      folderRole,
       messageId: clampText(payload?.messageId, 200),
       accountId: clampText(payload?.accountId, 200),
       subject: clampText(payload?.subject, 500),
@@ -224,7 +237,7 @@ export function apply(ctx, config) {
       if (oldest === undefined) break
       sessionContexts.delete(oldest)
     }
-    return { sessionId, active: true, kind, updatedAt: entry.updatedAt }
+    return { sessionId, active: true, kind, folderRole, updatedAt: entry.updatedAt }
   }
   const toolMode = config?.toolMode === 'full' ? 'full' : 'compact'
   const toolRef = (action) => (toolMode === 'full' ? `\`mail_${action}\`` : `\`mail_call({ action: "${action}", ... })\``)
@@ -302,6 +315,42 @@ export function apply(ctx, config) {
       lines.push(
         '',
         `When the user refers to "this contact" or asks about history, drafting an email, updating details, or follow-ups, use this contact directly and call ${toolRef('search')}, ${toolRef('messages')}, or ${toolRef('contact_save')} as needed${compactTip}.`,
+      )
+      return lines.join('\n')
+    }
+    if (entry.folderRole === 'sent') {
+      const lines = [
+        '[DSH Mail Active Sent Email Context]',
+        'The user is viewing an email THEY ALREADY SENT (in the Sent folder) and collaborating with you in DSH Mail. Note that `to` is the recipient/counterparty and `from` is the user:',
+      ]
+      if (entry.messageId) lines.push(`- messageId: ${entry.messageId}`)
+      if (entry.accountId) lines.push(`- accountId: ${entry.accountId}`)
+      if (entry.subject) lines.push(`- subject: ${entry.subject}`)
+      if (entry.fromAddr) lines.push(`- from (user): ${entry.fromAddr}`)
+      if (entry.toAddr) lines.push(`- to (recipient): ${entry.toAddr}`)
+      if (entry.date) lines.push(`- sentAt: ${entry.date}`)
+      if (entry.snippet) lines.push('', 'Excerpt:', entry.snippet)
+      lines.push(
+        '',
+        `Help the user check whether the recipient has replied (via ${toolRef('triage_context')} / ${toolRef('thread')} / ${toolRef('search')}), draft a polite follow-up, audit commitments & dates made in this sent message, review sent attachments, or save reusable patterns as a template via ${toolRef('template_save')}${compactTip}.`,
+      )
+      return lines.join('\n')
+    }
+    if (entry.folderRole === 'drafts') {
+      const lines = [
+        '[DSH Mail Active Draft Email Context]',
+        'The user is reviewing an UNSENT DRAFT (in the Drafts folder) and collaborating with you in DSH Mail. Note that `to` is the intended recipient and this email has NOT been sent yet:',
+      ]
+      if (entry.messageId) lines.push(`- messageId: ${entry.messageId}`)
+      if (entry.accountId) lines.push(`- accountId: ${entry.accountId}`)
+      if (entry.subject) lines.push(`- subject: ${entry.subject}`)
+      if (entry.fromAddr) lines.push(`- from (user): ${entry.fromAddr}`)
+      if (entry.toAddr) lines.push(`- to (intended recipient): ${entry.toAddr}`)
+      if (entry.date) lines.push(`- savedAt: ${entry.date}`)
+      if (entry.snippet) lines.push('', 'Draft excerpt:', entry.snippet)
+      lines.push(
+        '',
+        `Help the user polish wording/tone, run a pre-send check against earlier messages in the thread (via ${toolRef('triage_context')} / ${toolRef('search')}), complete unfinished sections, translate, or check consistency with attachments. You can save an updated draft via ${toolRef('draft_save')} (and only send via \`mail_send_draft\`, which always asks the user for approval)${compactTip}.`,
       )
       return lines.join('\n')
     }

@@ -1200,6 +1200,108 @@ function runRealReactPass() {
 
     const sentMarkup = renderToStaticMarkup(h(views.SentView, { t, status: statusPayload }))
     check(sentMarkup.includes('t:mail.sent'), '[真实渲染] 发件箱页应渲染')
+    const draftsMailMarkup = renderToStaticMarkup(h(views.DraftsMailView, { t, status: statusPayload }))
+    check(draftsMailMarkup.includes('t:mail.drafts'), '[真实渲染] 草稿箱页应渲染')
+
+    // 发件箱 / 草稿箱专属悬浮泡泡与对手方邮箱解析
+    const sentChipsPlain = views.buildMailSuggestionChips(t, { id: 's1', attachmentCount: 0 }, null, 'sent')
+    const sentChipsAttach = views.buildMailSuggestionChips(t, { id: 's2', attachmentCount: 1 }, null, 'sent')
+    check(
+      sentChipsPlain.length === 4 &&
+        sentChipsPlain.map((c) => c.label).includes('t:mail.agentChipSentCheckProgress') &&
+        sentChipsPlain.map((c) => c.label).includes('t:mail.agentChipSentFollowUp') &&
+        sentChipsPlain.map((c) => c.label).includes('t:mail.agentChipSentCommitments') &&
+        sentChipsPlain.map((c) => c.label).includes('t:mail.agentChipSentToTemplate'),
+      '[AI泡泡-发件箱] 无附件时应返回 4 个发件箱专属建议泡泡',
+    )
+    check(
+      sentChipsAttach.length === 5 && sentChipsAttach[4].label === 't:mail.agentChipSentAttachments',
+      '[AI泡泡-发件箱] 带附件时应自动追加「核对附件要点」泡泡',
+    )
+
+    const draftChipsPlain = views.buildMailSuggestionChips(t, { id: 'd1', attachmentCount: 0 }, null, 'drafts')
+    const draftChipsAttach = views.buildMailSuggestionChips(t, { id: 'd2', attachments: [{ id: 'a1' }] }, null, 'drafts')
+    check(
+      draftChipsPlain.length === 4 &&
+        draftChipsPlain.map((c) => c.label).includes('t:mail.agentChipDraftPolish') &&
+        draftChipsPlain.map((c) => c.label).includes('t:mail.agentChipDraftPrecheck') &&
+        draftChipsPlain.map((c) => c.label).includes('t:mail.agentChipDraftComplete') &&
+        draftChipsPlain.map((c) => c.label).includes('t:mail.agentChipDraftTranslate'),
+      '[AI泡泡-草稿箱] 无附件时应返回 4 个草稿箱专属建议泡泡',
+    )
+    check(
+      draftChipsAttach.length === 5 && draftChipsAttach[4].label === 't:mail.agentChipDraftAttachments',
+      '[AI泡泡-草稿箱] 带附件时应自动追加「核对正文与附件」泡泡',
+    )
+
+    check(
+      views.extractMessageCounterpartyEmail(
+        { fromAddr: 'Me <me@example.com>', toAddr: 'Client A <client@example.org>, CC <cc@example.org>' },
+        'sent',
+      ) === 'client@example.org' &&
+        views.extractMessageCounterpartyEmail(
+          { fromAddr: 'Me <me@example.com>', toAddr: '' },
+          'drafts',
+        ) === 'me@example.com' &&
+        views.extractMessageCounterpartyEmail(
+          { fromAddr: 'Vendor <vendor@example.net>', toAddr: 'Me <me@example.com>' },
+          'inbox',
+        ) === 'vendor@example.net',
+      '[AI上下文] 发件箱/草稿箱应优先提取收件人首地址作为对手方邮箱，收件箱仍取发件人',
+    )
+
+    const sentDetailMarkup = renderToStaticMarkup(
+      h(views.MessageDetail, {
+        t,
+        message: {
+          id: 'sent_m1',
+          subject: 'Proposal Sent',
+          fromAddr: 'me@example.com',
+          toAddr: 'partner@example.org',
+          date: '2026-12-08',
+          text: 'Sent body',
+          attachmentCount: 1,
+        },
+        accountAddress: 'me@example.com',
+        accountId: 'a1',
+        agentChat: true,
+        folderRole: 'sent',
+        agentStorageKey: 'agentSideSent',
+      }),
+    )
+    check(
+      sentDetailMarkup.includes('t:mail.agentChipSentCheckProgress') &&
+        sentDetailMarkup.includes('t:mail.agentChipSentFollowUp') &&
+        sentDetailMarkup.includes('t:mail.agentChipSentAttachments') &&
+        !sentDetailMarkup.includes('t:mail.agentChipDraftReply'),
+      '[真实渲染-发件箱AI] MessageDetail(folderRole=sent) 应渲染发件箱专属悬浮泡泡而非收件箱回复泡泡',
+    )
+
+    const draftDetailMarkup = renderToStaticMarkup(
+      h(views.MessageDetail, {
+        t,
+        message: {
+          id: 'draft_m1',
+          subject: 'Draft Follow-up',
+          fromAddr: 'me@example.com',
+          toAddr: 'buyer@example.org',
+          date: '2026-12-09',
+          text: 'Draft outline',
+        },
+        accountAddress: 'me@example.com',
+        accountId: 'a1',
+        agentChat: true,
+        folderRole: 'drafts',
+        agentStorageKey: 'agentSideDrafts',
+      }),
+    )
+    check(
+      draftDetailMarkup.includes('t:mail.agentChipDraftPolish') &&
+        draftDetailMarkup.includes('t:mail.agentChipDraftPrecheck') &&
+        draftDetailMarkup.includes('t:mail.agentChipDraftComplete') &&
+        !draftDetailMarkup.includes('t:mail.agentChipSummarize'),
+      '[真实渲染-草稿箱AI] MessageDetail(folderRole=drafts) 应渲染草稿箱专属悬浮泡泡而非收件箱总结泡泡',
+    )
 
     check(pageMarkup.indexOf('t:mail.todo') < 0, '[真实渲染] 侧栏待跟进页签应已移除')
     check(pageMarkup.includes('t:mail.searchPlaceholder'), '[真实渲染] 顶栏应有搜索框')
