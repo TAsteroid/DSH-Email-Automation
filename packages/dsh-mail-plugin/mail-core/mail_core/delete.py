@@ -43,13 +43,26 @@ _IMAP_FAILURES = (imaplib.IMAP4.error, OSError, ssl.SSLError, ValueError)
 
 
 def find_trash_folder(folders: Iterable[dict]) -> Optional[str]:
-    """Return the first cached folder whose name looks like a Trash folder.
+    """Return the first cached Trash folder, preferring RFC 6154 ``\\Trash``.
 
-    The comparison is deliberately loose: servers call it ``Trash``,
-    ``Deleted Messages``, ``[Gmail]/Trash`` or ``已删除``, and the pattern the
-    UI agreed on is ``deleted|trash|已删除|废纸``.
+    Checking the ``\\Trash`` special-use flag first handles localized Gmail
+    names (such as ``[Gmail]/Bin`` or ``[Gmail]/已删除邮件``) as well as
+    Microsoft Graph folders; regex matching on the decoded name remains as a
+    fallback for servers that do not advertise special-use flags.
     """
-    for folder in folders or []:
+    folder_list = list(folders or [])
+    for folder in folder_list:
+        flags = [str(flag).lower() for flag in (folder.get("flags") or [])]
+        if "\\noselect" in flags:
+            continue
+        if any(flag == "\\trash" or flag.endswith("trash") for flag in flags):
+            name = str(folder.get("name") or "")
+            if name:
+                return name
+    for folder in folder_list:
+        flags = [str(flag).lower() for flag in (folder.get("flags") or [])]
+        if "\\noselect" in flags:
+            continue
         name = str(folder.get("name") or "")
         if name and TRASH_PATTERN.search(name):
             return name
@@ -262,7 +275,12 @@ def delete_imap(
             account["imapSecurity"],
         )
         try:
-            connection.login(account["username"], password)
+            imap_client.login_connection(
+                connection,
+                account["username"],
+                password,
+                auth_type=str(account.get("authType") or "password"),
+            )
         except _IMAP_FAILURES as exc:
             raise imap_client.ImapError(
                 f"login failed: {_redact(exc, password)}"
@@ -328,7 +346,12 @@ def restore_imap(
             account["imapSecurity"],
         )
         try:
-            connection.login(account["username"], password)
+            imap_client.login_connection(
+                connection,
+                account["username"],
+                password,
+                auth_type=str(account.get("authType") or "password"),
+            )
         except _IMAP_FAILURES as exc:
             raise imap_client.ImapError(
                 f"login failed: {_redact(exc, password)}"

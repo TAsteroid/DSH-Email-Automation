@@ -73,6 +73,7 @@ class IdleWorker(threading.Thread):
         password: str,
         on_new_mail: Callable[[str], None],
         on_reconnect: Callable[[str], None] | None = None,
+        credential_provider: Callable[[], tuple[str, str]] | None = None,
         idle_timeout: float = IDLE_TIMEOUT,
         backoff_initial: float = BACKOFF_INITIAL,
         backoff_max: float = BACKOFF_MAX,
@@ -81,6 +82,7 @@ class IdleWorker(threading.Thread):
         self.account = dict(account)
         self.account_id = str(account["id"])
         self.password = password
+        self._credential_provider = credential_provider
         self._on_new_mail = on_new_mail
         self._on_reconnect = on_reconnect
         self._idle_timeout = float(idle_timeout)
@@ -137,6 +139,18 @@ class IdleWorker(threading.Thread):
 
     # -- thread body -------------------------------------------------------
 
+    def _resolve_credential(self) -> tuple[str, str]:
+        if self._credential_provider is not None:
+            try:
+                auth_type, secret = self._credential_provider()
+                self.password = secret
+                return str(auth_type or "password"), secret
+            except MailCoreError as exc:
+                if exc.code in ("AUTH_EXPIRED", "CREDENTIAL_MISSING"):
+                    raise _AuthFailed(exc.message) from None
+                raise
+        return str(self.account.get("authType") or "password"), self.password
+
     def run(self) -> None:
         backoff = self._backoff_initial
         auth_failed = False
@@ -144,6 +158,7 @@ class IdleWorker(threading.Thread):
             connection = None
             try:
                 self._state = "connecting"
+                auth_type, secret = self._resolve_credential()
                 connection = imap_client.connect(
                     self.account["imapHost"],
                     int(self.account["imapPort"]),
@@ -152,8 +167,11 @@ class IdleWorker(threading.Thread):
                 with self._connection_lock:
                     self._connection = connection
                 try:
-                    connection.login(
-                        self.account["username"], self.password
+                    imap_client.login_connection(
+                        connection,
+                        self.account["username"],
+                        secret,
+                        auth_type=auth_type,
                     )
                 except _IMAP_FAILURES as exc:
                     message = self._redact(exc)

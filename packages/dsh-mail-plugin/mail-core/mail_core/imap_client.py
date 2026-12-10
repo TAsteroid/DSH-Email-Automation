@@ -169,6 +169,24 @@ def connect(
         raise ImapError(f"connect to {host}:{port} failed: {exc}") from None
 
 
+def login_connection(
+    connection,
+    username: str,
+    secret: str,
+    *,
+    auth_type: str = "password",
+) -> None:
+    """Authenticate an open IMAP connection via ``LOGIN`` or ``XOAUTH2``."""
+    mode = str(auth_type or "password").strip().lower()
+    if mode == "oauth2":
+        from . import oauth as _oauth
+
+        xoauth2_bytes = _oauth.build_xoauth2_string(username, secret).encode("utf-8")
+        connection.authenticate("XOAUTH2", lambda _challenge: xoauth2_bytes)
+        return
+    connection.login(username, secret)
+
+
 def test_connection(
     host: str,
     port: int,
@@ -176,6 +194,7 @@ def test_connection(
     username: str,
     password: str,
     *,
+    auth_type: str = "password",
     timeout: float = DEFAULT_TIMEOUT,
 ) -> list[dict]:
     """Log in to an IMAP server and return its folder list.
@@ -192,7 +211,7 @@ def test_connection(
     try:
         connection = _connect(host, int(port), security, timeout)
         try:
-            connection.login(username, password)
+            login_connection(connection, username, password, auth_type=auth_type)
         except (imaplib.IMAP4.error, OSError) as exc:
             raise ImapError(f"login failed: {_redact(_decode(str(exc)), password)}") from None
 

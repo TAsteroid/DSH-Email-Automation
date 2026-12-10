@@ -599,7 +599,12 @@ def _open_imap_session(account: dict, password: str):
         account["imapSecurity"],
     )
     try:
-        connection.login(account["username"], password)
+        imap_client.login_connection(
+            connection,
+            account["username"],
+            password,
+            auth_type=str(account.get("authType") or "password"),
+        )
     except _IMAP_FAILURES as exc:
         try:
             connection.logout()
@@ -1408,7 +1413,12 @@ def _backfill_attachments_imap(
             account["imapSecurity"],
         )
         try:
-            connection.login(account["username"], password)
+            imap_client.login_connection(
+                connection,
+                account["username"],
+                password,
+                auth_type=str(account.get("authType") or "password"),
+            )
         except _IMAP_FAILURES as exc:
             raise imap_client.ImapError(
                 f"login failed: {_redact(exc, password)}"
@@ -1603,7 +1613,12 @@ def mark_read_remote(
             account["imapSecurity"],
         )
         try:
-            connection.login(account["username"], password)
+            imap_client.login_connection(
+                connection,
+                account["username"],
+                password,
+                auth_type=str(account.get("authType") or "password"),
+            )
         except _IMAP_FAILURES as exc:
             raise imap_client.ImapError(
                 f"login failed: {_redact(exc, password)}"
@@ -1647,7 +1662,12 @@ def _imap_session(account: dict, password: str):
         account["imapSecurity"],
     )
     try:
-        connection.login(account["username"], password)
+        imap_client.login_connection(
+            connection,
+            account["username"],
+            password,
+            auth_type=str(account.get("authType") or "password"),
+        )
     except _IMAP_FAILURES as exc:
         try:
             connection.logout()

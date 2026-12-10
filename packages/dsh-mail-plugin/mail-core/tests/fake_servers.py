@@ -352,6 +352,24 @@ class FakeSmtpServer(_LoopbackServer):
             )
             self.logins.append((username, password))
             self._reply(connection, "235 2.7.0 Authentication successful")
+        elif mechanism == "XOAUTH2":
+            if not initial:
+                self._reply(connection, "334 ")
+                initial = stream.readline().decode("ascii", "replace").strip()
+            decoded = _b64_text(initial)
+            username, token = "", ""
+            for part in decoded.split("\x01"):
+                if part.startswith("user="):
+                    username = part[5:]
+                elif part.startswith("auth=Bearer "):
+                    token = part[12:]
+            self.logins.append((username, token))
+            if getattr(self, "reject_xoauth2", False):
+                self._reply(connection, "334 eyJzdGF0dXMiOiI0MDAifQ==")
+                stream.readline()
+                self._reply(connection, "535 5.7.8 Invalid XOAUTH2 credentials")
+            else:
+                self._reply(connection, "235 2.7.0 Authentication successful")
         else:
             self._reply(connection, "504 Unrecognized authentication type")
 
@@ -389,7 +407,7 @@ class FakeSmtpServer(_LoopbackServer):
                             connection,
                             "250-fake\r\n"
                             "250-SIZE 1048576\r\n"
-                            "250-AUTH PLAIN LOGIN\r\n"
+                            "250-AUTH PLAIN LOGIN XOAUTH2\r\n"
                             "250 8BITMIME\r\n",
                         )
                     else:
@@ -627,7 +645,7 @@ class FakeImapServer(_LoopbackServer):
                 arguments = arguments.strip()
 
                 if command == "CAPABILITY":
-                    capabilities = "IMAP4rev1 UIDPLUS"
+                    capabilities = "IMAP4rev1 UIDPLUS AUTH=XOAUTH2"
                     if self.support_move:
                         capabilities += " MOVE"
                     self._send(
@@ -647,6 +665,28 @@ class FakeImapServer(_LoopbackServer):
                         )
                     else:
                         self._ok(connection, tag, "LOGIN completed")
+                elif command == "AUTHENTICATE":
+                    mech = arguments.split()[0].upper() if arguments else ""
+                    if mech != "XOAUTH2":
+                        self._send(connection, f"{tag} NO unsupported mechanism\r\n")
+                        continue
+                    self._send(connection, b"+ \r\n")
+                    raw_b64 = stream.readline().decode("ascii", "replace").strip()
+                    decoded = _b64_text(raw_b64)
+                    username, token = "", ""
+                    for part in decoded.split("\x01"):
+                        if part.startswith("user="):
+                            username = part[5:]
+                        elif part.startswith("auth=Bearer "):
+                            token = part[12:]
+                    self.logins.append((username, token))
+                    if self.reject_login:
+                        self._send(
+                            connection,
+                            f"{tag} NO AUTHENTICATIONFAILED XOAUTH2 failed\r\n",
+                        )
+                    else:
+                        self._ok(connection, tag, "AUTHENTICATE completed")
                 elif command in ("SELECT", "EXAMINE"):
                     mailbox = _imap_tokens(arguments)
                     name = mailbox[0] if mailbox else ""
