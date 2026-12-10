@@ -168,6 +168,14 @@ function handleMethod(method, params) {
   if (method === 'contact.list') {
     return { contacts: [{ id: 'con_1', name: '张三', email: 'z@b.com', phone: '', company: 'CBE', title: '', notes: '', groupId: '' }] }
   }
+  if (method === 'contact.suggest') {
+    return {
+      items: [
+        { email: 'z@b.com', name: '张三', company: 'CBE', groupName: 'VIP客户', source: 'contact', lastDate: '' },
+        { email: 'history@partner.org', name: 'Partner', company: '', groupName: '', source: 'history', lastDate: '2026-12-09T10:00:00Z' },
+      ],
+    }
+  }
   if (method === 'contact.add') return { id: params.id || 'con_new', updated: Boolean(params.id) }
   if (method === 'contact.update') return { updated: true }
   if (method === 'contact.remove') return { removed: true }
@@ -824,6 +832,24 @@ if (contactsRoute && contactsRoute.body) {
   const parsed = JSON.parse(contactsRoute.body)
   check(parsed.value.contacts.length === 1 && parsed.value.contacts[0].name === '张三', 'contacts 应返回联系人')
 }
+
+const suggestRoute = await invoke('/api/dsh-mail/contacts/suggest', {
+  method: 'POST',
+  body: JSON.stringify({ query: 'z', accountId: 'acc_1', limit: 10 }),
+})
+check(suggestRoute && suggestRoute.status === 200, `contacts/suggest 应 200，实际 ${suggestRoute && suggestRoute.status}`)
+if (suggestRoute && suggestRoute.body) {
+  const parsed = JSON.parse(suggestRoute.body)
+  check(
+    Array.isArray(parsed.value.items) && parsed.value.items.length === 2 && parsed.value.items[1].source === 'history',
+    'contacts/suggest 应返回合并通讯录与历史往来的联想列表',
+  )
+}
+const suggestBadLimit = await invoke('/api/dsh-mail/contacts/suggest', {
+  method: 'POST',
+  body: JSON.stringify({ query: 'a', limit: 999 }),
+})
+check(suggestBadLimit && suggestBadLimit.status === 400, `contacts/suggest 非法 limit 应 400，实际 ${suggestBadLimit && suggestBadLimit.status}`)
 
 const contactAddNoName = await invoke('/api/dsh-mail/contacts/add', {
   method: 'POST',

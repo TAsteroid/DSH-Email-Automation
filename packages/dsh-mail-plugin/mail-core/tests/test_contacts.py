@@ -141,6 +141,68 @@ class ContactTests(unittest.TestCase):
             self._dispatch("contact.add", {"name": "张三", "email": 42})
         self.assertEqual(context.exception.code, "BAD_REQUEST")
 
+    def test_suggest_merges_contacts_and_history_and_excludes_blacklist(self):
+        grp = self._dispatch("contactGroup.create", {"name": "客户"})["group"]
+        self._add(name="All Team", email="share@example.com", groupId=grp["id"])
+        self._add(name="Blocked Allen", email="blocked.allen@example.com", groupId="__blacklist__")
+        self.service.store.add_account(
+            account_id="acc_1",
+            address="me@example.com",
+            display_name="Me",
+            imap_host="imap.example.com",
+            imap_port=993,
+            imap_security="ssl",
+            username="me@example.com",
+        )
+        self.service.store.insert_message(
+            account_id="acc_1",
+            folder="INBOX",
+            uidvalidity=1,
+            uid=1,
+            message_id="<m1@example.com>",
+            subject="Hello",
+            from_addr="All Team <share@example.com>",
+            to_addr="me@example.com",
+            cc_addr="Jason Allen <jason.allen@partner.org>, blocked.allen@example.com",
+            date="2026-12-09T10:00:00Z",
+            snippet="hi",
+            body_text="hi",
+            body_html="",
+            seen=True,
+        )
+        self.service.store.insert_message(
+            account_id="acc_1",
+            folder="Sent",
+            uidvalidity=1,
+            uid=2,
+            message_id="<m2@example.com>",
+            subject="Follow up",
+            from_addr="me@example.com",
+            to_addr="Amr Allam <amr.allam@client.com>",
+            cc_addr="",
+            date="2026-12-10T10:00:00Z",
+            snippet="hi",
+            body_text="hi",
+            body_html="",
+            seen=True,
+        )
+
+        res = self._dispatch("contact.suggest", {"query": "all", "accountId": "acc_1"})
+        items = res["items"]
+        emails = [it["email"].lower() for it in items]
+        self.assertNotIn("blocked.allen@example.com", emails)
+        # Contact with prefix match ("All Team") ranks first and retains groupName + source="contact"
+        self.assertEqual(items[0]["email"], "share@example.com")
+        self.assertEqual(items[0]["source"], "contact")
+        self.assertEqual(items[0]["groupName"], "客户")
+        # History-only matches appear with source="history" and deduplicated
+        self.assertIn("amr.allam@client.com", emails)
+        self.assertIn("jason.allen@partner.org", emails)
+        self.assertEqual(len(emails), len(set(emails)))
+        history_map = {it["email"].lower(): it for it in items}
+        self.assertEqual(history_map["amr.allam@client.com"]["source"], "history")
+        self.assertEqual(history_map["amr.allam@client.com"]["name"], "Amr Allam")
+
 
 class TemplateTests(unittest.TestCase):
     def setUp(self):

@@ -467,6 +467,19 @@ export function registerMailRoutes({
 
     route('/contacts', async () => requireCoreResult(await callCore('contact.list', {})))
 
+    route('/contacts/suggest', async (body) => {
+      const params = {
+        query: typeof body.query === 'string' ? body.query.trim() : '',
+      }
+      if (typeof body.accountId === 'string' && body.accountId.trim()) params.accountId = body.accountId.trim()
+      if (body.limit !== undefined) {
+        const limit = Number(body.limit)
+        if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new Error('limit must be 1..50')
+        params.limit = limit
+      }
+      return requireCoreResult(await callCore('contact.suggest', params))
+    })
+
     route('/contacts/add', async (body) => {
       const name = requireText(body.name, 'name')
       const params = {
