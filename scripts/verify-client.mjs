@@ -175,8 +175,8 @@ function findButtonByText(node, label) {
 const flush = () => new Promise((resolve) => setImmediate(resolve))
 
 const statusPayload = {
-  plugin: 'dsh-mail-plugin',
-  version: '0.1.0',
+  plugin: 'dsh-email-plugin',
+  version: '0.5.3',
   phase: 'phase1',
   startedAt: '2026-11-04T11:44:48.184Z',
   syncIntervalMs: 300000,
@@ -207,20 +207,19 @@ globalThis.fetch = async (url, init) => {
 
 const t = (key) => `t:mail.${key}`
 
-async function runShimPass() {
+/** 轻量 hooks 运行时仅覆盖真实 SSR 无法驱动的交互流转（effect 拉取、多选操作、角标同步、移动工具条、超时防清空）。 */
+async function runInteractivePass() {
   const dictionaries = []
   const registrations = []
-  const { id, module } = loadClient((name) => {
+  const { module } = loadClient((name) => {
     if (name === 'react') return reactShim
     throw new Error(`未预期的外部模块: ${name}`)
   })
   module.apply(makeFakeCtx(dictionaries, registrations))
-  const { main } = checkRegistrations(id, module, dictionaries, registrations)
+  const main = registrations.find((entry) => entry.options.name === 'main')
   const Panel = main.component
 
   let tree = render(reactShim.createElement(Panel, { t }))
-  check(texts(tree).includes('t:mail.loading'), '首屏应显示加载态')
-
   for (let pass = 0; pass < 8 && (pendingEffects.length > 0 || dirty); pass += 1) {
     for (const effect of pendingEffects.splice(0)) {
       try {
@@ -234,11 +233,6 @@ async function runShimPass() {
     tree = render(reactShim.createElement(Panel, { t }))
   }
 
-  const loaded = texts(tree)
-  check(loaded.includes('t:mail.noMessages'), '状态回来后应收件箱空状态')
-  check(loaded.includes('t:mail.selectMessage'), '状态回来后应显示右侧占位')
-  check(!loaded.includes('t:mail.loading'), '加载态没有被状态替换')
-
   const inboxCall = fetchCalls.find((entry) => entry.url.includes('/messages'))
   check(Boolean(inboxCall), '收件箱应请求 /messages')
   check(
@@ -246,6 +240,7 @@ async function runShimPass() {
     '收件箱请求必须限定 folder=INBOX（不带会把已发送也列出来）',
   )
 
+  // 交互切 tab：点击设置并切到「系统状态」子分类
   const settingsButton = findButtonByText(tree, 't:mail.settings')
   check(Boolean(settingsButton), '找不到设置 tab 按钮')
   if (settingsButton) {
@@ -255,18 +250,13 @@ async function runShimPass() {
       await flush()
       tree = render(reactShim.createElement(Panel, { t }))
     }
-    const generalTexts = texts(tree)
-    check(generalTexts.includes('t:mail.settingsCatGeneral') && generalTexts.includes('t:mail.settingsCatStatus'), '设置页应渲染 5 分类左侧导航')
     const statusCatBtn = findButtonByText(tree, 't:mail.settingsCatStatus')
     check(Boolean(statusCatBtn), '设置页应能找到「系统状态」分类按钮')
     if (statusCatBtn) {
       statusCatBtn.props.onClick()
       tree = render(reactShim.createElement(Panel, { t }))
+      check(texts(tree).includes('C:\\data\\mail.db'), '设置页切到系统状态后应回显真实 db 路径')
     }
-    const settings = texts(tree)
-    check(settings.includes('t:mail.coreDb'), '设置页应显示数据库行')
-    check(settings.includes('t:mail.settingsCredsValue'), '设置页应显示凭据存储说明')
-    check(settings.includes('C:\\data\\mail.db'), '设置页应回显真实 db 路径')
   }
 
   // 回归测试：待跟进多选点击「已处理」（含仅由待处理附件带入的事项）必须同时调用 /todo/set 与 /attachments/dismiss
@@ -2911,7 +2901,7 @@ async function runNativeConversationPass() {
   }
 }
 
-await runShimPass()
+await runInteractivePass()
 runRealReactPass()
 await runInlineAgentPass()
 await runNativeConversationPass()
@@ -2924,5 +2914,5 @@ if (failures.length > 0) {
 
 const reactVersion = React.version
 console.log('OK')
-console.log(`  shim 遍: 加载态 → 收件箱 → 设置页`)
+console.log(`  交互状态流转遍: 收件箱拉取 / 设置分类切换 / 待跟进批量已处理 / 未读角标同步 / 移动工具条 / 504 防清空`)
 console.log(`  真实 React 遍: ${reactVersion}，覆盖 面板/收件箱（空/有账户）/设置页/空态/图标/内联 Agent 对话/DSH 原生嵌入式对话`)

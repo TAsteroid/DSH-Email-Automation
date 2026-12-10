@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import shutil
 import sqlite3
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -21,6 +22,7 @@ OLD_SCHEMA = max(1, store.SCHEMA_VERSION - 1)
 def _make_source_db(path: Path, *, version: int = 3) -> None:
     connection = sqlite3.connect(str(path))
     try:
+        connection.execute("PRAGMA synchronous = OFF")
         connection.execute(
             "CREATE TABLE accounts (id TEXT PRIMARY KEY, address TEXT NOT NULL)"
         )
@@ -37,6 +39,7 @@ def _make_schema_at(path: Path, version: int) -> None:
     """Build a real database that stops exactly at ``version``."""
     connection = sqlite3.connect(str(path))
     try:
+        connection.execute("PRAGMA synchronous = OFF")
         for target in range(1, version + 1):
             migration = store.MIGRATIONS[target]
             if callable(migration):
@@ -177,14 +180,27 @@ class BackupFileTests(unittest.TestCase):
 
 
 class StartupBackupTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls._template_tmp = workspace_temporary_directory()
+        cls._old_schema_template = Path(cls._template_tmp.name) / "old-schema.db"
+        _make_schema_at(cls._old_schema_template, OLD_SCHEMA)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._template_tmp.cleanup()
+
     def setUp(self):
         self._tmp = workspace_temporary_directory()
         self.addCleanup(self._tmp.cleanup)
         self.data_dir = Path(self._tmp.name)
         self.db_path = self.data_dir / "mail.db"
 
+    def _copy_old_schema(self) -> None:
+        shutil.copy2(self._old_schema_template, self.db_path)
+
     def test_old_schema_is_backed_up_before_migration(self):
-        _make_schema_at(self.db_path, OLD_SCHEMA)
+        self._copy_old_schema()
 
         result = backup_before_migration(self.data_dir)
 
@@ -228,7 +244,7 @@ class StartupBackupTests(unittest.TestCase):
         self.assertEqual(len(backup.list_backups(self.data_dir / "backups")), 1)
 
     def test_main_backs_up_before_constructing_the_service(self):
-        _make_schema_at(self.db_path, OLD_SCHEMA)
+        self._copy_old_schema()
 
         with mock.patch("sys.stdin", io.StringIO("")), mock.patch(
             "sys.stdout", io.StringIO()
@@ -250,7 +266,7 @@ class StartupBackupTests(unittest.TestCase):
         self.assertFalse((self.data_dir / "backups").exists())
 
     def test_backup_failure_refuses_migration(self):
-        _make_schema_at(self.db_path, OLD_SCHEMA)
+        self._copy_old_schema()
         (self.data_dir / "backups").write_text("blocked", encoding="utf-8")
 
         with self.assertRaises(backup.BackupError) as context:

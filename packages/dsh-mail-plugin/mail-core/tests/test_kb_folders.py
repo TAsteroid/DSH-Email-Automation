@@ -41,6 +41,7 @@ class SchemaV16MigrationTests(unittest.TestCase):
         db = self.tmp / "v15.db"
         conn = sqlite3.connect(str(db))
         try:
+            conn.execute("PRAGMA synchronous = OFF")
             for ver in range(1, 16):
                 step = MIGRATIONS[ver]
                 if isinstance(step, str):
