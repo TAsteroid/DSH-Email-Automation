@@ -78,6 +78,9 @@ window.__ModuleLoader__.load({
       searchCorrespondence: null,
       openContacts: null,
       refreshStatus: null,
+      openCalendarEvent: null,
+      createEventFromMessage: null,
+      openSourceMessage: null,
     })
     const ThemeModeContext = React.createContext('dark')
     const ModelCatalogContext = React.createContext({
@@ -893,13 +896,158 @@ window.__ModuleLoader__.load({
         // Agent 工具注入模式
         settingsToolMode: 'Agent 工具注入模式',
         toolModeCompact: '精简模式 · 4 工具（推荐，省 ~80% 上下文）',
-        toolModeFull: '完整模式 · 25 个独立工具',
+        toolModeFull: '完整模式 · 32 个独立工具',
         toolModeHint: '精简模式仅注入 mail_help、mail_call 与独立发信审批工具（mail_request_approval / mail_send_draft），大幅减少非邮件会话的上下文占用；切换后将自动重载插件生效。',
         toolModeSaved: '已保存工具注入模式',
         // 动态邮箱文件夹
         navGroupOtherFolders: '其它文件夹',
         refreshFolders: '刷新文件夹列表',
         customFolderEmptyHint: '该文件夹暂无邮件，可点击右上角刷新同步。',
+        // 日历与日程管理
+        calendar: '日历',
+        calendarSearchPlaceholder: '搜索日程标题、地点或参会人…',
+        settingsCatCalendar: '日历与同步',
+        calViewMonth: '月',
+        calViewWeek: '周',
+        calViewDay: '日',
+        calViewAgenda: '日程列表',
+        calToday: '今天',
+        calPrev: '上一周期',
+        calNext: '下一周期',
+        calNewEvent: '新建日程',
+        calSync: '同步日历',
+        calSyncing: '同步中…',
+        calImportIcs: '导入 .ics',
+        calExportIcs: '导出 .ics',
+        calAllSources: '全部日历',
+        calNoEvents: '当前时间段暂无日程',
+        calNoEventsHint: '点击右上角「新建日程」，或从任意邮件一键转为日程。',
+        calAllDay: '全天',
+        calMoreCount: '还有 {n} 项',
+        calWeekdaysShort: '一,二,三,四,五,六,日',
+        calEventDetail: '日程详情',
+        calSelectEventHint: '点击日程查看详情、参会人状态与来源邮件',
+        calEditEvent: '编辑',
+        calDeleteEvent: '删除',
+        calDeleteSeries: '删除整个系列',
+        calDeleteOccurrence: '仅删除本次',
+        calDeleteConfirm: '确定要删除该日程吗？',
+        calExportEvent: '导出 .ics',
+        calJoinMeeting: '加入会议',
+        calSourceEmail: '来源邮件',
+        calOpenSourceEmail: '查看来源邮件',
+        calAttendees: '参会人',
+        calOrganizer: '组织者',
+        calLocation: '地点',
+        calMeetingUrl: '会议链接',
+        calNotes: '备注',
+        calRecurrence: '重复',
+        calReminder: '提醒',
+        calCalendarSource: '所属日历',
+        calStatusConfirmed: '已确认',
+        calStatusTentative: '待定',
+        calStatusCancelled: '已取消',
+        calRsvpAccepted: '已接受',
+        calRsvpTentative: '暂定',
+        calRsvpDeclined: '已拒绝',
+        calRsvpNeedsAction: '待回复',
+        calConflictSyncTitle: 'CalDAV 同步冲突（远端与本地均已修改）',
+        calKeepLocal: '保留本地版本并覆盖远端',
+        calKeepRemote: '采纳远端版本',
+        calCreateTitle: '新建日程',
+        calEditTitle: '编辑日程',
+        calFieldTitle: '标题',
+        calFieldTitlePlaceholder: '例如：Q2 产品评审会',
+        calFieldStart: '开始时间',
+        calFieldEnd: '结束时间',
+        calFieldTimezone: '时区',
+        calFieldColor: '颜色标记',
+        calFieldDescription: '日程说明 / 议程',
+        calFieldAttendeesPlaceholder: '输入参会人邮箱或姓名搜索通讯录，按回车添加',
+        calRepeatNone: '不重复',
+        calRepeatDaily: '每天',
+        calRepeatWeekly: '每周',
+        calRepeatWeekdays: '每个工作日（周一至周五）',
+        calRepeatMonthly: '每月',
+        calRepeatYearly: '每年',
+        calRepeatEndNever: '永不结束',
+        calRepeatEndCount: '重复次数',
+        calRepeatEndUntil: '截止日期',
+        calReminderNone: '无提醒',
+        calReminder0: '日程开始时',
+        calReminder5: '提前 5 分钟',
+        calReminder10: '提前 10 分钟',
+        calReminder15: '提前 15 分钟',
+        calReminder30: '提前 30 分钟',
+        calReminder60: '提前 1 小时',
+        calReminder1440: '提前 1 天',
+        calConflictWarning: '与已有日程时间冲突：',
+        calSendInviteCheck: '保存后直接向参会人发送 .ics 会议邀请邮件',
+        calSendInviteHint: '将通过所选邮箱账户发送标准 RFC 6047 会议邀请（包含内联邀请与 .ics 附件）。',
+        calSaveBtn: '保存日程',
+        calSaving: '正在保存…',
+        calSaved: '日程已保存',
+        calInviteSent: '会议邀请已发送',
+        calTitleRequired: '请输入日程标题',
+        calTimeInvalid: '结束时间必须晚于开始时间',
+        calConvertFromEmail: '转为日程',
+        calInviteCardTitle: '会议邀请',
+        calInviteMethodRequest: '邀请',
+        calInviteMethodCancel: '取消通知',
+        calInviteMethodReply: '参会回复',
+        calInviteAccept: '接受',
+        calInviteTentative: '暂定',
+        calInviteDecline: '拒绝',
+        calInviteImportOnly: '仅加入日历',
+        calInviteViewInCal: '在日历中查看',
+        calInviteHydrate: '解析 .ics 会议邀请',
+        calInviteStatusImported: '已加入日历',
+        calInviteStatusResponded: '已回复',
+        calInviteRsvpSuccess: '已回复并同步到日历',
+        calInviteImportSuccess: '已加入本地日历',
+        calInviteCancelledNotice: '组织者已取消此会议',
+        calReminderSoon: '分钟后开始',
+        calReminderNow: '即将开始',
+        calReminderSnooze5: '稍后 5 分钟',
+        calReminderView: '查看日程',
+        calReminderDismiss: '知道了',
+        calSettingsPrefsTitle: '提醒与自动同步',
+        calSettingsReminders: '启用应用内日程提醒弹窗',
+        calSettingsRemindersHint: 'DSH 运行期间在日程开始前弹出提醒卡片，支持一键稍后提醒。',
+        calSettingsDesktopNotify: '同时发送系统桌面通知',
+        calSettingsDesktopNotifyHint: '需要浏览器/桌面端通知权限，开启时将向系统请求授权。',
+        calSettingsSyncInterval: 'CalDAV 自动同步间隔（分钟）',
+        calSettingsSyncIntervalHint: '0 表示仅手动同步；最小间隔为 1 分钟，默认 5 分钟。',
+        calSettingsSourcesTitle: '日历源与 CalDAV 双向同步',
+        calSettingsAddCaldav: '添加 CalDAV 日历',
+        calSettingsPreset: '服务商预设',
+        calSettingsPresetCustom: '自定义 CalDAV 服务器',
+        calSettingsUrl: 'CalDAV 服务器地址',
+        calSettingsUsername: '用户名 / 邮箱',
+        calSettingsPassword: '应用专用密码 / 授权码',
+        calSettingsReuseAccount: '复用已有邮箱账户的密码/授权码',
+        calSettingsReuseAccountSelect: '选择邮箱账户',
+        calSettingsDiscover: '测试并发现日历',
+        calSettingsDiscovering: '正在发现远端日历…',
+        calSettingsDiscoveredEmpty: '未发现可用日历集合，请检查服务器地址与凭据。',
+        calSettingsDiscoveredTitle: '已发现远端日历（勾选要导入的日历）',
+        calSettingsImportSelected: '导入选中日历',
+        calSettingsLocalBadge: '本地',
+        calSettingsCaldavBadge: 'CalDAV',
+        calSettingsLastSync: '上次同步',
+        calSettingsNeverSynced: '尚未同步',
+        calSettingsSyncNow: '立即同步',
+        calSettingsDeleteSource: '移除',
+        calSettingsSaved: '日历设置已保存',
+        calAiTitle: '日程 AI 助手',
+        calAiChipToday: '今日日程总览',
+        calAiChipTodayPrompt: '请梳理我今天与接下来几天的日程安排，标出时间紧张或可能冲突的时段，并提醒我需要提前准备的会议。',
+        calAiChipFreeSlots: '查找本周空闲时段',
+        calAiChipFreeSlotsPrompt: '请调用空闲时段查询工具，帮我找出本周工作日（09:00–18:00）可安排 1 小时会议的推荐空闲时间段。',
+        calAiChipPrep: '准备会议议程与要点',
+        calAiChipPrepPrompt: '请结合我当前选中的日程（以及关联邮件或相关历史往来），帮我整理一份简明会议议程与会前准备清单。',
+        calAiChipNew: '帮我安排新会议',
+        calAiChipNewPrompt: '我想安排一个新会议，请先查看我未来 3 天的忙闲情况，再帮我建议 2 个合适的时间并在我确认后创建日程。',
       },
       en: {
         nav: 'Mail',
@@ -1466,13 +1614,158 @@ window.__ModuleLoader__.load({
         // Agent tool injection mode
         settingsToolMode: 'Agent tool injection mode',
         toolModeCompact: 'Compact · 4 tools (Recommended, saves ~80% context)',
-        toolModeFull: 'Full · 25 standalone tools',
+        toolModeFull: 'Full · 32 standalone tools',
         toolModeHint: 'Compact mode registers only mail_help, mail_call, and standalone send-approval tools (mail_request_approval / mail_send_draft), cutting tool schema context by ~80%; reloads automatically after saving.',
         toolModeSaved: 'Tool injection mode saved',
         // Dynamic mailbox folders
         navGroupOtherFolders: 'Other folders',
         refreshFolders: 'Refresh folders',
         customFolderEmptyHint: 'No messages in this folder yet. Click refresh to sync.',
+        // Calendar & scheduling
+        calendar: 'Calendar',
+        calendarSearchPlaceholder: 'Search events by title, location, or attendee…',
+        settingsCatCalendar: 'Calendar & Sync',
+        calViewMonth: 'Month',
+        calViewWeek: 'Week',
+        calViewDay: 'Day',
+        calViewAgenda: 'Agenda',
+        calToday: 'Today',
+        calPrev: 'Previous period',
+        calNext: 'Next period',
+        calNewEvent: 'New event',
+        calSync: 'Sync calendars',
+        calSyncing: 'Syncing…',
+        calImportIcs: 'Import .ics',
+        calExportIcs: 'Export .ics',
+        calAllSources: 'All calendars',
+        calNoEvents: 'No events in this period',
+        calNoEventsHint: 'Click "New event" above, or convert any email into a calendar event.',
+        calAllDay: 'All day',
+        calMoreCount: '+{n} more',
+        calWeekdaysShort: 'Mon,Tue,Wed,Thu,Fri,Sat,Sun',
+        calEventDetail: 'Event details',
+        calSelectEventHint: 'Select an event to view details, attendee RSVPs, and source email',
+        calEditEvent: 'Edit',
+        calDeleteEvent: 'Delete',
+        calDeleteSeries: 'Delete entire series',
+        calDeleteOccurrence: 'Delete this occurrence only',
+        calDeleteConfirm: 'Are you sure you want to delete this event?',
+        calExportEvent: 'Export .ics',
+        calJoinMeeting: 'Join meeting',
+        calSourceEmail: 'Source email',
+        calOpenSourceEmail: 'View source email',
+        calAttendees: 'Attendees',
+        calOrganizer: 'Organizer',
+        calLocation: 'Location',
+        calMeetingUrl: 'Meeting link',
+        calNotes: 'Notes',
+        calRecurrence: 'Recurrence',
+        calReminder: 'Reminder',
+        calCalendarSource: 'Calendar',
+        calStatusConfirmed: 'Confirmed',
+        calStatusTentative: 'Tentative',
+        calStatusCancelled: 'Cancelled',
+        calRsvpAccepted: 'Accepted',
+        calRsvpTentative: 'Tentative',
+        calRsvpDeclined: 'Declined',
+        calRsvpNeedsAction: 'Pending',
+        calConflictSyncTitle: 'CalDAV sync conflict (both local and remote changed)',
+        calKeepLocal: 'Keep local & overwrite remote',
+        calKeepRemote: 'Use remote version',
+        calCreateTitle: 'New event',
+        calEditTitle: 'Edit event',
+        calFieldTitle: 'Title',
+        calFieldTitlePlaceholder: 'e.g. Q2 Product Review',
+        calFieldStart: 'Start',
+        calFieldEnd: 'End',
+        calFieldTimezone: 'Timezone',
+        calFieldColor: 'Color',
+        calFieldDescription: 'Description / Agenda',
+        calFieldAttendeesPlaceholder: 'Type email or name to search contacts, press Enter to add',
+        calRepeatNone: 'Does not repeat',
+        calRepeatDaily: 'Daily',
+        calRepeatWeekly: 'Weekly',
+        calRepeatWeekdays: 'Weekdays (Mon–Fri)',
+        calRepeatMonthly: 'Monthly',
+        calRepeatYearly: 'Yearly',
+        calRepeatEndNever: 'Never ends',
+        calRepeatEndCount: 'After occurrences',
+        calRepeatEndUntil: 'On date',
+        calReminderNone: 'No reminder',
+        calReminder0: 'At start time',
+        calReminder5: '5 minutes before',
+        calReminder10: '10 minutes before',
+        calReminder15: '15 minutes before',
+        calReminder30: '30 minutes before',
+        calReminder60: '1 hour before',
+        calReminder1440: '1 day before',
+        calConflictWarning: 'Conflicts with existing event(s):',
+        calSendInviteCheck: 'Send .ics meeting invitation emails to attendees on save',
+        calSendInviteHint: 'Sends a standard RFC 6047 invitation email (inline calendar part + .ics attachment) via the selected account.',
+        calSaveBtn: 'Save event',
+        calSaving: 'Saving…',
+        calSaved: 'Event saved',
+        calInviteSent: 'Meeting invitation sent',
+        calTitleRequired: 'Event title is required',
+        calTimeInvalid: 'End time must be after start time',
+        calConvertFromEmail: 'Add to calendar',
+        calInviteCardTitle: 'Meeting Invitation',
+        calInviteMethodRequest: 'Invite',
+        calInviteMethodCancel: 'Cancelled',
+        calInviteMethodReply: 'RSVP Reply',
+        calInviteAccept: 'Accept',
+        calInviteTentative: 'Tentative',
+        calInviteDecline: 'Decline',
+        calInviteImportOnly: 'Add to calendar only',
+        calInviteViewInCal: 'View in Calendar',
+        calInviteHydrate: 'Parse .ics invite',
+        calInviteStatusImported: 'Added to calendar',
+        calInviteStatusResponded: 'Responded',
+        calInviteRsvpSuccess: 'RSVP sent & synced to calendar',
+        calInviteImportSuccess: 'Added to local calendar',
+        calInviteCancelledNotice: 'This meeting was cancelled by the organizer',
+        calReminderSoon: 'min until start',
+        calReminderNow: 'Starting now',
+        calReminderSnooze5: 'Snooze 5 min',
+        calReminderView: 'View event',
+        calReminderDismiss: 'Dismiss',
+        calSettingsPrefsTitle: 'Reminders & Auto-Sync',
+        calSettingsReminders: 'Enable in-app calendar reminder popups',
+        calSettingsRemindersHint: 'Shows reminder cards inside DSH before events start, with one-click snooze.',
+        calSettingsDesktopNotify: 'Also send desktop notifications',
+        calSettingsDesktopNotifyHint: 'Requires browser/desktop notification permission when enabled.',
+        calSettingsSyncInterval: 'CalDAV auto-sync interval (minutes)',
+        calSettingsSyncIntervalHint: '0 disables auto-sync; minimum 1 minute, default 5 minutes.',
+        calSettingsSourcesTitle: 'Calendar Sources & CalDAV Sync',
+        calSettingsAddCaldav: 'Add CalDAV calendar',
+        calSettingsPreset: 'Provider preset',
+        calSettingsPresetCustom: 'Custom CalDAV server',
+        calSettingsUrl: 'CalDAV server URL',
+        calSettingsUsername: 'Username / Email',
+        calSettingsPassword: 'App password / Auth code',
+        calSettingsReuseAccount: 'Reuse credentials from an existing email account',
+        calSettingsReuseAccountSelect: 'Select email account',
+        calSettingsDiscover: 'Test & discover calendars',
+        calSettingsDiscovering: 'Discovering remote calendars…',
+        calSettingsDiscoveredEmpty: 'No calendar collections found. Check the URL and credentials.',
+        calSettingsDiscoveredTitle: 'Discovered calendars (select to import)',
+        calSettingsImportSelected: 'Import selected calendars',
+        calSettingsLocalBadge: 'Local',
+        calSettingsCaldavBadge: 'CalDAV',
+        calSettingsLastSync: 'Last sync',
+        calSettingsNeverSynced: 'Never synced',
+        calSettingsSyncNow: 'Sync now',
+        calSettingsDeleteSource: 'Remove',
+        calSettingsSaved: 'Calendar settings saved',
+        calAiTitle: 'Calendar AI Assistant',
+        calAiChipToday: 'Schedule overview',
+        calAiChipTodayPrompt: 'Review my upcoming schedule for today and the next few days, highlight tight transitions or conflicts, and flag meetings I should prepare for.',
+        calAiChipFreeSlots: 'Find free slots',
+        calAiChipFreeSlotsPrompt: 'Use the free/busy tool to find available 1-hour weekday meeting slots (09:00–18:00) for me this week.',
+        calAiChipPrep: 'Meeting prep & agenda',
+        calAiChipPrepPrompt: 'Based on my selected event (and any linked email or related correspondence), draft a concise meeting agenda and preparation checklist.',
+        calAiChipNew: 'Schedule a meeting',
+        calAiChipNewPrompt: 'I want to schedule a new meeting. Check my availability over the next 3 days, propose 2 good time slots, and create the event once I confirm.',
       },
     }
 
@@ -1483,6 +1776,7 @@ window.__ModuleLoader__.load({
       ['draftsMail', 'drafts'],
       ['deleted', 'deleted'],
       ['junk', 'junk'],
+      ['calendar', 'calendar'],
       ['templates', 'templates'],
       ['contacts', 'contacts'],
       ['knowledge', 'knowledge'],
@@ -2616,10 +2910,47 @@ window.__ModuleLoader__.load({
       '.dm-settings-nav-item[aria-selected="true"]{background:color-mix(in srgb, var(--dsw-alias-state-business-primary) 14%, transparent);color:var(--dsw-alias-state-business-primary);font-weight:600;}',
       '.dm-settings-body{flex:1;min-width:0;min-height:0;overflow-y:auto;padding:18px 22px;}',
       '.dm-sidebar-backdrop{display:none;}',
+      // Calendar views, invite card & reminders (100% semantic tokens)
+      '.dm-cal-shell{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0;overflow:hidden;background:var(--dsw-alias-bg-base);}',
+      '.dm-cal-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 14px;border-bottom:0.5px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);flex:none;}',
+      '.dm-cal-sources-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 14px;border-bottom:0.5px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base);flex:none;}',
+      '.dm-cal-source-chip{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;border:0.5px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);font-size:11px;font-weight:500;cursor:pointer;transition:opacity 140ms ease,border-color 140ms ease;}',
+      '.dm-cal-source-chip[aria-pressed="false"]{opacity:0.45;}',
+      '.dm-cal-body{display:flex;flex:1;min-width:0;min-height:0;overflow:hidden;}',
+      '.dm-cal-canvas{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden;}',
+      '.dm-cal-detail-pane{width:316px;flex:none;border-left:0.5px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:12px;}',
+      '.dm-cal-month-head{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border-bottom:0.5px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);flex:none;}',
+      '.dm-cal-month-head-cell{padding:6px 8px;font-size:11px;font-weight:600;color:var(--dsw-alias-label-tertiary);text-align:center;}',
+      '.dm-cal-month-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));grid-auto-rows:minmax(96px,1fr);flex:1;min-height:0;overflow-y:auto;}',
+      '.dm-cal-day-cell{display:flex;flex-direction:column;gap:3px;padding:5px 6px;border-right:0.5px solid var(--dsw-alias-border-l1);border-bottom:0.5px solid var(--dsw-alias-border-l1);min-width:0;overflow:hidden;cursor:pointer;background:var(--dsw-alias-bg-base);transition:background 130ms ease;}',
+      '.dm-cal-day-cell:nth-child(7n){border-right:none;}',
+      '.dm-cal-day-outside{opacity:0.48;background:var(--dsw-alias-bg-layer-1);}',
+      '.dm-cal-day-today{background:color-mix(in srgb, var(--dsw-alias-state-business-primary) 7%, var(--dsw-alias-bg-base));}',
+      '.dm-cal-day-num{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:999px;font-size:12px;font-weight:600;color:var(--dsw-alias-label-primary);font-variant-numeric:tabular-nums;}',
+      '.dm-cal-day-num-today{background:var(--dsw-alias-state-business-primary);color:var(--dsw-alias-label-primary-inverted);}',
+      '.dm-cal-event-pill{display:flex;align-items:center;gap:4px;width:100%;padding:2px 6px;border-radius:5px;border:none;border-left:3px solid var(--dm-ev-color,var(--dsw-alias-state-business-primary));background:color-mix(in srgb, var(--dm-ev-color,var(--dsw-alias-state-business-primary)) 15%, var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary);font-size:11px;line-height:1.35;text-align:left;cursor:pointer;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}',
+      '.dm-cal-event-pill[aria-selected="true"]{box-shadow:0 0 0 1.5px var(--dm-ev-color,var(--dsw-alias-state-business-primary));}',
+      '.dm-cal-time-wrap{flex:1;min-height:0;overflow-y:auto;position:relative;}',
+      '.dm-cal-time-header{display:grid;border-bottom:0.5px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);position:sticky;top:0;z-index:4;}',
+      '.dm-cal-time-body{display:grid;position:relative;}',
+      '.dm-cal-hour-label{height:48px;padding:2px 8px 0 4px;font-size:10px;color:var(--dsw-alias-label-tertiary);text-align:right;font-variant-numeric:tabular-nums;border-right:0.5px solid var(--dsw-alias-border-l1);box-sizing:border-box;}',
+      '.dm-cal-time-col{position:relative;border-right:0.5px solid var(--dsw-alias-border-l1);min-width:0;}',
+      '.dm-cal-time-col:last-child{border-right:none;}',
+      '.dm-cal-hour-slot{height:48px;border-bottom:0.5px solid var(--dsw-alias-border-l1);box-sizing:border-box;cursor:pointer;}',
+      '.dm-cal-time-block{position:absolute;border-radius:6px;padding:3px 6px;border:none;border-left:3px solid var(--dm-ev-color,var(--dsw-alias-state-business-primary));background:color-mix(in srgb, var(--dm-ev-color,var(--dsw-alias-state-business-primary)) 18%, var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary);font-size:11px;text-align:left;overflow:hidden;cursor:pointer;z-index:2;box-sizing:border-box;}',
+      '.dm-cal-time-block[aria-selected="true"]{box-shadow:0 0 0 1.5px var(--dm-ev-color,var(--dsw-alias-state-business-primary));z-index:3;}',
+      '.dm-cal-now-line{position:absolute;left:0;right:0;height:2px;background:var(--dsw-alias-state-error-primary);z-index:3;pointer-events:none;}',
+      '.dm-cal-agenda{flex:1;min-height:0;overflow-y:auto;padding:14px 16px;display:flex;flex-direction:column;gap:14px;}',
+      '.dm-cal-agenda-card{display:flex;align-items:flex-start;gap:10px;width:100%;padding:10px 12px;border-radius:10px;border:0.5px solid var(--dsw-alias-border-l1);border-left:3px solid var(--dm-ev-color,var(--dsw-alias-state-business-primary));background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);text-align:left;cursor:pointer;transition:background 130ms ease,border-color 130ms ease;}',
+      '.dm-cal-agenda-card[aria-selected="true"]{border-color:color-mix(in srgb, var(--dm-ev-color,var(--dsw-alias-state-business-primary)) 65%, transparent);background:color-mix(in srgb, var(--dm-ev-color,var(--dsw-alias-state-business-primary)) 8%, var(--dsw-alias-bg-layer-1));}',
+      '.dm-invite-card{border-radius:12px;border:0.5px solid color-mix(in srgb, var(--dsw-alias-state-business-primary) 38%, var(--dsw-alias-border-l2));background:color-mix(in srgb, var(--dsw-alias-state-business-primary) 7%, var(--dsw-alias-bg-layer-1));padding:12px 14px;margin-bottom:14px;display:flex;flex-direction:column;gap:8px;}',
+      '.dm-cal-conflict-banner{border-radius:9px;border:0.5px solid color-mix(in srgb, var(--dsw-alias-state-warning-primary,var(--dsw-alias-state-business-primary)) 55%, transparent);background:color-mix(in srgb, var(--dsw-alias-state-warning-primary,var(--dsw-alias-state-business-primary)) 12%, var(--dsw-alias-bg-layer-1));padding:8px 10px;font-size:12px;color:var(--dsw-alias-label-primary);display:flex;flex-direction:column;gap:4px;}',
+      '.dm-reminder-stack{position:fixed;right:18px;bottom:18px;z-index:140;display:flex;flex-direction:column;gap:10px;width:328px;max-width:calc(100vw - 32px);pointer-events:none;}',
+      '.dm-reminder-toast{pointer-events:auto;border-radius:12px;border:0.5px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);box-shadow:var(--dsw-elevation-prominent,0 14px 36px rgba(0,0,0,0.32));padding:12px 14px;display:flex;flex-direction:column;gap:8px;color:var(--dsw-alias-label-primary);}',
       '@keyframes dm-spin{from{transform:rotate(0deg);}to{transform:rotate(360deg);}}',
       '.dm-spin{animation:dm-spin 900ms linear infinite;}',
-      '@media (hover: hover){.dm-nav-item:hover,.dm-sidebar-rail-btn:hover,.dm-settings-nav-item:hover,.dm-contact-card-trigger:hover,.dm-contact-card-act:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);}.dm-nav-item[aria-selected="true"]:hover,.dm-sidebar-rail-btn[aria-selected="true"]:hover,.dm-settings-nav-item[aria-selected="true"]:hover{background:color-mix(in srgb, var(--dsw-alias-state-business-primary) 18%, transparent);}.dm-btn-primary:hover,.dm-sidebar-rail-compose:hover{opacity:0.92;}.dm-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);}.dm-ai-toggle[aria-expanded="true"]:hover{background:color-mix(in srgb, var(--dsw-alias-state-business-primary) 18%, transparent);}.dm-ai-bubble:hover:not(:disabled){transform:translateY(-1px);border-color:color-mix(in srgb, var(--dsw-alias-state-business-primary) 45%, var(--dsw-alias-border-l2));background:var(--dsw-alias-bg-layer-2);}.dm-msg-row:hover,.dm-kb-table tr:hover,.dm-kb-tile:hover{background:var(--dsw-alias-interactive-bg-hover);}}',
-      '@media (max-width: 768px){.dm-mobile-menu{display:inline-flex;}.dm-desktop-sidebar-toggle{display:none;}.dm-sidebar{position:fixed;top:0;left:0;bottom:0;width:232px !important;padding:12px 10px !important;align-items:stretch !important;transform:translateX(-100%);transition:transform 200ms ease;box-shadow:var(--dsw-elevation-prominent,0 14px 40px rgba(0,0,0,0.3));border-right:0;}.dm-sidebar.dm-sidebar-open{transform:translateX(0);}.dm-sidebar-backdrop{position:fixed;inset:0;background:rgba(0,0,0,0.38);z-index:15;display:block;}.dm-agent-split{flex-direction:column;}.dm-agent-split-handle{display:none !important;}.dm-agent-split-side{width:100% !important;height:48%;border-left:none;border-top:0.5px solid var(--dsw-alias-border-l2);}.dm-settings-layout{flex-direction:column;}.dm-settings-nav{width:100%;flex-direction:row;overflow-x:auto;border-right:none;border-bottom:0.5px solid var(--dsw-alias-border-l1);}}',
+      '@media (hover: hover){.dm-nav-item:hover,.dm-sidebar-rail-btn:hover,.dm-settings-nav-item:hover,.dm-contact-card-trigger:hover,.dm-contact-card-act:hover:not(:disabled),.dm-cal-day-cell:hover,.dm-cal-hour-slot:hover,.dm-cal-agenda-card:hover{background:var(--dsw-alias-interactive-bg-hover);}.dm-nav-item[aria-selected="true"]:hover,.dm-sidebar-rail-btn[aria-selected="true"]:hover,.dm-settings-nav-item[aria-selected="true"]:hover{background:color-mix(in srgb, var(--dsw-alias-state-business-primary) 18%, transparent);}.dm-btn-primary:hover,.dm-sidebar-rail-compose:hover{opacity:0.92;}.dm-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);}.dm-ai-toggle[aria-expanded="true"]:hover{background:color-mix(in srgb, var(--dsw-alias-state-business-primary) 18%, transparent);}.dm-ai-bubble:hover:not(:disabled){transform:translateY(-1px);border-color:color-mix(in srgb, var(--dsw-alias-state-business-primary) 45%, var(--dsw-alias-border-l2));background:var(--dsw-alias-bg-layer-2);}.dm-msg-row:hover,.dm-kb-table tr:hover,.dm-kb-tile:hover{background:var(--dsw-alias-interactive-bg-hover);}}',
+      '@media (max-width: 768px){.dm-mobile-menu{display:inline-flex;}.dm-desktop-sidebar-toggle{display:none;}.dm-sidebar{position:fixed;top:0;left:0;bottom:0;width:232px !important;padding:12px 10px !important;align-items:stretch !important;transform:translateX(-100%);transition:transform 200ms ease;box-shadow:var(--dsw-elevation-prominent,0 14px 40px rgba(0,0,0,0.3));border-right:0;}.dm-sidebar.dm-sidebar-open{transform:translateX(0);}.dm-sidebar-backdrop{position:fixed;inset:0;background:rgba(0,0,0,0.38);z-index:15;display:block;}.dm-agent-split{flex-direction:column;}.dm-agent-split-handle{display:none !important;}.dm-agent-split-side{width:100% !important;height:48%;border-left:none;border-top:0.5px solid var(--dsw-alias-border-l2);}.dm-settings-layout{flex-direction:column;}.dm-settings-nav{width:100%;flex-direction:row;overflow-x:auto;border-right:none;border-bottom:0.5px solid var(--dsw-alias-border-l1);}.dm-cal-body{flex-direction:column;}.dm-cal-detail-pane{width:100%;border-left:none;border-top:0.5px solid var(--dsw-alias-border-l1);max-height:42%;}}',
       '@media (prefers-reduced-motion: reduce){.dm-root *,.dm-spin{animation:none !important;transition:none !important;}}',
     ].join('')
 
@@ -6235,6 +6566,7 @@ window.__ModuleLoader__.load({
       kbAttachNonce = 0,
       onFilesAttached = null,
       templateContext = null,
+      calendarContext = null,
       contextKey = '',
       accountId = '',
       sessionId: externalSessionId = '',
@@ -6266,6 +6598,23 @@ window.__ModuleLoader__.load({
       )
 
       const mailContextPayload = React.useMemo(() => {
+        if (contextKind === 'calendar') {
+          const cal = calendarContext || {}
+          return {
+            kind: 'calendar',
+            accountId: effectiveAccountId,
+            calendarView: cal.calendarView || '',
+            rangeStart: cal.rangeStart || '',
+            rangeEnd: cal.rangeEnd || '',
+            selectedEventId: cal.selectedEventId || '',
+            selectedEventTitle: cal.selectedEventTitle || '',
+            selectedEventTime: cal.selectedEventTime || '',
+            selectedEventLocation: cal.selectedEventLocation || '',
+            selectedEventAttendees: cal.selectedEventAttendees || '',
+            todayAgenda: String(cal.todayAgenda || '').slice(0, 2400),
+            snippet: String(cal.snippet || '').slice(0, 2000),
+          }
+        }
         if (contextKind === 'knowledge') {
           return {
             kind: 'knowledge',
@@ -6314,6 +6663,16 @@ window.__ModuleLoader__.load({
         templateContext && templateContext.name,
         templateContext && templateContext.subject,
         templateContext && templateContext.body,
+        calendarContext && calendarContext.calendarView,
+        calendarContext && calendarContext.rangeStart,
+        calendarContext && calendarContext.rangeEnd,
+        calendarContext && calendarContext.selectedEventId,
+        calendarContext && calendarContext.selectedEventTitle,
+        calendarContext && calendarContext.selectedEventTime,
+        calendarContext && calendarContext.selectedEventLocation,
+        calendarContext && calendarContext.selectedEventAttendees,
+        calendarContext && calendarContext.todayAgenda,
+        calendarContext && calendarContext.snippet,
         isNewContact,
         contactGroup,
         message && message.id,
@@ -6330,6 +6689,10 @@ window.__ModuleLoader__.load({
       ])
 
       const sessionTitle = React.useMemo(() => {
+        if (contextKind === 'calendar') {
+          const evTitle = calendarContext && calendarContext.selectedEventTitle ? `日程：${calendarContext.selectedEventTitle}` : '日程协作'
+          return evTitle.slice(0, 80)
+        }
         if (contextKind === 'knowledge') return '知识库协作'
         if (contextKind === 'template') {
           const tplName = templateContext && templateContext.name ? `模板：${templateContext.name}` : '模板协作'
@@ -6342,7 +6705,16 @@ window.__ModuleLoader__.load({
         if (isNewContact) return '新建联系人'
         if (contactName || senderEmail) return `联系人：${contactName || senderEmail}`.slice(0, 80)
         return '邮件协作'
-      }, [contextKind, folderRole, templateContext && templateContext.name, message && message.subject, isNewContact, contactName, senderEmail])
+      }, [
+        contextKind,
+        folderRole,
+        templateContext && templateContext.name,
+        calendarContext && calendarContext.selectedEventTitle,
+        message && message.subject,
+        isNewContact,
+        contactName,
+        senderEmail,
+      ])
 
       const [nativeTarget, setNativeTarget] = React.useState({ sessionId: '', ref: null, isBlank: false })
       const [nativeStatus, setNativeStatus] = React.useState({ hasSession: false, hasContent: false, running: false })
@@ -8655,6 +9027,486 @@ window.__ModuleLoader__.load({
       )
     }
 
+    // ---- 日历工具函数（周一起始、本地时区转换、RRULE 构造/解析、.ics 下载） ----
+    const CAL_COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#06b6d4', '#64748b']
+
+    function calPad2(n) {
+      return String(Math.floor(Math.abs(Number(n) || 0))).padStart(2, '0')
+    }
+
+    function calDetectUserTimezone() {
+      try {
+        const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
+        return tz || 'Asia/Shanghai'
+      } catch {
+        return 'Asia/Shanghai'
+      }
+    }
+
+    function calStartOfDay(dateLike) {
+      const d = dateLike instanceof Date ? new Date(dateLike.getTime()) : new Date(dateLike)
+      if (Number.isNaN(d.getTime())) return new Date()
+      d.setHours(0, 0, 0, 0)
+      return d
+    }
+
+    function calEndOfDay(dateLike) {
+      const d = calStartOfDay(dateLike)
+      d.setHours(23, 59, 59, 999)
+      return d
+    }
+
+    function calAddDays(dateLike, days) {
+      const d = new Date(dateLike instanceof Date ? dateLike.getTime() : dateLike)
+      d.setDate(d.getDate() + Number(days || 0))
+      return d
+    }
+
+    function calStartOfWeekMonday(dateLike) {
+      const d = calStartOfDay(dateLike)
+      const day = d.getDay() // 0=Sun..6=Sat
+      const diff = day === 0 ? -6 : 1 - day
+      return calAddDays(d, diff)
+    }
+
+    function calDayKey(dateLike) {
+      const d = dateLike instanceof Date ? dateLike : new Date(dateLike)
+      if (Number.isNaN(d.getTime())) return ''
+      return `${d.getFullYear()}-${calPad2(d.getMonth() + 1)}-${calPad2(d.getDate())}`
+    }
+
+    /** 返回月视图 6×7 (42天) 网格起止日期与单元格列表（周一起始）。 */
+    function calMonthGridRange(anchorDate) {
+      const base = calStartOfDay(anchorDate || new Date())
+      const firstOfMonth = new Date(base.getFullYear(), base.getMonth(), 1)
+      const gridStart = calStartOfWeekMonday(firstOfMonth)
+      const days = []
+      for (let i = 0; i < 42; i += 1) {
+        const d = calAddDays(gridStart, i)
+        days.push({
+          date: d,
+          key: calDayKey(d),
+          inMonth: d.getMonth() === base.getMonth(),
+        })
+      }
+      const gridEnd = calEndOfDay(calAddDays(gridStart, 41))
+      return { start: gridStart, end: gridEnd, days, year: base.getFullYear(), month: base.getMonth() }
+    }
+
+    function calToLocalInputValue(isoString, allDay = false) {
+      const d = isoString ? new Date(isoString) : new Date()
+      if (Number.isNaN(d.getTime())) return ''
+      const datePart = `${d.getFullYear()}-${calPad2(d.getMonth() + 1)}-${calPad2(d.getDate())}`
+      if (allDay) return datePart
+      return `${datePart}T${calPad2(d.getHours())}:${calPad2(d.getMinutes())}`
+    }
+
+    function calFromLocalInputValue(value, allDay = false, isEnd = false) {
+      const raw = String(value || '').trim()
+      if (!raw) return ''
+      if (allDay) {
+        const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw)
+        if (!m) return ''
+        const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), isEnd ? 23 : 0, isEnd ? 59 : 0, isEnd ? 59 : 0)
+        return d.toISOString()
+      }
+      const d = new Date(raw)
+      return Number.isNaN(d.getTime()) ? '' : d.toISOString()
+    }
+
+    function calFormatTimeShort(isoString) {
+      const d = new Date(isoString)
+      if (Number.isNaN(d.getTime())) return ''
+      return `${calPad2(d.getHours())}:${calPad2(d.getMinutes())}`
+    }
+
+    function calFormatDateShort(isoString) {
+      const d = new Date(isoString)
+      if (Number.isNaN(d.getTime())) return ''
+      return `${d.getFullYear()}-${calPad2(d.getMonth() + 1)}-${calPad2(d.getDate())}`
+    }
+
+    function calFormatEventRange(event, t) {
+      if (!event || !event.startAt) return ''
+      const start = new Date(event.startAt)
+      const end = event.endAt ? new Date(event.endAt) : null
+      if (Number.isNaN(start.getTime())) return String(event.startAt)
+      const startDate = calFormatDateShort(start)
+      if (event.allDay) {
+        const endDate = end && !Number.isNaN(end.getTime()) ? calFormatDateShort(end) : ''
+        const allDayLabel = typeof t === 'function' ? t('calAllDay') : 'All day'
+        return endDate && endDate !== startDate ? `${startDate} – ${endDate} · ${allDayLabel}` : `${startDate} · ${allDayLabel}`
+      }
+      const startTime = calFormatTimeShort(start)
+      if (!end || Number.isNaN(end.getTime())) return `${startDate} ${startTime}`
+      const endDate = calFormatDateShort(end)
+      const endTime = calFormatTimeShort(end)
+      if (startDate === endDate) return `${startDate} ${startTime} – ${endTime}`
+      return `${startDate} ${startTime} – ${endDate} ${endTime}`
+    }
+
+    function calBuildRrule({ preset = 'none', endMode = 'never', count = 10, until = '' } = {}) {
+      if (!preset || preset === 'none') return ''
+      let base = ''
+      if (preset === 'daily') base = 'FREQ=DAILY'
+      else if (preset === 'weekly') base = 'FREQ=WEEKLY'
+      else if (preset === 'weekdays') base = 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR'
+      else if (preset === 'monthly') base = 'FREQ=MONTHLY'
+      else if (preset === 'yearly') base = 'FREQ=YEARLY'
+      else return ''
+      if (endMode === 'count') {
+        const n = Math.max(1, Math.min(365, Math.floor(Number(count) || 1)))
+        base += `;COUNT=${n}`
+      } else if (endMode === 'until' && until) {
+        const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(until).trim())
+        if (m) base += `;UNTIL=${m[1]}${m[2]}${m[3]}T235959Z`
+      }
+      return base
+    }
+
+    function calParseRrule(rrule) {
+      const raw = String(rrule || '').trim().toUpperCase().replace(/^RRULE:/, '')
+      if (!raw) return { preset: 'none', endMode: 'never', count: 10, until: '' }
+      const parts = {}
+      for (const piece of raw.split(';')) {
+        const idx = piece.indexOf('=')
+        if (idx > 0) parts[piece.slice(0, idx)] = piece.slice(idx + 1)
+      }
+      let preset = 'none'
+      if (parts.FREQ === 'DAILY') preset = 'daily'
+      else if (parts.FREQ === 'WEEKLY') preset = parts.BYDAY === 'MO,TU,WE,TH,FR' ? 'weekdays' : 'weekly'
+      else if (parts.FREQ === 'MONTHLY') preset = 'monthly'
+      else if (parts.FREQ === 'YEARLY') preset = 'yearly'
+      let endMode = 'never'
+      let count = 10
+      let until = ''
+      if (parts.COUNT && Number(parts.COUNT) > 0) {
+        endMode = 'count'
+        count = Number(parts.COUNT)
+      } else if (parts.UNTIL && /^(\d{4})(\d{2})(\d{2})/.test(parts.UNTIL)) {
+        const m = /^(\d{4})(\d{2})(\d{2})/.exec(parts.UNTIL)
+        endMode = 'until'
+        until = `${m[1]}-${m[2]}-${m[3]}`
+      }
+      return { preset, endMode, count, until }
+    }
+
+    function calDownloadTextFile(filename, text, mime = 'text/calendar;charset=utf-8') {
+      if (typeof document === 'undefined' || typeof Blob === 'undefined' || typeof URL === 'undefined') return false
+      try {
+        const blob = new Blob([text], { type: mime })
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement('a')
+        a.href = url
+        a.download = filename || 'calendar.ics'
+        document.body.appendChild(a)
+        a.click()
+        document.body.removeChild(a)
+        setTimeout(() => URL.revokeObjectURL(url), 1000)
+        return true
+      } catch {
+        return false
+      }
+    }
+
+    /** 邮件详情页顶部的会议邀请卡片：支持一键加入日历、Accept/Tentative/Decline 直发 RSVP、历史邮件按需解析 .ics。 */
+    function MeetingInviteCard({ t, message, initialInvites = null }) {
+      const mailActions = React.useContext(MailActionsContext)
+      const [invites, setInvites] = React.useState(() => (Array.isArray(initialInvites) ? initialInvites : []))
+      const [busyId, setBusyId] = React.useState('')
+      const [hydrating, setHydrating] = React.useState(false)
+      const [feedback, setFeedback] = React.useState('')
+      const [errText, setErrText] = React.useState('')
+
+      const hasIcsHint = React.useMemo(() => {
+        if (!message) return false
+        const atts = Array.isArray(message.attachments) ? message.attachments : []
+        return atts.some((a) => {
+          const fn = String((a && a.filename) || '').toLowerCase()
+          const mime = String((a && a.mime) || '').toLowerCase()
+          return fn.endsWith('.ics') || mime.includes('text/calendar')
+        })
+      }, [message])
+
+      React.useEffect(() => {
+        if (Array.isArray(initialInvites)) {
+          setInvites(initialInvites)
+          return undefined
+        }
+        if (!message || !message.id) {
+          setInvites([])
+          return undefined
+        }
+        let cancelled = false
+        setFeedback('')
+        setErrText('')
+        void call('/calendar/invites', { messageId: message.id, hydrate: false })
+          .then((res) => {
+            if (!cancelled) setInvites((res && res.invites) || [])
+          })
+          .catch(() => {
+            if (!cancelled) setInvites([])
+          })
+        return () => {
+          cancelled = true
+        }
+      }, [message && message.id, initialInvites])
+
+      const hydrateInvites = async () => {
+        if (!message || !message.id || hydrating) return
+        setHydrating(true)
+        setErrText('')
+        try {
+          const res = await call('/calendar/invites', { messageId: message.id, hydrate: true })
+          setInvites((res && res.invites) || [])
+        } catch (err) {
+          setErrText(err && err.message ? err.message : String(err))
+        } finally {
+          setHydrating(false)
+        }
+      }
+
+      const handleImport = async (invite) => {
+        if (!invite || !invite.id || busyId) return
+        setBusyId(invite.id)
+        setErrText('')
+        setFeedback('')
+        try {
+          const res = await call('/calendar/invites/import', { inviteId: invite.id })
+          const linkedId = (res && res.event && res.event.id) || invite.linkedEventId || ''
+          setInvites((prev) =>
+            prev.map((it) => (it.id === invite.id ? { ...it, linkedEventId: linkedId, rsvpStatus: it.rsvpStatus || 'imported' } : it)),
+          )
+          setFeedback(t('calInviteImportSuccess'))
+          if (mailActions && typeof mailActions.refreshStatus === 'function') mailActions.refreshStatus()
+        } catch (err) {
+          setErrText(err && err.message ? err.message : String(err))
+        } finally {
+          setBusyId('')
+        }
+      }
+
+      const handleRsvp = async (invite, status) => {
+        if (!invite || !invite.id || busyId) return
+        setBusyId(`${invite.id}:${status}`)
+        setErrText('')
+        setFeedback('')
+        try {
+          const res = await call(
+            '/calendar/invites/rsvp',
+            { inviteId: invite.id, status, sendReply: true },
+            undefined,
+            { 'X-DSH-Mail-UI': '1' },
+          )
+          const linkedId = (res && res.event && res.event.id) || invite.linkedEventId || ''
+          setInvites((prev) =>
+            prev.map((it) => (it.id === invite.id ? { ...it, rsvpStatus: status, linkedEventId: linkedId } : it)),
+          )
+          setFeedback(t('calInviteRsvpSuccess'))
+          if (mailActions && typeof mailActions.refreshStatus === 'function') mailActions.refreshStatus()
+        } catch (err) {
+          setErrText(err && err.message ? err.message : String(err))
+        } finally {
+          setBusyId('')
+        }
+      }
+
+      if (invites.length === 0) {
+        if (!hasIcsHint) return null
+        return h(
+          'div',
+          { className: 'dm-invite-card', 'data-mail-invite-hydrate': 'true' },
+          h(
+            'div',
+            { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' } },
+            h(
+              'span',
+              { style: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600 } },
+              h(SvgIcon, { name: 'calendar', size: 14 }),
+              t('calInviteCardTitle'),
+            ),
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'dm-btn-primary',
+                style: { ...styles.btnSmall, border: 'none' },
+                disabled: hydrating,
+                onClick: hydrateInvites,
+              },
+              hydrating ? t('calSyncing') : t('calInviteHydrate'),
+            ),
+          ),
+          errText ? h('div', { style: { ...styles.error, margin: 0 } }, errText) : null,
+        )
+      }
+
+      const methodLabel = (m) => {
+        const up = String(m || 'REQUEST').toUpperCase()
+        if (up === 'CANCEL') return t('calInviteMethodCancel')
+        if (up === 'REPLY') return t('calInviteMethodReply')
+        return t('calInviteMethodRequest')
+      }
+
+      const rsvpLabel = (st) => {
+        const low = String(st || '').toLowerCase()
+        if (low === 'accepted') return t('calRsvpAccepted')
+        if (low === 'tentative') return t('calRsvpTentative')
+        if (low === 'declined') return t('calRsvpDeclined')
+        if (low === 'imported') return t('calInviteStatusImported')
+        return ''
+      }
+
+      return h(
+        'div',
+        { 'data-mail-invite-list': 'true' },
+        invites.map((invite) => {
+          const method = String(invite.method || 'REQUEST').toUpperCase()
+          const isCancel = method === 'CANCEL'
+          const isReply = method === 'REPLY'
+          const attendees = Array.isArray(invite.attendees) ? invite.attendees : []
+          const statusText = rsvpLabel(invite.rsvpStatus)
+          return h(
+            'div',
+            { key: invite.id || invite.uid, className: 'dm-invite-card', 'data-mail-invite-card': 'true' },
+            h(
+              'div',
+              { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+              h(SvgIcon, { name: 'calendar', size: 15 }),
+              h('strong', { style: { fontSize: 13, flex: '1 1 160px' } }, invite.title || t('calInviteCardTitle')),
+              h(
+                'span',
+                {
+                  style: {
+                    fontSize: 11,
+                    padding: '2px 7px',
+                    borderRadius: 999,
+                    background: isCancel
+                      ? 'color-mix(in srgb, var(--dsw-alias-state-error-primary) 16%, transparent)'
+                      : 'color-mix(in srgb, var(--dsw-alias-state-business-primary) 16%, transparent)',
+                    color: isCancel ? 'var(--dsw-alias-state-error-primary)' : 'var(--dsw-alias-state-business-primary)',
+                    fontWeight: 600,
+                  },
+                },
+                methodLabel(method),
+              ),
+              statusText
+                ? h(
+                    'span',
+                    {
+                      style: {
+                        fontSize: 11,
+                        padding: '2px 7px',
+                        borderRadius: 999,
+                        background: 'var(--dsw-alias-bg-base)',
+                        border: '0.5px solid var(--dsw-alias-border-l1)',
+                        color: 'var(--dsw-alias-label-secondary)',
+                      },
+                    },
+                    statusText,
+                  )
+                : null,
+            ),
+            h(
+              'div',
+              { style: { display: 'flex', flexDirection: 'column', gap: 3, fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } },
+              invite.startAt ? h('div', null, calFormatEventRange(invite, t)) : null,
+              invite.location ? h('div', null, `${t('calLocation')}: ${invite.location}`) : null,
+              invite.organizerEmail
+                ? h('div', null, `${t('calOrganizer')}: ${invite.organizerName ? `${invite.organizerName} <${invite.organizerEmail}>` : invite.organizerEmail}`)
+                : null,
+              attendees.length > 0 ? h('div', null, `${t('calAttendees')}: ${attendees.length}`) : null,
+              isCancel ? h('div', { style: { color: 'var(--dsw-alias-state-error-primary)', fontWeight: 500 } }, t('calInviteCancelledNotice')) : null,
+            ),
+            h(
+              'div',
+              { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
+              !isCancel && !isReply
+                ? h(
+                    React.Fragment,
+                    null,
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'dm-btn-primary',
+                        style: { ...styles.btnSmall, border: 'none' },
+                        disabled: Boolean(busyId),
+                        onClick: () => handleRsvp(invite, 'accepted'),
+                      },
+                      h(SvgIcon, { name: 'check', size: 12 }),
+                      t('calInviteAccept'),
+                    ),
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'dm-btn',
+                        style: styles.btnSmall,
+                        disabled: Boolean(busyId),
+                        onClick: () => handleRsvp(invite, 'tentative'),
+                      },
+                      t('calInviteTentative'),
+                    ),
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'dm-btn',
+                        style: styles.dangerBtn,
+                        disabled: Boolean(busyId),
+                        onClick: () => handleRsvp(invite, 'declined'),
+                      },
+                      t('calInviteDecline'),
+                    ),
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'dm-btn',
+                        style: styles.btnSmall,
+                        disabled: Boolean(busyId),
+                        onClick: () => handleImport(invite),
+                      },
+                      t('calInviteImportOnly'),
+                    ),
+                  )
+                : null,
+              invite.meetingUrl
+                ? h(
+                    'a',
+                    {
+                      href: invite.meetingUrl,
+                      target: '_blank',
+                      rel: 'noopener noreferrer',
+                      className: 'dm-btn',
+                      style: { ...styles.btnSmall, textDecoration: 'none' },
+                    },
+                    h(SvgIcon, { name: 'video', size: 12 }),
+                    t('calJoinMeeting'),
+                  )
+                : null,
+              invite.linkedEventId && mailActions && typeof mailActions.openCalendarEvent === 'function'
+                ? h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'dm-btn',
+                      style: styles.btnSmall,
+                      onClick: () => mailActions.openCalendarEvent(invite.linkedEventId),
+                    },
+                    h(SvgIcon, { name: 'calendar', size: 12 }),
+                    t('calInviteViewInCal'),
+                  )
+                : null,
+            ),
+            feedback ? h('div', { style: { fontSize: 11, color: 'var(--dsw-alias-state-success-primary)' } }, feedback) : null,
+            errText ? h('div', { style: { ...styles.error, margin: 0 } }, errText) : null,
+          )
+        }),
+      )
+    }
+
     function MessageDetail({
       t,
       message,
@@ -8667,6 +9519,7 @@ window.__ModuleLoader__.load({
       onAgentSend,
       agentBusy,
     }) {
+      const mailActions = React.useContext(MailActionsContext)
       const hasHtml = Boolean(message && message.html && String(message.html).trim())
       const [agentOpen, setAgentOpen, toggleAgentOpen] = useAgentPaneOpen()
       const [agentStatus, setAgentStatus] = React.useState({ hasSession: false, hasContent: false, running: false })
@@ -8719,6 +9572,7 @@ window.__ModuleLoader__.load({
         if (key === 'reply' || key === 'replyAll') return 'reply'
         if (key === 'forward' || key === 'send') return 'send'
         if (key === 'delete' || key === 'deletePermanent') return 'trash'
+        if (key === 'toCalendar') return 'calendar'
         return null
       }
       const toList = String(message.toAddr || '')
@@ -8817,28 +9671,45 @@ window.__ModuleLoader__.load({
               ),
             ),
             h('span', { style: styles.spacer }),
-            actions && actions.length > 0
-              ? h(
-                  'div',
-                  { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
-                  actions.map((action) => {
-                    const icon = actionIconFor(action.key)
-                    const isDanger = action.key === 'delete' || action.key === 'deletePermanent'
-                    return h(
-                      'button',
-                      {
-                        key: action.key,
-                        type: 'button',
-                        className: 'dm-btn',
-                        style: isDanger ? styles.dangerBtn : styles.btnSmall,
-                        onClick: action.onClick,
-                      },
-                      icon ? h(SvgIcon, { name: icon, size: 12 }) : null,
-                      action.label,
-                    )
-                  }),
+            h(
+              'div',
+              { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
+              (actions || []).map((action) => {
+                const icon = actionIconFor(action.key)
+                const isDanger = action.key === 'delete' || action.key === 'deletePermanent'
+                return h(
+                  'button',
+                  {
+                    key: action.key,
+                    type: 'button',
+                    className: 'dm-btn',
+                    style: isDanger ? styles.dangerBtn : styles.btnSmall,
+                    onClick: action.onClick,
+                  },
+                  icon ? h(SvgIcon, { name: icon, size: 12 }) : null,
+                  action.label,
                 )
-              : null,
+              }),
+              message && message.id
+                ? h(
+                    'button',
+                    {
+                      key: 'toCalendar',
+                      type: 'button',
+                      className: 'dm-btn',
+                      'data-mail-to-calendar': 'true',
+                      style: styles.btnSmall,
+                      onClick: () => {
+                        if (mailActions && typeof mailActions.createEventFromMessage === 'function') {
+                          mailActions.createEventFromMessage(message)
+                        }
+                      },
+                    },
+                    h(SvgIcon, { name: 'calendar', size: 12 }),
+                    t('calConvertFromEmail'),
+                  )
+                : null,
+            ),
           ),
           toList.length > 0
             ? h(
@@ -8861,6 +9732,7 @@ window.__ModuleLoader__.load({
               )
             : null,
         ),
+        h(MeetingInviteCard, { t, message }),
         hasHtml && bodyView === 'html'
           ? h(MessageHtml, { t, html: message.html, messageId: message.id })
           : h(ThreadBubbles, { t, message, accountAddress }),
@@ -12908,7 +13780,7 @@ window.__ModuleLoader__.load({
     }
 
     /** 搜索结果：查询非空时接管主区域。 */
-    function SearchView({ t, query, status, onRefresh }) {
+    function SearchView({ t, query, status, onRefresh, focusMessageId = '' }) {
       const accounts = (status && status.accounts) || []
       const accountAddress = accounts.length > 0 ? accounts[0].address : ''
       const [messages, setMessages] = React.useState([])
@@ -12936,25 +13808,34 @@ window.__ModuleLoader__.load({
         }
       }, [query])
 
-      const select = async (id) => {
-        setSelectedId(id)
-        setDetail(null)
-        try {
-          const value = await call('/message', { id })
-          setDetail(value)
-          if (value && value.seen === false) {
-            try {
-              await call('/messages/read', { id })
-            } catch {
-              // 标记失败不影响阅读
-            } finally {
-              if (onRefresh) void onRefresh()
-            }
-          }
-        } catch {
+      const select = React.useCallback(
+        async (id) => {
+          setSelectedId(id)
           setDetail(null)
+          try {
+            const value = await call('/message', { id })
+            setDetail(value)
+            if (value && value.seen === false) {
+              try {
+                await call('/messages/read', { id })
+              } catch {
+                // 标记失败不影响阅读
+              } finally {
+                if (onRefresh) void onRefresh()
+              }
+            }
+          } catch {
+            setDetail(null)
+          }
+        },
+        [onRefresh],
+      )
+
+      React.useEffect(() => {
+        if (focusMessageId) {
+          void select(focusMessageId)
         }
-      }
+      }, [focusMessageId, select])
 
       const groups = [
         {
@@ -16053,9 +16934,2213 @@ window.__ModuleLoader__.load({
       )
     }
 
+    // ---- 日历日程管理：弹窗、详情、月/周/日/日程列表四视图、CalDAV 设置、提醒浮窗 ----
+    function CalendarEventEditorModal({
+      t,
+      status,
+      initial = null,
+      accountId = '',
+      onSaved,
+      onDeleted,
+      onClose,
+    }) {
+      const calState = (status && status.calendar) || {}
+      const allSources = Array.isArray(calState.sources) ? calState.sources : []
+      const writableSources = allSources.filter((s) => s && !s.readOnly && s.enabled !== false)
+      const defaultSourceId =
+        (initial && initial.sourceId) ||
+        (writableSources[0] && writableSources[0].id) ||
+        'local_default'
+      const accounts = (status && status.accounts) || []
+      const defaultAccId = (initial && initial.accountId) || accountId || (accounts[0] && accounts[0].id) || ''
+
+      const initialStartIso = (() => {
+        if (initial && initial.startAt) return initial.startAt
+        const d = new Date()
+        d.setMinutes(0, 0, 0)
+        d.setHours(d.getHours() + 1)
+        return d.toISOString()
+      })()
+      const initialEndIso = (() => {
+        if (initial && initial.endAt) return initial.endAt
+        const d = new Date(initialStartIso)
+        if (Number.isNaN(d.getTime())) return new Date(Date.now() + 3600_000).toISOString()
+        return new Date(d.getTime() + 3600_000).toISOString()
+      })()
+      const initialAllDay = Boolean(initial && initial.allDay)
+      const parsedRrule = calParseRrule(initial && initial.rrule)
+
+      const [title, setTitle] = React.useState((initial && initial.title) || '')
+      const [sourceId, setSourceId] = React.useState(defaultSourceId)
+      const [allDay, setAllDay] = React.useState(initialAllDay)
+      const [startInput, setStartInput] = React.useState(() => calToLocalInputValue(initialStartIso, initialAllDay))
+      const [endInput, setEndInput] = React.useState(() => calToLocalInputValue(initialEndIso, initialAllDay))
+      const [timezone, setTimezone] = React.useState((initial && initial.timezone) || calDetectUserTimezone())
+      const [repeatPreset, setRepeatPreset] = React.useState(parsedRrule.preset)
+      const [repeatEndMode, setRepeatEndMode] = React.useState(parsedRrule.endMode)
+      const [repeatCount, setRepeatCount] = React.useState(parsedRrule.count || 10)
+      const [repeatUntil, setRepeatUntil] = React.useState(parsedRrule.until || '')
+      const [reminderMinutes, setReminderMinutes] = React.useState(() => {
+        if (initial && initial.reminderMinutes !== undefined && initial.reminderMinutes !== null) {
+          return String(initial.reminderMinutes)
+        }
+        return '15'
+      })
+      const [location, setLocation] = React.useState((initial && initial.location) || '')
+      const [meetingUrl, setMeetingUrl] = React.useState((initial && initial.meetingUrl) || '')
+      const [color, setColor] = React.useState((initial && initial.color) || '')
+      const [description, setDescription] = React.useState((initial && initial.description) || '')
+      const [attendeeChips, setAttendeeChips] = React.useState(() => {
+        const list = (initial && Array.isArray(initial.attendees) && initial.attendees) || []
+        return list
+          .map((a) => {
+            if (typeof a === 'string') return a.trim()
+            if (!a || !a.email) return ''
+            return a.name ? `${a.name} <${a.email}>` : a.email
+          })
+          .filter(Boolean)
+      })
+      const pendingAttendeeTextRef = React.useRef('')
+      const [sendInvite, setSendInvite] = React.useState(false)
+      const [inviteAccountId, setInviteAccountId] = React.useState(defaultAccId)
+      const [conflicts, setConflicts] = React.useState([])
+      const [saving, setSaving] = React.useState(false)
+      const [deleting, setDeleting] = React.useState(false)
+      const [errText, setErrText] = React.useState('')
+
+      const isEdit = Boolean(initial && initial.id)
+      const isRecurring = Boolean(initial && initial.rrule)
+
+      // 实时防抖冲突检测
+      React.useEffect(() => {
+        const startIso = calFromLocalInputValue(startInput, allDay, false)
+        const endIso = calFromLocalInputValue(endInput, allDay, true)
+        if (!startIso || !endIso) {
+          setConflicts([])
+          return undefined
+        }
+        if (new Date(endIso).getTime() <= new Date(startIso).getTime()) {
+          setConflicts([])
+          return undefined
+        }
+        let cancelled = false
+        const timer = setTimeout(() => {
+          void call('/calendar/conflicts', {
+            startAt: startIso,
+            endAt: endIso,
+            excludeEventId: isEdit ? initial.id : undefined,
+          })
+            .then((res) => {
+              if (!cancelled) setConflicts((res && res.conflicts) || [])
+            })
+            .catch(() => {
+              if (!cancelled) setConflicts([])
+            })
+        }, 300)
+        return () => {
+          cancelled = true
+          clearTimeout(timer)
+        }
+      }, [startInput, endInput, allDay, isEdit, initial && initial.id])
+
+      const toggleAllDay = (checked) => {
+        const curStartIso = calFromLocalInputValue(startInput, allDay, false) || initialStartIso
+        const curEndIso = calFromLocalInputValue(endInput, allDay, true) || initialEndIso
+        setAllDay(checked)
+        setStartInput(calToLocalInputValue(curStartIso, checked))
+        setEndInput(calToLocalInputValue(curEndIso, checked))
+      }
+
+      const buildAttendeesPayload = () => {
+        const rawList = [...attendeeChips]
+        const trailing = String(pendingAttendeeTextRef.current || '').trim()
+        if (trailing) rawList.push(...parseRecipientTokens(trailing))
+        const existingStatusByEmail = new Map()
+        for (const a of (initial && Array.isArray(initial.attendees) && initial.attendees) || []) {
+          if (a && a.email) existingStatusByEmail.set(String(a.email).toLowerCase(), a.status || 'needs-action')
+        }
+        const seen = new Set()
+        const out = []
+        for (const token of rawList) {
+          const email = extractEmail(token)
+          if (!email) continue
+          const low = email.toLowerCase()
+          if (seen.has(low)) continue
+          seen.add(low)
+          const nameMatch = /^([^<]+)<[^>]+>$/.exec(String(token).trim())
+          const name = nameMatch ? nameMatch[1].trim().replace(/^["']|["']$/g, '') : ''
+          out.push({
+            email,
+            name,
+            status: existingStatusByEmail.get(low) || 'needs-action',
+          })
+        }
+        return out
+      }
+
+      const handleSave = async (event) => {
+        if (event && typeof event.preventDefault === 'function') event.preventDefault()
+        if (saving) return
+        const cleanTitle = title.trim()
+        if (!cleanTitle) {
+          setErrText(t('calTitleRequired'))
+          return
+        }
+        const startIso = calFromLocalInputValue(startInput, allDay, false)
+        const endIso = calFromLocalInputValue(endInput, allDay, true)
+        if (!startIso || !endIso || new Date(endIso).getTime() <= new Date(startIso).getTime()) {
+          setErrText(t('calTimeInvalid'))
+          return
+        }
+        const attendees = buildAttendeesPayload()
+        const rrule = calBuildRrule({
+          preset: repeatPreset,
+          endMode: repeatEndMode,
+          count: repeatCount,
+          until: repeatUntil,
+        })
+        setSaving(true)
+        setErrText('')
+        try {
+          const payload = {
+            id: isEdit ? initial.id : undefined,
+            sourceId: sourceId || 'local_default',
+            accountId: inviteAccountId || defaultAccId || undefined,
+            title: cleanTitle,
+            startAt: startIso,
+            endAt: endIso,
+            timezone: timezone.trim() || 'Asia/Shanghai',
+            allDay,
+            rrule,
+            location: location.trim(),
+            meetingUrl: meetingUrl.trim(),
+            color: color.trim(),
+            description,
+            attendees,
+            sourceMessageId: (initial && initial.sourceMessageId) || undefined,
+          }
+          if (reminderMinutes !== '' && reminderMinutes !== 'none') {
+            payload.reminderMinutes = Number(reminderMinutes)
+          }
+          const saved = await call('/calendar/events/save', payload)
+          const savedEvent = saved && saved.event ? saved.event : saved
+          if (sendInvite && attendees.length > 0 && savedEvent && savedEvent.id) {
+            await call(
+              '/calendar/events/send-invite',
+              { eventId: savedEvent.id, accountId: inviteAccountId || undefined, method: 'REQUEST' },
+              undefined,
+              { 'X-DSH-Mail-UI': '1' },
+            )
+          }
+          if (typeof onSaved === 'function') onSaved(savedEvent, { inviteSent: Boolean(sendInvite && attendees.length > 0) })
+        } catch (err) {
+          setErrText(err && err.message ? err.message : String(err))
+        } finally {
+          setSaving(false)
+        }
+      }
+
+      const handleDelete = async (scope) => {
+        if (!isEdit || deleting) return
+        setDeleting(true)
+        setErrText('')
+        try {
+          await call('/calendar/events/delete', {
+            id: initial.id,
+            scope: scope || 'series',
+            occurrenceStartAt: scope === 'occurrence' ? initial.occurrenceStartAt || initial.startAt : '',
+          })
+          if (typeof onDeleted === 'function') onDeleted(initial.id, scope)
+        } catch (err) {
+          setErrText(err && err.message ? err.message : String(err))
+        } finally {
+          setDeleting(false)
+        }
+      }
+
+      const hasAttendees = attendeeChips.length > 0 || Boolean(String(pendingAttendeeTextRef.current || '').trim())
+
+      return h(
+        'div',
+        {
+          role: 'dialog',
+          'aria-modal': 'true',
+          'aria-label': isEdit ? t('calEditTitle') : t('calCreateTitle'),
+          'data-cal-editor-modal': 'true',
+          style: styles.modalOverlay,
+          onClick: (e) => {
+            if (e.target === e.currentTarget && typeof onClose === 'function') onClose()
+          },
+        },
+        h(
+          'form',
+          {
+            className: 'dm-card',
+            onSubmit: handleSave,
+            style: {
+              ...styles.card,
+              width: 580,
+              maxWidth: 'calc(100vw - 28px)',
+              maxHeight: 'calc(100vh - 36px)',
+              display: 'flex',
+              flexDirection: 'column',
+              padding: 0,
+              overflow: 'hidden',
+            },
+          },
+          h(
+            'div',
+            {
+              style: {
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '12px 16px',
+                borderBottom: '0.5px solid var(--dsw-alias-border-l1)',
+                flex: 'none',
+              },
+            },
+            h(
+              'span',
+              { style: { display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 14, fontWeight: 600 } },
+              h(SvgIcon, { name: 'calendar', size: 15 }),
+              isEdit ? t('calEditTitle') : t('calCreateTitle'),
+            ),
+            h(
+              'button',
+              { type: 'button', className: 'dm-btn', style: styles.iconBtn, onClick: onClose, 'aria-label': t('close') },
+              h(SvgIcon, { name: 'close', size: 14 }),
+            ),
+          ),
+          h(
+            'div',
+            { style: { flex: 1, minHeight: 0, overflowY: 'auto', padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 11 } },
+            // 标题
+            h(
+              'label',
+              { style: { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 } },
+              h('span', { style: { color: 'var(--dsw-alias-label-secondary)', fontWeight: 500 } }, t('calFieldTitle')),
+              h('input', {
+                type: 'text',
+                value: title,
+                placeholder: t('calFieldTitlePlaceholder'),
+                style: { ...styles.textInput, width: '100%' },
+                onChange: (e) => setTitle(e.target.value),
+                autoFocus: true,
+              }),
+            ),
+            // 所属日历 + 全天开关
+            h(
+              'div',
+              { style: { display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' } },
+              h(
+                'label',
+                { style: { flex: '1 1 200px', display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 } },
+                h('span', { style: { color: 'var(--dsw-alias-label-secondary)', fontWeight: 500 } }, t('calCalendarSource')),
+                h(
+                  'select',
+                  {
+                    className: 'dsh-mail-select',
+                    value: sourceId,
+                    onChange: (e) => setSourceId(e.target.value),
+                    style: { ...styles.textInput, width: '100%' },
+                  },
+                  (writableSources.length > 0 ? writableSources : [{ id: 'local_default', name: '本地日历' }]).map((s) =>
+                    h('option', { key: s.id, value: s.id }, s.name || s.id),
+                  ),
+                ),
+              ),
+              h(
+                'label',
+                { style: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: 'pointer', marginTop: 16 } },
+                h('input', {
+                  type: 'checkbox',
+                  checked: allDay,
+                  onChange: (e) => toggleAllDay(e.target.checked),
+                }),
+                h('span', null, t('calAllDay')),
+              ),
+            ),
+            // 开始/结束时间
+            h(
+              'div',
+              { style: { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 } },
+              h(
+                'label',
+                { style: { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 } },
+                h('span', { style: { color: 'var(--dsw-alias-label-secondary)', fontWeight: 500 } }, t('calFieldStart')),
+                h('input', {
+                  type: allDay ? 'date' : 'datetime-local',
+                  value: startInput,
+                  style: { ...styles.textInput, width: '100%' },
+                  onChange: (e) => setStartInput(e.target.value),
+                }),
+              ),
+              h(
+                'label',
+                { style: { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 } },
+                h('span', { style: { color: 'var(--dsw-alias-label-secondary)', fontWeight: 500 } }, t('calFieldEnd')),
+                h('input', {
+                  type: allDay ? 'date' : 'datetime-local',
+                  value: endInput,
+                  style: { ...styles.textInput, width: '100%' },
+                  onChange: (e) => setEndInput(e.target.value),
+                }),
+              ),
+            ),
+            // 实时冲突警告条
+            conflicts.length > 0
+              ? h(
+                  'div',
+                  { className: 'dm-cal-conflict-banner', role: 'status', 'data-cal-conflict-banner': 'true' },
+                  h('strong', null, t('calConflictWarning')),
+                  conflicts.slice(0, 3).map((c) =>
+                    h(
+                      'div',
+                      { key: `${c.id}-${c.startAt}`, style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)' } },
+                      `• ${c.title || '?'} (${calFormatEventRange(c, t)})`,
+                    ),
+                  ),
+                )
+              : null,
+            // 重复规则 + 提醒 + 时区
+            h(
+              'div',
+              { style: { display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 10 } },
+              h(
+                'label',
+                { style: { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 } },
+                h('span', { style: { color: 'var(--dsw-alias-label-secondary)', fontWeight: 500 } }, t('calRecurrence')),
+                h(
+                  'select',
+                  {
+                    className: 'dsh-mail-select',
+                    value: repeatPreset,
+                    onChange: (e) => setRepeatPreset(e.target.value),
+                    style: { ...styles.textInput, width: '100%' },
+                  },
+                  h('option', { value: 'none' }, t('calRepeatNone')),
+                  h('option', { value: 'daily' }, t('calRepeatDaily')),
+                  h('option', { value: 'weekly' }, t('calRepeatWeekly')),
+                  h('option', { value: 'weekdays' }, t('calRepeatWeekdays')),
+                  h('option', { value: 'monthly' }, t('calRepeatMonthly')),
+                  h('option', { value: 'yearly' }, t('calRepeatYearly')),
+                ),
+              ),
+              h(
+                'label',
+                { style: { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 } },
+                h('span', { style: { color: 'var(--dsw-alias-label-secondary)', fontWeight: 500 } }, t('calReminder')),
+                h(
+                  'select',
+                  {
+                    className: 'dsh-mail-select',
+                    value: reminderMinutes,
+                    onChange: (e) => setReminderMinutes(e.target.value),
+                    style: { ...styles.textInput, width: '100%' },
+                  },
+                  h('option', { value: 'none' }, t('calReminderNone')),
+                  h('option', { value: '0' }, t('calReminder0')),
+                  h('option', { value: '5' }, t('calReminder5')),
+                  h('option', { value: '10' }, t('calReminder10')),
+                  h('option', { value: '15' }, t('calReminder15')),
+                  h('option', { value: '30' }, t('calReminder30')),
+                  h('option', { value: '60' }, t('calReminder60')),
+                  h('option', { value: '1440' }, t('calReminder1440')),
+                ),
+              ),
+              h(
+                'label',
+                { style: { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 } },
+                h('span', { style: { color: 'var(--dsw-alias-label-secondary)', fontWeight: 500 } }, t('calFieldTimezone')),
+                h('input', {
+                  type: 'text',
+                  value: timezone,
+                  style: { ...styles.textInput, width: '100%' },
+                  onChange: (e) => setTimezone(e.target.value),
+                }),
+              ),
+            ),
+            repeatPreset !== 'none'
+              ? h(
+                  'div',
+                  { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12 } },
+                  h(
+                    'select',
+                    {
+                      className: 'dsh-mail-select',
+                      value: repeatEndMode,
+                      onChange: (e) => setRepeatEndMode(e.target.value),
+                      style: { ...styles.textInput, width: 150 },
+                    },
+                    h('option', { value: 'never' }, t('calRepeatEndNever')),
+                    h('option', { value: 'count' }, t('calRepeatEndCount')),
+                    h('option', { value: 'until' }, t('calRepeatEndUntil')),
+                  ),
+                  repeatEndMode === 'count'
+                    ? h('input', {
+                        type: 'number',
+                        min: 1,
+                        max: 365,
+                        value: repeatCount,
+                        style: { ...styles.textInput, width: 90 },
+                        onChange: (e) => setRepeatCount(e.target.value),
+                      })
+                    : null,
+                  repeatEndMode === 'until'
+                    ? h('input', {
+                        type: 'date',
+                        value: repeatUntil,
+                        style: { ...styles.textInput, width: 160 },
+                        onChange: (e) => setRepeatUntil(e.target.value),
+                      })
+                    : null,
+                )
+              : null,
+            // 地点 + 会议链接
+            h(
+              'div',
+              { style: { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 } },
+              h(
+                'label',
+                { style: { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 } },
+                h('span', { style: { color: 'var(--dsw-alias-label-secondary)', fontWeight: 500 } }, t('calLocation')),
+                h('input', {
+                  type: 'text',
+                  value: location,
+                  style: { ...styles.textInput, width: '100%' },
+                  onChange: (e) => setLocation(e.target.value),
+                }),
+              ),
+              h(
+                'label',
+                { style: { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 } },
+                h('span', { style: { color: 'var(--dsw-alias-label-secondary)', fontWeight: 500 } }, t('calMeetingUrl')),
+                h('input', {
+                  type: 'url',
+                  value: meetingUrl,
+                  placeholder: 'https://meeting.tencent.com/…',
+                  style: { ...styles.textInput, width: '100%' },
+                  onChange: (e) => setMeetingUrl(e.target.value),
+                }),
+              ),
+            ),
+            // 颜色选择
+            h(
+              'div',
+              { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12 } },
+              h('span', { style: { color: 'var(--dsw-alias-label-secondary)', fontWeight: 500 } }, t('calFieldColor')),
+              CAL_COLORS.map((hex) =>
+                h('button', {
+                  key: hex,
+                  type: 'button',
+                  'aria-label': hex,
+                  'aria-pressed': color === hex,
+                  onClick: () => setColor(color === hex ? '' : hex),
+                  style: {
+                    width: 20,
+                    height: 20,
+                    borderRadius: 999,
+                    border: color === hex ? '2px solid var(--dsw-alias-label-primary)' : '1px solid var(--dsw-alias-border-l2)',
+                    background: hex,
+                    cursor: 'pointer',
+                    padding: 0,
+                  },
+                }),
+              ),
+            ),
+            // 参会人（复用通讯录联想）
+            h(
+              'div',
+              { style: { border: '0.5px solid var(--dsw-alias-border-l1)', borderRadius: 9, padding: '4px 8px', background: 'var(--dsw-alias-bg-base)' } },
+              h(RecipientField, {
+                t,
+                label: t('calAttendees'),
+                chips: attendeeChips,
+                onChangeChips: setAttendeeChips,
+                placeholder: t('calFieldAttendeesPlaceholder'),
+                pendingTextRef: pendingAttendeeTextRef,
+                accountId: inviteAccountId,
+              }),
+            ),
+            // 发送 .ics 会议邀请开关
+            hasAttendees && accounts.length > 0
+              ? h(
+                  'div',
+                  {
+                    style: {
+                      padding: '8px 10px',
+                      borderRadius: 9,
+                      border: '0.5px solid var(--dsw-alias-border-l1)',
+                      background: 'var(--dsw-alias-bg-base)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 6,
+                    },
+                  },
+                  h(
+                    'label',
+                    { style: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 500, cursor: 'pointer' } },
+                    h('input', {
+                      type: 'checkbox',
+                      checked: sendInvite,
+                      onChange: (e) => setSendInvite(e.target.checked),
+                    }),
+                    h('span', null, t('calSendInviteCheck')),
+                  ),
+                  sendInvite && accounts.length > 1
+                    ? h(
+                        'select',
+                        {
+                          className: 'dsh-mail-select',
+                          value: inviteAccountId,
+                          onChange: (e) => setInviteAccountId(e.target.value),
+                          style: { ...styles.textInput, width: 260, maxWidth: '100%' },
+                        },
+                        accounts.map((acc) => h('option', { key: acc.id, value: acc.id }, acc.address)),
+                      )
+                    : null,
+                  h('span', { style: { ...styles.muted, margin: 0 } }, t('calSendInviteHint')),
+                )
+              : null,
+            // 说明 / 议程
+            h(
+              'label',
+              { style: { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 } },
+              h('span', { style: { color: 'var(--dsw-alias-label-secondary)', fontWeight: 500 } }, t('calFieldDescription')),
+              h('textarea', {
+                rows: 4,
+                value: description,
+                style: { ...styles.textInput, width: '100%', resize: 'vertical', fontFamily: 'inherit' },
+                onChange: (e) => setDescription(e.target.value),
+              }),
+            ),
+            errText ? h('div', { style: { ...styles.error, margin: 0 } }, errText) : null,
+          ),
+          // 底部按钮栏
+          h(
+            'div',
+            {
+              style: {
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                padding: '10px 16px',
+                borderTop: '0.5px solid var(--dsw-alias-border-l1)',
+                background: 'var(--dsw-alias-bg-layer-1)',
+                flex: 'none',
+                flexWrap: 'wrap',
+              },
+            },
+            isEdit
+              ? h(
+                  React.Fragment,
+                  null,
+                  isRecurring
+                    ? h(
+                        'button',
+                        {
+                          type: 'button',
+                          className: 'dm-btn',
+                          style: styles.dangerBtn,
+                          disabled: deleting || saving,
+                          onClick: () => handleDelete('occurrence'),
+                        },
+                        t('calDeleteOccurrence'),
+                      )
+                    : null,
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'dm-btn',
+                      style: styles.dangerBtn,
+                      disabled: deleting || saving,
+                      onClick: () => handleDelete('series'),
+                    },
+                    h(SvgIcon, { name: 'trash', size: 12 }),
+                    isRecurring ? t('calDeleteSeries') : t('calDeleteEvent'),
+                  ),
+                )
+              : null,
+            h('span', { style: styles.spacer }),
+            h(
+              'button',
+              { type: 'button', className: 'dm-btn', style: styles.btn, onClick: onClose, disabled: saving || deleting },
+              t('cancel'),
+            ),
+            h(
+              'button',
+              { type: 'submit', className: 'dm-btn-primary', style: { ...styles.btn, border: 'none' }, disabled: saving || deleting },
+              saving ? t('calSaving') : t('calSaveBtn'),
+            ),
+          ),
+        ),
+      )
+    }
+
+    /** 日历右侧/底部日程详情卡片：展示完整字段、会议链接、参会人状态、来源邮件跳转、单日程导出及 412 冲突解决。 */
+    function CalendarEventDetailCard({
+      t,
+      event,
+      sourceMessage = null,
+      sourcesById = {},
+      onEdit,
+      onDelete,
+      onResolved,
+      onClose,
+    }) {
+      const mailActions = React.useContext(MailActionsContext)
+      const [busy, setBusy] = React.useState(false)
+      const [errText, setErrText] = React.useState('')
+
+      if (!event) {
+        return h(
+          'div',
+          { className: 'dm-cal-detail-pane', 'data-cal-detail-empty': 'true' },
+          h(Empty, { title: t('calEventDetail'), hint: t('calSelectEventHint') }),
+        )
+      }
+
+      const src = sourcesById[event.sourceId] || null
+      const accentColor = event.color || (src && src.color) || 'var(--dsw-alias-state-business-primary)'
+      const attendees = Array.isArray(event.attendees) ? event.attendees : []
+      const hasConflict = Boolean(event.hasConflict || event.syncState === 'conflict')
+
+      const rsvpText = (st) => {
+        const low = String(st || '').toLowerCase()
+        if (low === 'accepted') return t('calRsvpAccepted')
+        if (low === 'tentative') return t('calRsvpTentative')
+        if (low === 'declined') return t('calRsvpDeclined')
+        return t('calRsvpNeedsAction')
+      }
+
+      const handleExportSingle = async () => {
+        if (busy) return
+        setBusy(true)
+        setErrText('')
+        try {
+          const res = await call('/calendar/export-ics', { eventId: event.id })
+          if (res && res.ics) {
+            calDownloadTextFile(res.filename || `${event.title || 'event'}.ics`, res.ics)
+          }
+        } catch (err) {
+          setErrText(err && err.message ? err.message : String(err))
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      const handleResolveConflict = async (strategy) => {
+        if (busy) return
+        setBusy(true)
+        setErrText('')
+        try {
+          await call('/calendar/conflicts/resolve', { eventId: event.id, strategy })
+          if (typeof onResolved === 'function') onResolved()
+        } catch (err) {
+          setErrText(err && err.message ? err.message : String(err))
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      return h(
+        'div',
+        { className: 'dm-cal-detail-pane', 'data-cal-detail-card': 'true' },
+        h(
+          'div',
+          { style: { display: 'flex', alignItems: 'flex-start', gap: 8 } },
+          h('span', {
+            style: { width: 10, height: 10, borderRadius: 999, background: accentColor, marginTop: 5, flex: 'none' },
+          }),
+          h('h3', { style: { margin: 0, fontSize: 15, fontWeight: 600, flex: 1, lineHeight: 1.35 } }, event.title || t('noSubject')),
+          onClose
+            ? h(
+                'button',
+                { type: 'button', className: 'dm-btn', style: styles.iconBtn, onClick: onClose, 'aria-label': t('close') },
+                h(SvgIcon, { name: 'close', size: 13 }),
+              )
+            : null,
+        ),
+        h(
+          'div',
+          { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)', display: 'flex', flexDirection: 'column', gap: 6 } },
+          h('div', { style: { fontWeight: 500, color: 'var(--dsw-alias-label-primary)' } }, calFormatEventRange(event, t)),
+          src ? h('div', null, `${t('calCalendarSource')}: ${src.name}`) : null,
+          event.rrule ? h('div', null, `${t('calRecurrence')}: ${event.rrule}`) : null,
+          event.location ? h('div', null, `${t('calLocation')}: ${event.location}`) : null,
+          event.organizerEmail
+            ? h('div', null, `${t('calOrganizer')}: ${event.organizerName ? `${event.organizerName} <${event.organizerEmail}>` : event.organizerEmail}`)
+            : null,
+        ),
+        event.meetingUrl
+          ? h(
+              'a',
+              {
+                href: event.meetingUrl,
+                target: '_blank',
+                rel: 'noopener noreferrer',
+                className: 'dm-btn-primary',
+                style: { ...styles.btnSmall, border: 'none', textDecoration: 'none', justifyContent: 'center' },
+              },
+              h(SvgIcon, { name: 'video', size: 13 }),
+              t('calJoinMeeting'),
+            )
+          : null,
+        hasConflict
+          ? h(
+              'div',
+              { className: 'dm-cal-conflict-banner', 'data-cal-sync-conflict': 'true' },
+              h('strong', null, t('calConflictSyncTitle')),
+              h(
+                'div',
+                { style: { display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4 } },
+                h(
+                  'button',
+                  { type: 'button', className: 'dm-btn', style: styles.btnSmall, disabled: busy, onClick: () => handleResolveConflict('keep_local') },
+                  t('calKeepLocal'),
+                ),
+                h(
+                  'button',
+                  { type: 'button', className: 'dm-btn', style: styles.btnSmall, disabled: busy, onClick: () => handleResolveConflict('keep_remote') },
+                  t('calKeepRemote'),
+                ),
+              ),
+            )
+          : null,
+        attendees.length > 0
+          ? h(
+              'div',
+              { style: { display: 'flex', flexDirection: 'column', gap: 5 } },
+              h('div', { style: { fontSize: 11, fontWeight: 600, color: 'var(--dsw-alias-label-tertiary)' } }, `${t('calAttendees')} (${attendees.length})`),
+              attendees.map((att, idx) =>
+                h(
+                  'div',
+                  {
+                    key: `${(att && att.email) || idx}`,
+                    style: {
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 6,
+                      fontSize: 12,
+                      padding: '4px 7px',
+                      borderRadius: 7,
+                      background: 'var(--dsw-alias-bg-base)',
+                      border: '0.5px solid var(--dsw-alias-border-l1)',
+                    },
+                  },
+                  h(
+                    'span',
+                    { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0, flex: 1 } },
+                    att && att.name ? `${att.name} (${att.email})` : (att && att.email) || String(att),
+                  ),
+                  h('span', { style: { fontSize: 10, color: 'var(--dsw-alias-label-tertiary)', flex: 'none' } }, rsvpText(att && att.status)),
+                ),
+              ),
+            )
+          : null,
+        event.description
+          ? h(
+              'div',
+              { style: { display: 'flex', flexDirection: 'column', gap: 4 } },
+              h('div', { style: { fontSize: 11, fontWeight: 600, color: 'var(--dsw-alias-label-tertiary)' } }, t('calNotes')),
+              h(
+                'div',
+                {
+                  style: {
+                    fontSize: 12,
+                    whiteSpace: 'pre-wrap',
+                    lineHeight: 1.5,
+                    color: 'var(--dsw-alias-label-secondary)',
+                    padding: '8px 10px',
+                    borderRadius: 8,
+                    background: 'var(--dsw-alias-bg-base)',
+                    border: '0.5px solid var(--dsw-alias-border-l1)',
+                  },
+                },
+                event.description,
+              ),
+            )
+          : null,
+        (sourceMessage || event.sourceMessageId) && mailActions && typeof mailActions.openSourceMessage === 'function'
+          ? h(
+              'button',
+              {
+                type: 'button',
+                className: 'dm-btn',
+                style: { ...styles.btnSmall, justifyContent: 'center' },
+                onClick: () =>
+                  mailActions.openSourceMessage(
+                    sourceMessage || { id: event.sourceMessageId, subject: event.title || '' },
+                  ),
+              },
+              h(SvgIcon, { name: 'inbox', size: 12 }),
+              sourceMessage && sourceMessage.subject
+                ? `${t('calOpenSourceEmail')}: ${String(sourceMessage.subject).slice(0, 26)}`
+                : t('calOpenSourceEmail'),
+            )
+          : null,
+        errText ? h('div', { style: { ...styles.error, margin: 0 } }, errText) : null,
+        h(
+          'div',
+          { style: { display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 'auto', paddingTop: 8, borderTop: '0.5px solid var(--dsw-alias-border-l1)' } },
+          onEdit
+            ? h(
+                'button',
+                { type: 'button', className: 'dm-btn-primary', style: { ...styles.btnSmall, border: 'none' }, onClick: () => onEdit(event) },
+                h(SvgIcon, { name: 'pen', size: 12 }),
+                t('calEditEvent'),
+              )
+            : null,
+          h(
+            'button',
+            { type: 'button', className: 'dm-btn', style: styles.btnSmall, disabled: busy, onClick: handleExportSingle },
+            h(SvgIcon, { name: 'download', size: 12 }),
+            t('calExportEvent'),
+          ),
+          onDelete
+            ? h(
+                'button',
+                { type: 'button', className: 'dm-btn', style: styles.dangerBtn, disabled: busy, onClick: () => onDelete(event) },
+                h(SvgIcon, { name: 'trash', size: 12 }),
+                t('calDeleteEvent'),
+              )
+            : null,
+        ),
+      )
+    }
+
+    /** 计算某天内非全天日程的重叠分栏位置，避免同时段会议互相遮挡。 */
+    function calLayoutDayEvents(dayEvents) {
+      const sorted = [...dayEvents].sort((a, b) => new Date(a.startAt).getTime() - new Date(b.startAt).getTime())
+      const clusters = []
+      let current = []
+      let clusterEnd = -1
+      for (const ev of sorted) {
+        const s = new Date(ev.startAt).getTime()
+        const e = Math.max(s + 15 * 60_000, new Date(ev.endAt || ev.startAt).getTime())
+        if (current.length === 0 || s < clusterEnd) {
+          current.push({ ev, s, e })
+          if (e > clusterEnd) clusterEnd = e
+        } else {
+          clusters.push(current)
+          current = [{ ev, s, e }]
+          clusterEnd = e
+        }
+      }
+      if (current.length > 0) clusters.push(current)
+
+      const positioned = []
+      for (const cluster of clusters) {
+        const cols = []
+        for (const item of cluster) {
+          let placed = -1
+          for (let c = 0; c < cols.length; c += 1) {
+            if (cols[c] <= item.s) {
+              placed = c
+              cols[c] = item.e
+              break
+            }
+          }
+          if (placed < 0) {
+            placed = cols.length
+            cols.push(item.e)
+          }
+          item.col = placed
+        }
+        const totalCols = Math.max(1, cols.length)
+        for (const item of cluster) {
+          positioned.push({ ev: item.ev, col: item.col, colCount: totalCols })
+        }
+      }
+      return positioned
+    }
+
+    /** 日历主视图：月 / 周 / 日 / 日程列表 4 视图 + 日历源筛选 + .ics 导入导出 + CalDAV 同步 + 右侧 DSH 原生 AI 分屏。 */
+    function CalendarView({
+      t,
+      status,
+      onRefresh,
+      accountId = '',
+      focusEventId = '',
+      onClearFocusEvent = null,
+      query = '',
+      initialView = 'month',
+      initialEvents = null,
+    }) {
+      const calState = (status && status.calendar) || {}
+      const sources = Array.isArray(calState.sources) ? calState.sources : []
+      const sourcesById = React.useMemo(() => {
+        const map = {}
+        for (const s of sources) if (s && s.id) map[s.id] = s
+        return map
+      }, [sources])
+
+      const [view, setView] = React.useState(initialView || 'month')
+      const [anchorDate, setAnchorDate] = React.useState(() => calStartOfDay(new Date()))
+      const [hiddenSourceIds, setHiddenSourceIds] = React.useState({})
+      const [events, setEvents] = React.useState(() => (Array.isArray(initialEvents) ? initialEvents : []))
+      const [loading, setLoading] = React.useState(false)
+      const [syncing, setSyncing] = React.useState(false)
+      const [selectedEvent, setSelectedEvent] = React.useState(null)
+      const [selectedSourceMsg, setSelectedSourceMsg] = React.useState(null)
+      const [editorInitial, setEditorInitial] = React.useState(null)
+      const [localSearch, setLocalSearch] = React.useState('')
+      const [banner, setBanner] = React.useState('')
+      const [errText, setErrText] = React.useState('')
+      const [agentOpen, setAgentOpen, toggleAgentOpen] = useAgentPaneOpen()
+      const [agentStatus, setAgentStatus] = React.useState({ hasSession: false, hasContent: false, running: false })
+      const fileInputRef = React.useRef(null)
+
+      const effectiveQuery = (query || localSearch || '').trim()
+
+      // 计算当前视图查询时间范围
+      const range = React.useMemo(() => {
+        if (view === 'month') {
+          const mg = calMonthGridRange(anchorDate)
+          return { start: mg.start, end: mg.end, monthGrid: mg }
+        }
+        if (view === 'week') {
+          const ws = calStartOfWeekMonday(anchorDate)
+          const we = calEndOfDay(calAddDays(ws, 6))
+          return { start: ws, end: we, weekDays: Array.from({ length: 7 }, (_, i) => calAddDays(ws, i)) }
+        }
+        if (view === 'day') {
+          const ds = calStartOfDay(anchorDate)
+          return { start: ds, end: calEndOfDay(ds), weekDays: [ds] }
+        }
+        // agenda: 30 天滚动日程
+        const as = calStartOfDay(anchorDate)
+        return { start: as, end: calEndOfDay(calAddDays(as, 30)) }
+      }, [view, anchorDate])
+
+      const activeSourceIds = React.useMemo(() => {
+        if (sources.length === 0) return null
+        const enabled = sources.filter((s) => s && s.enabled !== false && !hiddenSourceIds[s.id]).map((s) => s.id)
+        return enabled
+      }, [sources, hiddenSourceIds])
+
+      const loadEvents = React.useCallback(async () => {
+        if (Array.isArray(initialEvents)) return
+        setLoading(true)
+        setErrText('')
+        try {
+          if (Array.isArray(activeSourceIds) && activeSourceIds.length === 0) {
+            setEvents([])
+            return
+          }
+          const body = {
+            start: range.start.toISOString(),
+            end: range.end.toISOString(),
+            expandRecurring: true,
+          }
+          if (Array.isArray(activeSourceIds)) body.sourceIds = activeSourceIds
+          if (effectiveQuery) body.query = effectiveQuery
+          const res = await call('/calendar/events', body)
+          setEvents((res && res.events) || [])
+        } catch (err) {
+          setErrText(err && err.message ? err.message : String(err))
+        } finally {
+          setLoading(false)
+        }
+      }, [initialEvents, range.start, range.end, activeSourceIds, effectiveQuery])
+
+      React.useEffect(() => {
+        void loadEvents()
+      }, [loadEvents])
+
+      // 监听 SSE 广播的日历变更（Agent 创建/编辑、CalDAV 同步、邮件 RSVP 等）
+      React.useEffect(() => {
+        if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined
+        const onChanged = () => {
+          void loadEvents()
+        }
+        window.addEventListener('dsh-mail:calendar-changed', onChanged)
+        return () => window.removeEventListener('dsh-mail:calendar-changed', onChanged)
+      }, [loadEvents])
+
+      // 外部跳转聚焦指定日程（来自邮件会议邀请卡片或提醒弹窗）
+      React.useEffect(() => {
+        if (!focusEventId) return undefined
+        let cancelled = false
+        void call('/calendar/event', { id: focusEventId })
+          .then((res) => {
+            if (cancelled || !res || !res.event) return
+            setSelectedEvent(res.event)
+            setSelectedSourceMsg(res.sourceMessage || null)
+            if (res.event.startAt) {
+              const d = new Date(res.event.startAt)
+              if (!Number.isNaN(d.getTime())) setAnchorDate(calStartOfDay(d))
+            }
+            if (typeof onClearFocusEvent === 'function') onClearFocusEvent()
+          })
+          .catch(() => {})
+        return () => {
+          cancelled = true
+        }
+      }, [focusEventId, onClearFocusEvent])
+
+      const selectEvent = React.useCallback((ev) => {
+        setSelectedEvent(ev)
+        setSelectedSourceMsg(null)
+        if (!ev || !ev.id) return
+        void call('/calendar/event', { id: ev.id })
+          .then((res) => {
+            if (res && res.event) {
+              setSelectedEvent((cur) => (cur && cur.id === res.event.id ? { ...cur, ...res.event } : cur))
+              setSelectedSourceMsg(res.sourceMessage || null)
+            }
+          })
+          .catch(() => {})
+      }, [])
+
+      const stepPeriod = (dir) => {
+        setAnchorDate((prev) => {
+          if (view === 'month') return new Date(prev.getFullYear(), prev.getMonth() + dir, 1)
+          if (view === 'week') return calAddDays(prev, dir * 7)
+          if (view === 'day') return calAddDays(prev, dir)
+          return calAddDays(prev, dir * 30)
+        })
+      }
+
+      const periodLabel = React.useMemo(() => {
+        if (view === 'month') return `${anchorDate.getFullYear()}-${calPad2(anchorDate.getMonth() + 1)}`
+        if (view === 'week') return `${calFormatDateShort(range.start)} – ${calFormatDateShort(range.end)}`
+        if (view === 'day') return calFormatDateShort(anchorDate)
+        return `${calFormatDateShort(range.start)} – ${calFormatDateShort(range.end)}`
+      }, [view, anchorDate, range.start, range.end])
+
+      const toggleSource = (id) => {
+        setHiddenSourceIds((prev) => ({ ...prev, [id]: !prev[id] }))
+      }
+
+      const handleSyncCaldav = async () => {
+        if (syncing) return
+        setSyncing(true)
+        setErrText('')
+        setBanner('')
+        try {
+          await call('/calendar/sync', { force: true })
+          await loadEvents()
+          if (typeof onRefresh === 'function') onRefresh()
+        } catch (err) {
+          setErrText(err && err.message ? err.message : String(err))
+        } finally {
+          setSyncing(false)
+        }
+      }
+
+      const handleImportFile = async (event) => {
+        const file = event && event.target && event.target.files && event.target.files[0]
+        if (!file) return
+        setErrText('')
+        setBanner('')
+        try {
+          const text = await file.text()
+          const res = await call('/calendar/import-ics', { ics: text })
+          setBanner(`${t('calImportIcs')}: ${(res && res.imported) || 0}`)
+          await loadEvents()
+          if (typeof onRefresh === 'function') onRefresh()
+        } catch (err) {
+          setErrText(err && err.message ? err.message : String(err))
+        } finally {
+          if (event && event.target) event.target.value = ''
+        }
+      }
+
+      const handleExportRange = async () => {
+        setErrText('')
+        try {
+          const res = await call('/calendar/export-ics', {
+            start: range.start.toISOString(),
+            end: range.end.toISOString(),
+          })
+          if (res && res.ics) {
+            calDownloadTextFile(res.filename || 'dsh-calendar.ics', res.ics)
+          }
+        } catch (err) {
+          setErrText(err && err.message ? err.message : String(err))
+        }
+      }
+
+      const openQuickCreate = (dateObj, hour = 9) => {
+        const start = new Date(dateObj.getFullYear(), dateObj.getMonth(), dateObj.getDate(), hour, 0, 0, 0)
+        const end = new Date(start.getTime() + 3600_000)
+        setEditorInitial({ startAt: start.toISOString(), endAt: end.toISOString(), allDay: false })
+      }
+
+      const handleQuickDelete = async (ev) => {
+        if (!ev || !ev.id) return
+        try {
+          await call('/calendar/events/delete', { id: ev.id, scope: 'series' })
+          setSelectedEvent(null)
+          setSelectedSourceMsg(null)
+          await loadEvents()
+        } catch (err) {
+          setErrText(err && err.message ? err.message : String(err))
+        }
+      }
+
+      const todayKey = calDayKey(new Date())
+      const weekdays = String(t('calWeekdaysShort') || 'Mon,Tue,Wed,Thu,Fri,Sat,Sun').split(',')
+
+      // 按天分桶（供月视图 & 日程列表使用）
+      const eventsByDay = React.useMemo(() => {
+        const map = {}
+        for (const ev of events) {
+          if (!ev || !ev.startAt) continue
+          const key = calDayKey(ev.startAt)
+          if (!key) continue
+          if (!map[key]) map[key] = []
+          map[key].push(ev)
+        }
+        for (const list of Object.values(map)) {
+          list.sort((a, b) => new Date(a.startAt).getTime() - new Date(b.startAt).getTime())
+        }
+        return map
+      }, [events])
+
+      const eventColor = (ev) => {
+        if (ev && ev.color) return ev.color
+        const src = ev && ev.sourceId ? sourcesById[ev.sourceId] : null
+        return (src && src.color) || 'var(--dsw-alias-state-business-primary)'
+      }
+
+      // 动态传给 DSH 原生 AI 面板的日历上下文
+      const calendarContext = React.useMemo(() => {
+        const agendaLines = events.slice(0, 20).map((ev) => {
+          const loc = ev.location ? ` @ ${ev.location}` : ''
+          return `- [${calFormatEventRange(ev, t)}] ${ev.title || '(no title)'}${loc} (id: ${ev.id})`
+        })
+        const sel = selectedEvent || null
+        const selAttendees =
+          sel && Array.isArray(sel.attendees)
+            ? sel.attendees.map((a) => (a && a.email ? `${a.email}(${a.status || 'needs-action'})` : String(a))).join(', ')
+            : ''
+        return {
+          calendarView: view,
+          rangeStart: range.start.toISOString(),
+          rangeEnd: range.end.toISOString(),
+          selectedEventId: (sel && sel.id) || '',
+          selectedEventTitle: (sel && sel.title) || '',
+          selectedEventTime: sel ? calFormatEventRange(sel, t) : '',
+          selectedEventLocation: (sel && sel.location) || '',
+          selectedEventAttendees: selAttendees,
+          todayAgenda: agendaLines.join('\n'),
+          snippet: (sel && sel.description) || '',
+        }
+      }, [view, range.start, range.end, events, selectedEvent, t])
+
+      const calendarChips = React.useMemo(
+        () => [
+          { id: 'cal-today', label: t('calAiChipToday'), prompt: t('calAiChipTodayPrompt') },
+          { id: 'cal-free', label: t('calAiChipFreeSlots'), prompt: t('calAiChipFreeSlotsPrompt') },
+          { id: 'cal-prep', label: t('calAiChipPrep'), prompt: t('calAiChipPrepPrompt') },
+          { id: 'cal-new', label: t('calAiChipNew'), prompt: t('calAiChipNewPrompt') },
+        ],
+        [t],
+      )
+
+      // 渲染月视图
+      const renderMonthView = () => {
+        const mg = range.monthGrid || calMonthGridRange(anchorDate)
+        return h(
+          'div',
+          { className: 'dm-cal-canvas', 'data-cal-view': 'month' },
+          h(
+            'div',
+            { className: 'dm-cal-month-head' },
+            weekdays.slice(0, 7).map((wd, idx) => h('div', { key: `${wd}-${idx}`, className: 'dm-cal-month-head-cell' }, wd)),
+          ),
+          h(
+            'div',
+            { className: 'dm-cal-month-grid' },
+            mg.days.map((cell) => {
+              const dayList = eventsByDay[cell.key] || []
+              const isToday = cell.key === todayKey
+              const cellCls = [
+                'dm-cal-day-cell',
+                !cell.inMonth ? 'dm-cal-day-outside' : '',
+                isToday ? 'dm-cal-day-today' : '',
+              ]
+                .filter(Boolean)
+                .join(' ')
+              return h(
+                'div',
+                {
+                  key: cell.key,
+                  className: cellCls,
+                  'data-cal-day': cell.key,
+                  onClick: () => openQuickCreate(cell.date, 9),
+                },
+                h(
+                  'div',
+                  { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between' } },
+                  h(
+                    'span',
+                    { className: isToday ? 'dm-cal-day-num dm-cal-day-num-today' : 'dm-cal-day-num' },
+                    String(cell.date.getDate()),
+                  ),
+                ),
+                dayList.slice(0, 3).map((ev) => {
+                  const isSel = Boolean(selectedEvent && selectedEvent.id === ev.id)
+                  const timePrefix = ev.allDay ? '' : `${calFormatTimeShort(ev.startAt)} `
+                  return h(
+                    'button',
+                    {
+                      key: `${ev.id}-${ev.startAt}`,
+                      type: 'button',
+                      className: 'dm-cal-event-pill',
+                      'aria-selected': isSel,
+                      style: { '--dm-ev-color': eventColor(ev) },
+                      title: `${timePrefix}${ev.title || ''}`,
+                      onClick: (e) => {
+                        e.stopPropagation()
+                        selectEvent(ev)
+                      },
+                    },
+                    h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis' } }, `${timePrefix}${ev.title || t('noSubject')}`),
+                  )
+                }),
+                dayList.length > 3
+                  ? h(
+                      'button',
+                      {
+                        type: 'button',
+                        style: {
+                          border: 'none',
+                          background: 'transparent',
+                          padding: '1px 4px',
+                          fontSize: 10,
+                          color: 'var(--dsw-alias-state-business-primary)',
+                          textAlign: 'left',
+                          cursor: 'pointer',
+                        },
+                        onClick: (e) => {
+                          e.stopPropagation()
+                          setAnchorDate(cell.date)
+                          setView('day')
+                        },
+                      },
+                      String(t('calMoreCount')).replace('{n}', String(dayList.length - 3)),
+                    )
+                  : null,
+              )
+            }),
+          ),
+        )
+      }
+
+      // 渲染周视图 / 日视图（24 小时时间轴 + 全天区 + 当前时间红线 + 重叠分栏）
+      const renderTimeGridView = () => {
+        const cols = range.weekDays || [anchorDate]
+        const gridColsStyle = { gridTemplateColumns: `54px repeat(${cols.length}, minmax(0, 1fr))` }
+        const hours = Array.from({ length: 24 }, (_, i) => i)
+        const now = new Date()
+        const nowMinutes = now.getHours() * 60 + now.getMinutes()
+        const nowTopPx = (nowMinutes / 60) * 48
+
+        return h(
+          'div',
+          { className: 'dm-cal-canvas', 'data-cal-view': view },
+          h(
+            'div',
+            { className: 'dm-cal-time-wrap' },
+            // 吸顶表头 + 全天区
+            h(
+              'div',
+              { className: 'dm-cal-time-header', style: gridColsStyle },
+              h('div', { style: { padding: '6px 4px', fontSize: 10, color: 'var(--dsw-alias-label-tertiary)', textAlign: 'right', borderRight: '0.5px solid var(--dsw-alias-border-l1)' } }, t('calAllDay')),
+              cols.map((d, idx) => {
+                const key = calDayKey(d)
+                const isToday = key === todayKey
+                const wdIdx = d.getDay() === 0 ? 6 : d.getDay() - 1
+                const allDayEvents = (eventsByDay[key] || []).filter((ev) => ev.allDay)
+                return h(
+                  'div',
+                  {
+                    key: `${key}-${idx}`,
+                    style: {
+                      padding: '6px 6px',
+                      borderRight: idx < cols.length - 1 ? '0.5px solid var(--dsw-alias-border-l1)' : 'none',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 4,
+                    },
+                  },
+                  h(
+                    'div',
+                    { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600 } },
+                    h('span', { style: { color: 'var(--dsw-alias-label-tertiary)', fontSize: 11 } }, weekdays[wdIdx] || ''),
+                    h(
+                      'span',
+                      { className: isToday ? 'dm-cal-day-num dm-cal-day-num-today' : 'dm-cal-day-num' },
+                      String(d.getDate()),
+                    ),
+                  ),
+                  allDayEvents.map((ev) =>
+                    h(
+                      'button',
+                      {
+                        key: `${ev.id}-${ev.startAt}`,
+                        type: 'button',
+                        className: 'dm-cal-event-pill',
+                        'aria-selected': Boolean(selectedEvent && selectedEvent.id === ev.id),
+                        style: { '--dm-ev-color': eventColor(ev) },
+                        onClick: () => selectEvent(ev),
+                      },
+                      ev.title || t('noSubject'),
+                    ),
+                  ),
+                )
+              }),
+            ),
+            // 24 小时格子
+            h(
+              'div',
+              { className: 'dm-cal-time-body', style: gridColsStyle },
+              h(
+                'div',
+                null,
+                hours.map((hr) => h('div', { key: hr, className: 'dm-cal-hour-label' }, `${calPad2(hr)}:00`)),
+              ),
+              cols.map((d) => {
+                const key = calDayKey(d)
+                const isToday = key === todayKey
+                const timedEvents = (eventsByDay[key] || []).filter((ev) => !ev.allDay)
+                const laidOut = calLayoutDayEvents(timedEvents)
+                return h(
+                  'div',
+                  { key, className: 'dm-cal-time-col' },
+                  hours.map((hr) =>
+                    h('div', {
+                      key: hr,
+                      className: 'dm-cal-hour-slot',
+                      onClick: () => openQuickCreate(d, hr),
+                    }),
+                  ),
+                  isToday ? h('div', { className: 'dm-cal-now-line', style: { top: `${nowTopPx}px` } }) : null,
+                  laidOut.map(({ ev, col, colCount }) => {
+                    const s = new Date(ev.startAt)
+                    const e = ev.endAt ? new Date(ev.endAt) : new Date(s.getTime() + 3600_000)
+                    const startMin = s.getHours() * 60 + s.getMinutes()
+                    const durMin = Math.max(25, (e.getTime() - s.getTime()) / 60_000)
+                    const topPx = (startMin / 60) * 48
+                    const heightPx = Math.min(24 * 48 - topPx, (durMin / 60) * 48)
+                    const widthPct = 100 / colCount
+                    const leftPct = col * widthPct
+                    return h(
+                      'button',
+                      {
+                        key: `${ev.id}-${ev.startAt}`,
+                        type: 'button',
+                        className: 'dm-cal-time-block',
+                        'aria-selected': Boolean(selectedEvent && selectedEvent.id === ev.id),
+                        style: {
+                          '--dm-ev-color': eventColor(ev),
+                          top: `${topPx}px`,
+                          height: `${Math.max(22, heightPx - 2)}px`,
+                          left: `calc(${leftPct}% + 2px)`,
+                          width: `calc(${widthPct}% - 4px)`,
+                        },
+                        onClick: (evt) => {
+                          evt.stopPropagation()
+                          selectEvent(ev)
+                        },
+                      },
+                      h('div', { style: { fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, ev.title || t('noSubject')),
+                      heightPx >= 34
+                        ? h(
+                            'div',
+                            { style: { fontSize: 10, color: 'var(--dsw-alias-label-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
+                            `${calFormatTimeShort(ev.startAt)}${ev.location ? ` · ${ev.location}` : ''}`,
+                          )
+                        : null,
+                    )
+                  }),
+                )
+              }),
+            ),
+          ),
+        )
+      }
+
+      // 渲染日程列表视图（按日期分组）
+      const renderAgendaView = () => {
+        const dayKeys = Object.keys(eventsByDay).sort()
+        return h(
+          'div',
+          { className: 'dm-cal-agenda', 'data-cal-view': 'agenda' },
+          dayKeys.length === 0
+            ? h(Empty, { title: t('calNoEvents'), hint: t('calNoEventsHint') })
+            : dayKeys.map((dayKey) =>
+                h(
+                  'div',
+                  { key: dayKey, style: { display: 'flex', flexDirection: 'column', gap: 6 } },
+                  h(
+                    'div',
+                    {
+                      style: {
+                        fontSize: 12,
+                        fontWeight: 600,
+                        color: dayKey === todayKey ? 'var(--dsw-alias-state-business-primary)' : 'var(--dsw-alias-label-secondary)',
+                      },
+                    },
+                    dayKey === todayKey ? `${dayKey} · ${t('calToday')}` : dayKey,
+                  ),
+                  eventsByDay[dayKey].map((ev) =>
+                    h(
+                      'button',
+                      {
+                        key: `${ev.id}-${ev.startAt}`,
+                        type: 'button',
+                        className: 'dm-cal-agenda-card',
+                        'aria-selected': Boolean(selectedEvent && selectedEvent.id === ev.id),
+                        style: { '--dm-ev-color': eventColor(ev) },
+                        onClick: () => selectEvent(ev),
+                      },
+                      h(
+                        'div',
+                        { style: { width: 88, flex: 'none', fontSize: 11, color: 'var(--dsw-alias-label-secondary)', fontVariantNumeric: 'tabular-nums' } },
+                        ev.allDay ? t('calAllDay') : `${calFormatTimeShort(ev.startAt)}${ev.endAt ? ` – ${calFormatTimeShort(ev.endAt)}` : ''}`,
+                      ),
+                      h(
+                        'div',
+                        { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 } },
+                        h('div', { style: { fontSize: 13, fontWeight: 600 } }, ev.title || t('noSubject')),
+                        ev.location ? h('div', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)' } }, ev.location) : null,
+                      ),
+                      ev.meetingUrl ? h(SvgIcon, { name: 'video', size: 13 }) : null,
+                    ),
+                  ),
+                ),
+              ),
+        )
+      }
+
+      const mainCalendarNode = h(
+        'div',
+        { className: 'dm-cal-shell', 'data-mail-calendar-view': 'true' },
+        // 顶部工具栏
+        h(
+          'div',
+          { className: 'dm-cal-toolbar', 'data-cal-toolbar': 'true' },
+          h(
+            'div',
+            { className: 'dm-segmented', role: 'tablist', 'aria-label': t('calendar') },
+            [
+              ['month', 'calViewMonth'],
+              ['week', 'calViewWeek'],
+              ['day', 'calViewDay'],
+              ['agenda', 'calViewAgenda'],
+            ].map(([id, key]) =>
+              h(
+                'button',
+                {
+                  key: id,
+                  type: 'button',
+                  role: 'tab',
+                  className: 'dm-seg-btn',
+                  'aria-selected': view === id,
+                  onClick: () => setView(id),
+                },
+                t(key),
+              ),
+            ),
+          ),
+          h(
+            'div',
+            { style: { display: 'inline-flex', alignItems: 'center', gap: 4 } },
+            h('button', { type: 'button', className: 'dm-btn', style: styles.btnSmall, onClick: () => stepPeriod(-1), 'aria-label': t('calPrev') }, '‹'),
+            h('button', { type: 'button', className: 'dm-btn', style: styles.btnSmall, onClick: () => setAnchorDate(calStartOfDay(new Date())) }, t('calToday')),
+            h('button', { type: 'button', className: 'dm-btn', style: styles.btnSmall, onClick: () => stepPeriod(1), 'aria-label': t('calNext') }, '›'),
+          ),
+          h('strong', { style: { fontSize: 13, fontVariantNumeric: 'tabular-nums' } }, periodLabel),
+          h('span', { style: styles.spacer }),
+          h('input', {
+            type: 'search',
+            value: localSearch,
+            placeholder: t('calendarSearchPlaceholder'),
+            'aria-label': t('calendarSearchPlaceholder'),
+            style: { ...styles.textInput, width: 170, padding: '4px 8px', fontSize: 12 },
+            onChange: (e) => setLocalSearch(e.target.value),
+          }),
+          h('input', {
+            ref: fileInputRef,
+            type: 'file',
+            accept: '.ics,text/calendar',
+            style: { display: 'none' },
+            onChange: handleImportFile,
+          }),
+          h(
+            'button',
+            { type: 'button', className: 'dm-btn', style: styles.btnSmall, onClick: () => fileInputRef.current && fileInputRef.current.click() },
+            t('calImportIcs'),
+          ),
+          h(
+            'button',
+            { type: 'button', className: 'dm-btn', style: styles.btnSmall, onClick: handleExportRange },
+            h(SvgIcon, { name: 'download', size: 12 }),
+            t('calExportIcs'),
+          ),
+          h(
+            'button',
+            { type: 'button', className: 'dm-btn', style: styles.btnSmall, disabled: syncing, onClick: handleSyncCaldav },
+            syncing ? t('calSyncing') : t('calSync'),
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'dm-btn-primary',
+              style: { ...styles.btnSmall, border: 'none' },
+              onClick: () => openQuickCreate(anchorDate, 9),
+            },
+            h(SvgIcon, { name: 'plus', size: 12 }),
+            t('calNewEvent'),
+          ),
+          h(AgentPaneToggleButton, {
+            t,
+            open: agentOpen,
+            onToggle: toggleAgentOpen,
+            active: agentStatus.hasSession || agentStatus.hasContent,
+            running: agentStatus.running,
+          }),
+        ),
+        // 日历源筛选条
+        sources.length > 0
+          ? h(
+              'div',
+              { className: 'dm-cal-sources-bar' },
+              sources.map((src) => {
+                const visible = !hiddenSourceIds[src.id]
+                return h(
+                  'button',
+                  {
+                    key: src.id,
+                    type: 'button',
+                    className: 'dm-cal-source-chip',
+                    'aria-pressed': visible,
+                    onClick: () => toggleSource(src.id),
+                  },
+                  h('span', { style: { width: 8, height: 8, borderRadius: 999, background: src.color || '#3b82f6' } }),
+                  h('span', null, src.name || src.id),
+                )
+              }),
+              loading ? h('span', { style: { ...styles.muted, margin: 0 } }, t('loading')) : null,
+              banner ? h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-state-success-primary)' } }, banner) : null,
+              errText ? h('span', { style: { ...styles.error, margin: 0 } }, errText) : null,
+            )
+          : null,
+        // 主网格 + 详情侧栏
+        h(
+          'div',
+          { className: 'dm-cal-body' },
+          view === 'month' ? renderMonthView() : view === 'agenda' ? renderAgendaView() : renderTimeGridView(),
+          selectedEvent
+            ? h(CalendarEventDetailCard, {
+                t,
+                event: selectedEvent,
+                sourceMessage: selectedSourceMsg,
+                sourcesById,
+                onEdit: (ev) => setEditorInitial(ev),
+                onDelete: handleQuickDelete,
+                onResolved: () => {
+                  void loadEvents()
+                  if (selectedEvent) selectEvent(selectedEvent)
+                },
+                onClose: () => {
+                  setSelectedEvent(null)
+                  setSelectedSourceMsg(null)
+                },
+              })
+            : null,
+        ),
+      )
+
+      return h(
+        'div',
+        { style: { display: 'flex', flex: 1, minHeight: 0, minWidth: 0 } },
+        h(AgentSplitPane, {
+          t,
+          open: agentOpen,
+          storageKey: 'agentSideCalendar',
+          main: mainCalendarNode,
+          agent: h(AgentMailComposer, {
+            t,
+            contextKind: 'calendar',
+            calendarContext,
+            contextKey: selectedEvent && selectedEvent.id ? `cal:${selectedEvent.id}` : `cal:${view}`,
+            accountId: accountId || '',
+            layout: 'side',
+            onCollapse: () => setAgentOpen(false),
+            onStatusChange: setAgentStatus,
+            title: t('calAiTitle'),
+            chips: calendarChips,
+          }),
+        }),
+        editorInitial
+          ? h(CalendarEventEditorModal, {
+              t,
+              status,
+              initial: editorInitial,
+              accountId,
+              onSaved: (savedEv, info) => {
+                setEditorInitial(null)
+                if (savedEv) setSelectedEvent(savedEv)
+                setBanner(info && info.inviteSent ? t('calInviteSent') : t('calSaved'))
+                void loadEvents()
+                if (typeof onRefresh === 'function') onRefresh()
+              },
+              onDeleted: () => {
+                setEditorInitial(null)
+                setSelectedEvent(null)
+                setSelectedSourceMsg(null)
+                void loadEvents()
+                if (typeof onRefresh === 'function') onRefresh()
+              },
+              onClose: () => setEditorInitial(null),
+            })
+          : null,
+      )
+    }
+
+    /** 设置页「日历与同步」分区：提醒偏好 + CalDAV 同步间隔 + 日历源管理 + 服务商预设与自动发现向导。 */
+    function CalendarSettingsSection({ t, status, onRefresh }) {
+      const calState = (status && status.calendar) || {}
+      const sources = Array.isArray(calState.sources) ? calState.sources : []
+      const presets = Array.isArray(calState.presets) ? calState.presets : []
+      const cfg = calState.config || {}
+      const accounts = (status && status.accounts) || []
+
+      const [remindersEnabled, setRemindersEnabled] = React.useState(() => cfg.remindersEnabled !== false)
+      const [desktopNotifications, setDesktopNotifications] = React.useState(() => cfg.desktopNotifications === true)
+      const [syncMinutes, setSyncMinutes] = React.useState(() =>
+        String(Math.round((Number(cfg.caldavSyncIntervalMs ?? 300_000) || 0) / 60_000)),
+      )
+      const [cfgSaving, setCfgSaving] = React.useState(false)
+      const [cfgNote, setCfgNote] = React.useState('')
+
+      // CalDAV 添加向导状态
+      const [presetId, setPresetId] = React.useState(() => (presets[0] && presets[0].id) || 'custom')
+      const [caldavUrl, setCaldavUrl] = React.useState(() => (presets[0] && presets[0].caldavUrl) || '')
+      const [username, setUsername] = React.useState('')
+      const [password, setPassword] = React.useState('')
+      const [reuseAccount, setReuseAccount] = React.useState(false)
+      const [reuseAccountId, setReuseAccountId] = React.useState(() => (accounts[0] && accounts[0].id) || '')
+      const [discovering, setDiscovering] = React.useState(false)
+      const [discovered, setDiscovered] = React.useState([])
+      const [selectedUrls, setSelectedUrls] = React.useState({})
+      const [sourceBusy, setSourceBusy] = React.useState('')
+      const [sourceNote, setSourceNote] = React.useState('')
+      const [sourceErr, setSourceErr] = React.useState('')
+
+      const activePreset = presets.find((p) => p && p.id === presetId) || null
+
+      const handlePresetChange = (nextId) => {
+        setPresetId(nextId)
+        const found = presets.find((p) => p && p.id === nextId)
+        if (found && found.caldavUrl) setCaldavUrl(found.caldavUrl)
+      }
+
+      const savePrefs = async () => {
+        if (cfgSaving) return
+        setCfgSaving(true)
+        setCfgNote('')
+        try {
+          if (desktopNotifications && typeof Notification !== 'undefined' && Notification.permission === 'default') {
+            try {
+              await Notification.requestPermission()
+            } catch {
+              // ignore
+            }
+          }
+          const mins = Math.max(0, Math.floor(Number(syncMinutes) || 0))
+          await call('/calendar/config', {
+            remindersEnabled,
+            desktopNotifications,
+            caldavSyncIntervalMinutes: mins,
+          })
+          setCfgNote(t('calSettingsSaved'))
+          if (typeof onRefresh === 'function') onRefresh()
+        } catch (err) {
+          setCfgNote(err && err.message ? err.message : String(err))
+        } finally {
+          setCfgSaving(false)
+        }
+      }
+
+      const handleDiscover = async () => {
+        if (discovering) return
+        setDiscovering(true)
+        setSourceErr('')
+        setSourceNote('')
+        setDiscovered([])
+        try {
+          const res = await call('/calendar/sources/discover', {
+            caldavUrl: caldavUrl.trim(),
+            username: username.trim(),
+            password: reuseAccount ? '' : password,
+            reuseAccountCredential: reuseAccount,
+            accountId: reuseAccount ? reuseAccountId : '',
+          })
+          const cals = (res && res.calendars) || []
+          setDiscovered(cals)
+          const initialSel = {}
+          for (const c of cals) if (c && c.calendarUrl) initialSel[c.calendarUrl] = true
+          setSelectedUrls(initialSel)
+          if (cals.length === 0) setSourceNote(t('calSettingsDiscoveredEmpty'))
+        } catch (err) {
+          setSourceErr(err && err.message ? err.message : String(err))
+        } finally {
+          setDiscovering(false)
+        }
+      }
+
+      const handleImportDiscovered = async () => {
+        const chosen = discovered.filter((c) => c && c.calendarUrl && selectedUrls[c.calendarUrl])
+        if (chosen.length === 0) return
+        setSourceBusy('import')
+        setSourceErr('')
+        setSourceNote('')
+        try {
+          for (let i = 0; i < chosen.length; i += 1) {
+            const c = chosen[i]
+            await call('/calendar/sources/save', {
+              name: c.name || 'CalDAV',
+              kind: 'caldav',
+              accountId: reuseAccount ? reuseAccountId : '',
+              caldavUrl: caldavUrl.trim(),
+              calendarHomeUrl: c.calendarHomeUrl || '',
+              calendarUrl: c.calendarUrl,
+              username: username.trim(),
+              password: reuseAccount ? '' : password,
+              reuseAccountCredential: reuseAccount,
+              color: c.color || CAL_COLORS[i % CAL_COLORS.length],
+              readOnly: Boolean(c.readOnly),
+              enabled: true,
+            })
+          }
+          setDiscovered([])
+          setPassword('')
+          setSourceNote(t('calSettingsSaved'))
+          if (typeof onRefresh === 'function') onRefresh()
+          void call('/calendar/sync', { force: true }).catch(() => {})
+        } catch (err) {
+          setSourceErr(err && err.message ? err.message : String(err))
+        } finally {
+          setSourceBusy('')
+        }
+      }
+
+      const handleSyncSource = async (id) => {
+        if (sourceBusy) return
+        setSourceBusy(id)
+        setSourceErr('')
+        try {
+          await call('/calendar/sync', { sourceId: id, force: true })
+          if (typeof onRefresh === 'function') onRefresh()
+        } catch (err) {
+          setSourceErr(err && err.message ? err.message : String(err))
+        } finally {
+          setSourceBusy('')
+        }
+      }
+
+      const handleDeleteSource = async (id) => {
+        if (sourceBusy || id === 'local_default') return
+        setSourceBusy(id)
+        setSourceErr('')
+        try {
+          await call('/calendar/sources/delete', { id })
+          if (typeof onRefresh === 'function') onRefresh()
+        } catch (err) {
+          setSourceErr(err && err.message ? err.message : String(err))
+        } finally {
+          setSourceBusy('')
+        }
+      }
+
+      return h(
+        React.Fragment,
+        null,
+        // 偏好设置卡片
+        h(
+          'div',
+          { className: 'dm-card', style: { ...styles.card, ...styles.settingsBox }, 'data-cal-settings-prefs': 'true' },
+          h('p', { style: styles.sectionTitle }, t('calSettingsPrefsTitle')),
+          h(
+            'div',
+            { style: { display: 'flex', flexDirection: 'column', gap: 10 } },
+            h(
+              'label',
+              { style: { display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 13, cursor: 'pointer' } },
+              h('input', {
+                type: 'checkbox',
+                checked: remindersEnabled,
+                onChange: (e) => setRemindersEnabled(e.target.checked),
+                style: { marginTop: 2 },
+              }),
+              h(
+                'span',
+                { style: { display: 'flex', flexDirection: 'column', gap: 2 } },
+                h('span', { style: { fontWeight: 500 } }, t('calSettingsReminders')),
+                h('span', { style: { ...styles.muted, margin: 0 } }, t('calSettingsRemindersHint')),
+              ),
+            ),
+            h(
+              'label',
+              { style: { display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 13, cursor: 'pointer' } },
+              h('input', {
+                type: 'checkbox',
+                checked: desktopNotifications,
+                onChange: (e) => setDesktopNotifications(e.target.checked),
+                style: { marginTop: 2 },
+              }),
+              h(
+                'span',
+                { style: { display: 'flex', flexDirection: 'column', gap: 2 } },
+                h('span', { style: { fontWeight: 500 } }, t('calSettingsDesktopNotify')),
+                h('span', { style: { ...styles.muted, margin: 0 } }, t('calSettingsDesktopNotifyHint')),
+              ),
+            ),
+            h(
+              'div',
+              { style: { display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' } },
+              h('label', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } }, t('calSettingsSyncInterval')),
+              h('input', {
+                type: 'number',
+                min: 0,
+                max: 1440,
+                value: syncMinutes,
+                style: { ...styles.textInput, width: 90 },
+                onChange: (e) => setSyncMinutes(e.target.value),
+              }),
+              h(
+                'button',
+                { type: 'button', className: 'dm-btn-primary', style: { ...styles.btnSmall, border: 'none' }, disabled: cfgSaving, onClick: savePrefs },
+                t('save'),
+              ),
+              cfgNote ? h('span', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } }, cfgNote) : null,
+            ),
+            h('p', { style: { ...styles.muted, margin: 0 } }, t('calSettingsSyncIntervalHint')),
+          ),
+        ),
+        // 日历源列表 + CalDAV 添加向导
+        h(
+          'div',
+          { className: 'dm-card', style: { ...styles.card, ...styles.settingsBox }, 'data-cal-settings-sources': 'true' },
+          h('p', { style: styles.sectionTitle }, t('calSettingsSourcesTitle')),
+          h(
+            'div',
+            { style: { display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 14 } },
+            sources.map((src) =>
+              h(
+                'div',
+                {
+                  key: src.id,
+                  style: {
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 10,
+                    padding: '8px 10px',
+                    borderRadius: 9,
+                    border: '0.5px solid var(--dsw-alias-border-l1)',
+                    background: 'var(--dsw-alias-bg-base)',
+                    flexWrap: 'wrap',
+                  },
+                },
+                h('span', { style: { width: 10, height: 10, borderRadius: 999, background: src.color || '#3b82f6', flex: 'none' } }),
+                h(
+                  'div',
+                  { style: { flex: '1 1 180px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 } },
+                  h(
+                    'div',
+                    { style: { display: 'flex', alignItems: 'center', gap: 6 } },
+                    h('strong', { style: { fontSize: 13 } }, src.name || src.id),
+                    h(
+                      'span',
+                      { style: { fontSize: 10, padding: '1px 6px', borderRadius: 999, border: '0.5px solid var(--dsw-alias-border-l1)', color: 'var(--dsw-alias-label-tertiary)' } },
+                      src.kind === 'caldav' ? t('calSettingsCaldavBadge') : t('calSettingsLocalBadge'),
+                    ),
+                  ),
+                  src.kind === 'caldav'
+                    ? h(
+                        'span',
+                        { style: { ...styles.muted, margin: 0 } },
+                        `${t('calSettingsLastSync')}: ${src.lastSyncAt || t('calSettingsNeverSynced')}`,
+                      )
+                    : null,
+                  src.lastError ? h('span', { style: { ...styles.error, margin: 0, fontSize: 11 } }, src.lastError) : null,
+                ),
+                src.kind === 'caldav'
+                  ? h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'dm-btn',
+                        style: styles.btnSmall,
+                        disabled: Boolean(sourceBusy),
+                        onClick: () => handleSyncSource(src.id),
+                      },
+                      sourceBusy === src.id ? t('calSyncing') : t('calSettingsSyncNow'),
+                    )
+                  : null,
+                src.id !== 'local_default'
+                  ? h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'dm-btn',
+                        style: styles.dangerBtn,
+                        disabled: Boolean(sourceBusy),
+                        onClick: () => handleDeleteSource(src.id),
+                      },
+                      t('calSettingsDeleteSource'),
+                    )
+                  : null,
+              ),
+            ),
+          ),
+          // 添加 CalDAV 表单
+          h('p', { style: styles.sectionHead }, t('calSettingsAddCaldav')),
+          h(
+            'div',
+            { style: { display: 'flex', flexDirection: 'column', gap: 9 } },
+            h(
+              'label',
+              { style: { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 } },
+              h('span', { style: { color: 'var(--dsw-alias-label-secondary)' } }, t('calSettingsPreset')),
+              h(
+                'select',
+                {
+                  className: 'dsh-mail-select',
+                  value: presetId,
+                  onChange: (e) => handlePresetChange(e.target.value),
+                  style: { ...styles.textInput, width: 320, maxWidth: '100%' },
+                },
+                presets.map((p) => h('option', { key: p.id, value: p.id }, p.name || p.id)),
+                presets.length === 0 ? h('option', { value: 'custom' }, t('calSettingsPresetCustom')) : null,
+              ),
+              activePreset && activePreset.hint ? h('span', { style: { ...styles.muted, margin: 0 } }, activePreset.hint) : null,
+            ),
+            h(
+              'label',
+              { style: { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 } },
+              h('span', { style: { color: 'var(--dsw-alias-label-secondary)' } }, t('calSettingsUrl')),
+              h('input', {
+                type: 'url',
+                value: caldavUrl,
+                placeholder: 'https://caldav.mxhichina.com/',
+                style: { ...styles.textInput, width: '100%' },
+                onChange: (e) => setCaldavUrl(e.target.value),
+              }),
+            ),
+            accounts.length > 0
+              ? h(
+                  'label',
+                  { style: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: 'pointer' } },
+                  h('input', {
+                    type: 'checkbox',
+                    checked: reuseAccount,
+                    onChange: (e) => setReuseAccount(e.target.checked),
+                  }),
+                  h('span', null, t('calSettingsReuseAccount')),
+                )
+              : null,
+            reuseAccount && accounts.length > 0
+              ? h(
+                  'label',
+                  { style: { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 } },
+                  h('span', { style: { color: 'var(--dsw-alias-label-secondary)' } }, t('calSettingsReuseAccountSelect')),
+                  h(
+                    'select',
+                    {
+                      className: 'dsh-mail-select',
+                      value: reuseAccountId,
+                      onChange: (e) => setReuseAccountId(e.target.value),
+                      style: { ...styles.textInput, width: 320, maxWidth: '100%' },
+                    },
+                    accounts.map((acc) => h('option', { key: acc.id, value: acc.id }, acc.address)),
+                  ),
+                )
+              : h(
+                  'div',
+                  { style: { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 } },
+                  h(
+                    'label',
+                    { style: { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 } },
+                    h('span', { style: { color: 'var(--dsw-alias-label-secondary)' } }, t('calSettingsUsername')),
+                    h('input', {
+                      type: 'text',
+                      value: username,
+                      style: { ...styles.textInput, width: '100%' },
+                      onChange: (e) => setUsername(e.target.value),
+                    }),
+                  ),
+                  h(
+                    'label',
+                    { style: { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 } },
+                    h('span', { style: { color: 'var(--dsw-alias-label-secondary)' } }, t('calSettingsPassword')),
+                    h('input', {
+                      type: 'password',
+                      value: password,
+                      style: { ...styles.textInput, width: '100%' },
+                      onChange: (e) => setPassword(e.target.value),
+                    }),
+                  ),
+                ),
+            h(
+              'div',
+              { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'dm-btn-primary',
+                  style: { ...styles.btnSmall, border: 'none' },
+                  disabled: discovering || !caldavUrl.trim(),
+                  onClick: handleDiscover,
+                },
+                discovering ? t('calSettingsDiscovering') : t('calSettingsDiscover'),
+              ),
+              sourceNote ? h('span', { style: { fontSize: 12, color: 'var(--dsw-alias-state-success-primary)' } }, sourceNote) : null,
+              sourceErr ? h('span', { style: { ...styles.error, margin: 0 } }, sourceErr) : null,
+            ),
+            discovered.length > 0
+              ? h(
+                  'div',
+                  {
+                    style: {
+                      padding: '10px 12px',
+                      borderRadius: 9,
+                      border: '0.5px solid var(--dsw-alias-border-l1)',
+                      background: 'var(--dsw-alias-bg-base)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 8,
+                    },
+                  },
+                  h('strong', { style: { fontSize: 12 } }, t('calSettingsDiscoveredTitle')),
+                  discovered.map((c) =>
+                    h(
+                      'label',
+                      { key: c.calendarUrl, style: { display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, cursor: 'pointer' } },
+                      h('input', {
+                        type: 'checkbox',
+                        checked: Boolean(selectedUrls[c.calendarUrl]),
+                        onChange: (e) => setSelectedUrls((prev) => ({ ...prev, [c.calendarUrl]: e.target.checked })),
+                      }),
+                      h('span', { style: { width: 8, height: 8, borderRadius: 999, background: c.color || '#3b82f6' } }),
+                      h('span', { style: { fontWeight: 500 } }, c.name || c.calendarUrl),
+                    ),
+                  ),
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'dm-btn-primary',
+                      style: { ...styles.btnSmall, border: 'none', alignSelf: 'flex-start' },
+                      disabled: sourceBusy === 'import',
+                      onClick: handleImportDiscovered,
+                    },
+                    t('calSettingsImportSelected'),
+                  ),
+                )
+              : null,
+          ),
+        ),
+      )
+    }
+
+    /** 应用内日程提醒浮窗：监听 SSE calendar.reminder 弹出，支持稍后 5 分钟、打开会议链接、跳转日程详情。 */
+    function CalendarReminderToast({ t, reminders = [], onSnooze, onView, onDismiss }) {
+      if (!Array.isArray(reminders) || reminders.length === 0) return null
+      return h(
+        'div',
+        { className: 'dm-reminder-stack', role: 'region', 'aria-live': 'polite', 'data-cal-reminder-stack': 'true' },
+        reminders.map((rem) => {
+          const mins = Number(rem.minutesUntilStart)
+          const badgeText = !Number.isFinite(mins) || mins <= 0 ? t('calReminderNow') : `${mins} ${t('calReminderSoon')}`
+          return h(
+            'div',
+            { key: `${rem.eventId}-${rem.startAt}`, className: 'dm-reminder-toast', 'data-cal-reminder-toast': 'true' },
+            h(
+              'div',
+              { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+              h(SvgIcon, { name: 'calendar', size: 15 }),
+              h('strong', { style: { flex: 1, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, rem.title || t('calendar')),
+              h(
+                'span',
+                {
+                  style: {
+                    fontSize: 11,
+                    padding: '2px 7px',
+                    borderRadius: 999,
+                    background: 'color-mix(in srgb, var(--dsw-alias-state-business-primary) 16%, transparent)',
+                    color: 'var(--dsw-alias-state-business-primary)',
+                    fontWeight: 600,
+                    flex: 'none',
+                  },
+                },
+                badgeText,
+              ),
+            ),
+            h(
+              'div',
+              { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } },
+              `${calFormatEventRange(rem, t)}${rem.location ? ` · ${rem.location}` : ''}`,
+            ),
+            h(
+              'div',
+              { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
+              rem.meetingUrl
+                ? h(
+                    'a',
+                    {
+                      href: rem.meetingUrl,
+                      target: '_blank',
+                      rel: 'noopener noreferrer',
+                      className: 'dm-btn-primary',
+                      style: { ...styles.btnSmall, border: 'none', textDecoration: 'none' },
+                    },
+                    h(SvgIcon, { name: 'video', size: 12 }),
+                    t('calJoinMeeting'),
+                  )
+                : null,
+              onView
+                ? h(
+                    'button',
+                    { type: 'button', className: 'dm-btn', style: styles.btnSmall, onClick: () => onView(rem) },
+                    t('calReminderView'),
+                  )
+                : null,
+              onSnooze
+                ? h(
+                    'button',
+                    { type: 'button', className: 'dm-btn', style: styles.btnSmall, onClick: () => onSnooze(rem, 5) },
+                    t('calReminderSnooze5'),
+                  )
+                : null,
+              onDismiss
+                ? h(
+                    'button',
+                    { type: 'button', className: 'dm-btn', style: styles.btnSmall, onClick: () => onDismiss(rem) },
+                    t('calReminderDismiss'),
+                  )
+                : null,
+            ),
+          )
+        }),
+      )
+    }
+
     const SETTINGS_CATEGORIES = [
       { id: 'general', labelKey: 'settingsCatGeneral', icon: 'sliders' },
       { id: 'accounts', labelKey: 'settingsCatAccounts', icon: 'users' },
+      { id: 'calendar', labelKey: 'settingsCatCalendar', icon: 'calendar' },
       { id: 'ai', labelKey: 'settingsCatAi', icon: 'sparkles' },
       { id: 'storage', labelKey: 'settingsCatStorage', icon: 'database' },
       { id: 'status', labelKey: 'settingsCatStatus', icon: 'activity' },
@@ -16126,6 +19211,9 @@ window.__ModuleLoader__.load({
                 )
               : null,
           )
+        }
+        if (category === 'calendar') {
+          return h(CalendarSettingsSection, { t, status, onRefresh })
         }
         if (category === 'ai') {
           return h(
@@ -16261,6 +19349,7 @@ window.__ModuleLoader__.load({
         id: 'tools',
         titleKey: 'navGroupTools',
         items: [
+          { id: 'calendar', key: 'calendar', icon: 'calendar' },
           { id: 'knowledge', key: 'knowledge', icon: 'book' },
           { id: 'templates', key: 'templates', icon: 'template' },
           { id: 'contacts', key: 'contacts', icon: 'users' },
@@ -16316,6 +19405,7 @@ window.__ModuleLoader__.load({
         accountId && unreadByAccount && typeof unreadByAccount === 'object'
           ? Number(unreadByAccount[accountId]) || 0
           : (status && status.counters && status.counters.unread) || 0
+      const pendingInvites = Number((status && status.calendar && status.calendar.pendingInvites) || 0)
 
       const [otherFoldersOpen, setOtherFoldersOpen] = React.useState(() => {
         try {
@@ -16538,7 +19628,7 @@ window.__ModuleLoader__.load({
                 gIdx > 0 ? h('div', { className: 'dm-sidebar-rail-divider', role: 'separator' }) : null,
                 group.items.map((item) => {
                   const active = tab === item.id
-                  const count = item.id === 'inbox' ? unreadCount : 0
+                  const count = item.id === 'inbox' ? unreadCount : item.id === 'calendar' ? pendingInvites : 0
                   return h(
                     'button',
                     {
@@ -16710,7 +19800,7 @@ window.__ModuleLoader__.load({
                 h('div', { className: 'dm-nav-group-title' }, t(group.titleKey)),
                 group.items.map((item) => {
                   const active = tab === item.id
-                  const count = item.id === 'inbox' ? unreadCount : 0
+                  const count = item.id === 'inbox' ? unreadCount : item.id === 'calendar' ? pendingInvites : 0
                   return h(
                     'button',
                     {
@@ -16883,7 +19973,12 @@ window.__ModuleLoader__.load({
       sidebarCollapsed,
       onToggleSidebar,
     }) {
-      const searchKey = tab === 'knowledge' ? 'searchFilesPlaceholder' : 'searchPlaceholder'
+      const searchKey =
+        tab === 'knowledge'
+          ? 'searchFilesPlaceholder'
+          : tab === 'calendar'
+            ? 'calendarSearchPlaceholder'
+            : 'searchPlaceholder'
       const historyCount = (status && status.approvals && status.approvals.history && status.approvals.history.length) || 0
       const activeMeta = NAV_GROUPS.flatMap((g) => g.items).find((it) => it.id === tab)
       const viewTitle =
@@ -16997,6 +20092,10 @@ window.__ModuleLoader__.load({
       const [accountId, setAccountId] = React.useState(null)
       const [newCompose, setNewCompose] = React.useState(null)
       const [focusContactId, setFocusContactId] = React.useState('')
+      const [focusEventId, setFocusEventId] = React.useState('')
+      const [focusMessageId, setFocusMessageId] = React.useState('')
+      const [calendarModal, setCalendarModal] = React.useState(null)
+      const [activeReminders, setActiveReminders] = React.useState([])
       const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false)
       const [sidebarCollapsed, setSidebarCollapsed] = React.useState(() => {
         try {
@@ -17351,20 +20450,74 @@ window.__ModuleLoader__.load({
             window.dispatchEvent(new CustomEvent('dsh-mail:template-changed', { detail: parseDetail(event) }))
           }
         }
+        const onCalendar = (event) => {
+          void load(new AbortController().signal)
+          if (typeof window !== 'undefined' && typeof CustomEvent === 'function') {
+            window.dispatchEvent(new CustomEvent('dsh-mail:calendar-changed', { detail: parseDetail(event) }))
+          }
+        }
+        const onCalendarReminder = (event) => {
+          const detail = parseDetail(event)
+          const list = Array.isArray(detail && detail.reminders) ? detail.reminders : []
+          if (list.length === 0) return
+          setActiveReminders((prev) => {
+            const seen = new Set(prev.map((r) => `${r.eventId}:${r.startAt}`))
+            const next = [...prev]
+            for (const item of list) {
+              const key = `${item.eventId}:${item.startAt}`
+              if (!seen.has(key)) {
+                seen.add(key)
+                next.push(item)
+              }
+            }
+            return next.slice(-5)
+          })
+          if (
+            detail &&
+            detail.desktopNotifications &&
+            typeof Notification !== 'undefined' &&
+            Notification.permission === 'granted'
+          ) {
+            for (const item of list) {
+              try {
+                const n = new Notification(item.title || t('calendar'), {
+                  body: `${calFormatEventRange(item, t)}${item.location ? ` · ${item.location}` : ''}`,
+                  tag: `dsh-cal-rem-${item.eventId}`,
+                })
+                n.onclick = () => {
+                  try {
+                    if (item.eventId) setFocusEventId(String(item.eventId))
+                    setTab('calendar')
+                    window.focus()
+                  } catch {
+                    // ignore
+                  }
+                  n.close()
+                }
+              } catch {
+                // ignore
+              }
+            }
+          }
+        }
         source.addEventListener('mail', onMail)
         source.addEventListener('contacts', onContacts)
         source.addEventListener('template', onTemplate)
+        source.addEventListener('calendar', onCalendar)
+        source.addEventListener('calendar.reminder', onCalendarReminder)
         return () => {
           try {
             source.removeEventListener('mail', onMail)
             source.removeEventListener('contacts', onContacts)
             source.removeEventListener('template', onTemplate)
+            source.removeEventListener('calendar', onCalendar)
+            source.removeEventListener('calendar.reminder', onCalendarReminder)
           } catch {
             // ignore
           }
           source.close()
         }
-      }, [load])
+      }, [load, t])
 
       const [syncingAll, setSyncingAll] = React.useState(false)
       const syncAll = async () => {
@@ -17394,7 +20547,8 @@ window.__ModuleLoader__.load({
           searchCorrespondence: (email) => {
             const addr = String(email || '').trim()
             if (!addr) return
-            setTab((prev) => (prev === 'knowledge' ? 'inbox' : prev))
+            setFocusMessageId('')
+            setTab((prev) => (prev === 'knowledge' || prev === 'calendar' ? 'inbox' : prev))
             setQuery(addr)
           },
           openContacts: (contactId) => {
@@ -17402,19 +20556,52 @@ window.__ModuleLoader__.load({
             setFocusContactId(contactId ? String(contactId) : '')
             setTab('contacts')
           },
+          openCalendarEvent: (eventId) => {
+            setQuery('')
+            setFocusEventId(eventId ? String(eventId) : '')
+            setTab('calendar')
+          },
+          createEventFromMessage: (msg) => {
+            if (!msg) return
+            const start = new Date()
+            start.setMinutes(0, 0, 0)
+            start.setHours(start.getHours() + 1)
+            const end = new Date(start.getTime() + 3600_000)
+            const sender = extractEmail(msg.fromAddr || '')
+            const attendees = sender ? [{ email: sender, name: '', status: 'needs-action' }] : []
+            const excerpt = String(msg.text || '').trim().slice(0, 1000)
+            setCalendarModal({
+              title: String(msg.subject || '').replace(/^(Re|Fwd|回复|转发)\s*[:：]\s*/i, '').trim() || t('calendar'),
+              startAt: start.toISOString(),
+              endAt: end.toISOString(),
+              description: excerpt,
+              attendees,
+              accountId: msg.accountId || activeAccountId || '',
+              sourceMessageId: msg.id || '',
+            })
+          },
+          openSourceMessage: (msgMeta) => {
+            if (!msgMeta) return
+            const q = String(msgMeta.subject || msgMeta.fromAddr || msgMeta.id || '').trim()
+            setFocusMessageId(msgMeta.id ? String(msgMeta.id) : '')
+            setTab('inbox')
+            setQuery(q || ' ')
+          },
           refreshStatus: refresh,
         }),
-        [refresh],
+        [refresh, activeAccountId, t],
       )
 
       const selectMainTab = React.useCallback((nextTab) => {
         setActiveCustomFolder(null)
+        setFocusMessageId('')
         setTab(nextTab)
       }, [])
 
       const selectCustomFolder = React.useCallback((target) => {
         if (!target || !target.folderName) return
         setQuery('')
+        setFocusMessageId('')
         setActiveCustomFolder(target)
         setTab('customFolder')
       }, [])
@@ -17441,10 +20628,41 @@ window.__ModuleLoader__.load({
         }
       }, [refreshingFolders, status, accountId, refresh])
 
+      const dismissReminder = (rem) => {
+        setActiveReminders((prev) => prev.filter((r) => !(r.eventId === rem.eventId && r.startAt === rem.startAt)))
+      }
+
+      const snoozeReminder = async (rem, minutes = 5) => {
+        dismissReminder(rem)
+        try {
+          await call('/calendar/reminders/snooze', { eventId: rem.eventId, minutes })
+        } catch {
+          // ignore
+        }
+      }
+
+      const viewReminderEvent = (rem) => {
+        dismissReminder(rem)
+        if (rem && rem.eventId) setFocusEventId(String(rem.eventId))
+        setQuery('')
+        setTab('calendar')
+      }
+
       let content
-      if (tab === 'knowledge')
+      if (tab === 'calendar')
+        content = h(CalendarView, {
+          t,
+          status,
+          onRefresh: refresh,
+          accountId: activeAccountId || '',
+          focusEventId,
+          onClearFocusEvent: () => setFocusEventId(''),
+          query: query.trim(),
+        })
+      else if (tab === 'knowledge')
         content = h(KnowledgeView, { t, status, accountId, onSelectAccount: setAccountId, query: query.trim() })
-      else if (query.trim().length > 0) content = h(SearchView, { t, query: query.trim(), status, onRefresh: refresh })
+      else if (query.trim().length > 0 || focusMessageId)
+        content = h(SearchView, { t, query: query.trim(), status, onRefresh: refresh, focusMessageId })
       else if (tab === 'inbox')
         content = h(InboxView, {
           t,
@@ -17522,7 +20740,10 @@ window.__ModuleLoader__.load({
             onSync: syncAll,
             syncing: syncingAll,
             query,
-            onQueryChange: setQuery,
+            onQueryChange: (val) => {
+              setFocusMessageId('')
+              setQuery(val)
+            },
             onCompose: openNewCompose,
             searchInputRef,
             approvalsOpen,
@@ -17588,6 +20809,30 @@ window.__ModuleLoader__.load({
               onClose: () => setNewCompose(null),
             })
           : null,
+        calendarModal
+          ? h(CalendarEventEditorModal, {
+              t,
+              status,
+              initial: calendarModal,
+              accountId: activeAccountId || '',
+              onSaved: (savedEv) => {
+                setCalendarModal(null)
+                refresh()
+                if (savedEv && savedEv.id) {
+                  setFocusEventId(String(savedEv.id))
+                  setTab('calendar')
+                }
+              },
+              onClose: () => setCalendarModal(null),
+            })
+          : null,
+        h(CalendarReminderToast, {
+          t,
+          reminders: activeReminders,
+          onSnooze: snoozeReminder,
+          onView: viewReminderEvent,
+          onDismiss: dismissReminder,
+        }),
       )
 
       return h(
@@ -17853,6 +21098,17 @@ window.__ModuleLoader__.load({
         DraftsView,
         ApprovalsRail,
         KnowledgeView,
+        CalendarView,
+        CalendarEventEditorModal,
+        CalendarEventDetailCard,
+        MeetingInviteCard,
+        CalendarSettingsSection,
+        CalendarReminderToast,
+        calMonthGridRange,
+        calBuildRrule,
+        calParseRrule,
+        calLayoutDayEvents,
+        calFormatEventRange,
         AiCard,
         SettingsView,
         DefaultModelField,

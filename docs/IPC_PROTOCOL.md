@@ -61,6 +61,8 @@
 | `APPROVAL_EXPIRED` | 审批已过期（到达 `expiresAt` 即视为过期） |
 | `HASH_MISMATCH` | 审批后草稿内容被修改，当前 `contentHash` 与审批绑定的不一致 |
 | `ALREADY_EXECUTED` | 幂等键已有执行记录，本次绝不重发 |
+| `CALDAV_ERROR` | CalDAV 远端发现/拉取/推送失败（认证失败、超时或服务器报错；message 绝不含密码） |
+| `CALENDAR_CONFLICT` | CalDAV 同步冲突（HTTP 412 Precondition Failed，远端与本地均已修改） |
 | `INTERNAL` | 未预期异常（message 带异常类型，不打印堆栈到 stdout） |
 
 ## 方法
@@ -72,12 +74,12 @@
 结果：
 
 ```json
-{"protocol": 1, "version": "0.1.0", "dbPath": "...", "dataDir": "...", "schemaVersion": 15}
+{"protocol": 1, "version": "0.1.0", "dbPath": "...", "dataDir": "...", "schemaVersion": 19}
 ```
 
 父进程启动后第一条请求必须是它；`protocol` 不等于 1 时插件应拒绝工作并在界面上报错。
 
-`schemaVersion` 是本地 SQLite schema 版本：v1 账号 / v2 收信协议 / v3 邮件索引 / v4 通讯录、模板与全文检索 / v5 草稿、审批与发送记录 / v6 审批审计字段 / v7 邮件线程 / v8 附件元数据 / v9 待跟进与 Agent 总结 / v10 联系人 ↔ 会话映射 / v11 附件已处理状态 / v12 正文清理标记 / v13 账户 HTML 签名 / v14 签名内嵌图片 / v15 草稿富文本 HTML。**它和 `protocol` 无关**：v15 只新增表和字段，协议版本仍是 1，旧插件遇到新 `schemaVersion` 不需要特殊处理（不认识的字段忽略即可）。
+`schemaVersion` 是本地 SQLite schema 版本：v1 账号 / v2 收信协议 / v3 邮件索引 / v4 通讯录、模板与全文检索 / v5 草稿、审批与发送记录 / v6 审批审计字段 / v7 邮件线程 / v8 附件元数据 / v9 待跟进与 Agent 总结 / v10 联系人 ↔ 会话映射 / v11 附件已处理状态 / v12 正文清理标记 / v13 账户 HTML 签名 / v14 签名内嵌图片 / v15 草稿富文本 HTML / v16 知识库自定义目录 / v17 联系人分组与黑名单 / v18 草稿附件关联 / v19 日历源、日程事件、邮件会议邀请与草稿 `.ics` 字段。**它和 `protocol` 无关**：后续版本只新增表和字段，协议版本仍是 1，旧插件遇到新 `schemaVersion` 不需要特殊处理（不认识的字段忽略即可）。
 
 ### `account.list`
 
@@ -1143,6 +1145,34 @@ POP3 结果：
 - 计数关系：`candidates = cleaned + skippedNoSummary + skippedTodo`。已清理过的邮件不再是候选，所以重复调用最终 `cleaned: 0`。
 - 清理后正文不可从本地恢复（服务器上仍有原件；需要时重新同步会重新入库）。
 
+### `calendar.*`（日历、CalDAV 双向同步与会议邀请，共 21 个方法）
+
+所有日历密码均经 DPAPI 加密落库（或复用已有邮箱账户凭据），响应中**绝不**返回明文密码或密文，仅返回 `hasCredential` 布尔值。以下 6 个网络/阻塞方法归入 `CONCURRENT_METHODS` 线程池派发，不阻塞本地读取：`calendar.discover`、`calendar.sync`、`calendar.resolveConflict`、`calendar.invitesForMessage`、`calendar.rsvpDirect`、`calendar.sendInviteDirect`。
+
+| 方法 | 参数要点 | 返回要点 / 说明 |
+|---|---|---|
+| `calendar.sources` | `{}` | `{sources, presets, pendingInvites}`；含内置 `local_default` 源、服务商预设与待处理会议邀请计数 |
+| `calendar.sourceSave` | `name, kind(local\|caldav), caldavUrl, calendarHomeUrl, calendarUrl, username, password?, reuseAccountCredential?, accountId?, color, readOnly, enabled, id?, clearPassword?` | `{source}`；新增或更新日历源 |
+| `calendar.sourceDelete` | `id` | `{deleted: true, id}`；内置 `local_default` 不可删 |
+| `calendar.discover` | `caldavUrl, username?, password?, reuseAccountCredential?, accountId?, sourceId?` | `{ok: true, calendars: [{calendarUrl, calendarHomeUrl, name, color, ctag, readOnly}]}`；支持 `.well-known/caldav` 自动发现与 Basic/Digest 认证 |
+| `calendar.sync` | `sourceId?, force?` | `{results: [...]}`；每个 CalDAV 源独立互斥锁，无锁 Push→Pull，遇 HTTP 412 落库 `conflict_remote_ical` 与 `sync_state='conflict'` |
+| `calendar.resolveConflict` | `eventId, strategy(keep_local\|keep_remote)` | `{event, strategy}`；解决 CalDAV 412 同步冲突 |
+| `calendar.list` | `start?, end?, sourceIds?, accountId?, query?, expandRecurring?, includeCancelled?` | `{events, count}`；默认按范围展开 `RRULE` 并应用 `EXDATE` / `RECURRENCE-ID` |
+| `calendar.get` | `id` | `{event, sourceMessage}`；附带关联来源邮件摘要 |
+| `calendar.save` | `title, startAt, endAt?, sourceId?, accountId?, id?, uid?, description?, location?, meetingUrl?, timezone?, allDay?, rrule?, exdates?, recurrenceId?, status?, busyStatus?, color?, organizerEmail?, organizerName?, attendees?, reminderMinutes?, sourceMessageId?` | `{event, conflicts}`；保存后自动计算冲突并标记 CalDAV `sync_state='dirty'` |
+| `calendar.delete` | `id, scope(series\|occurrence)?, occurrenceStartAt?` | `{deleted, id, mode}`；重复日程支持仅删单次（追加 `EXDATE`）或整组删除；CalDAV 源软删除为 `pending_delete` 等待推送 |
+| `calendar.conflicts` | `startAt, endAt, excludeEventId?, excludeUid?` | `{conflicts}`；检测与已有忙碌日程的时间重叠 |
+| `calendar.freeBusy` | `start, end, durationMinutes?, workStartHour?, workEndHour?, timezone?, includeWeekends?, accountId?` | `{busy, freeSlots, timezone, durationMinutes}`；计算忙闲块与推荐空闲时段 |
+| `calendar.importIcs` | `ics, sourceId?, accountId?` | `{imported, events}`；解析标准 `.ics` 批量导入 |
+| `calendar.exportIcs` | `eventId? \| (sourceId?, start?, end?)` | `{filename, ics, count}`；导出单个日程或时间范围为 RFC 5545 `.ics` |
+| `calendar.invitesForMessage` | `messageId, hydrate?` | `{invites}`；返回该邮件已解析的会议邀请，`hydrate=true` 时可对历史 IMAP 邮件按需补拉解析 |
+| `calendar.importInvite` | `inviteId, sourceId?` | `{event, invite}`；仅将会议邀请导入本地日历（不发外信） |
+| `calendar.prepareInviteDraft` | `eventId?, inviteId?, accountId?, method(REQUEST\|CANCEL\|REPLY), rsvpStatus?, comment?` | `{draft}`；**Agent 安全路径**：生成含 `calendarIcs`/`calendarMethod` 且纳入 `contentHash` 的待审批草稿，必须再经 `mail_send_draft` 审批发送 |
+| `calendar.rsvpDirect` | `inviteId, status(accepted\|tentative\|declined), sendReply?, comment?, sourceId?` | `{event, invite, sent}`；**仅限人类 UI 直发**（路由校验 `X-DSH-Mail-UI: 1`），写 `direct-user-send` 审计 |
+| `calendar.sendInviteDirect` | `eventId, accountId?, method(REQUEST\|CANCEL)?` | `{event, sent, recipients}`；**仅限人类 UI 直发**（路由校验 `X-DSH-Mail-UI: 1`），发 RFC 6047 `multipart/alternative` + `invite.ics` 并写 `direct-user-send` 审计 |
+| `calendar.dueReminders` | `windowSeconds?, markFired?` | `{reminders}`；查询到达提醒窗口的日程并原子更新 `reminder_fired_for` 防重 |
+| `calendar.snoozeReminder` | `eventId, minutes?` | `{eventId, snoozedUntil}`；推迟提醒指定分钟（默认 5 分钟） |
+
 ### `shutdown`
 
 参数：`{}` → 结果 `{"ok": true}`，随后进程自行退出。
@@ -1172,3 +1202,5 @@ POP3 结果：
 - v13 只给 `accounts` **新增** `signature_html` 一列（默认空串，表示没有签名），不改旧表结构、不丢旧数据；空串时发送保持原来的纯文本行为。老库（v1~v12）启动时先自动备份再升级；迁移用列检查保证幂等。
 - v14 **新增** `signature_images` 表（签名内嵌图片的本地元数据；`account_id` 外键 `ON DELETE CASCADE`，`(account_id, sha256)` 唯一用于去重）与账号索引；图片文件只落在 `<data-dir>/signature-images/`，库里不存二进制。不改旧表结构、不丢旧数据。老库（v1~v13）启动时先自动备份再升级；建表用 `IF NOT EXISTS`，迁移幂等。
 - v15 只给 `drafts` **新增** `body_html` 一列（默认空串，表示没有富文本 HTML，发送按旧逻辑）；不改旧表结构、不丢旧数据。`contentHash` 从此包含 `bodyHtml`，旧审批绑定的哈希仍按旧值比较（内容未变则不受影响；改了 HTML 会正确地 `HASH_MISMATCH`）。老库（v1~v14）启动时先自动备份再升级；迁移用列检查保证幂等。
+- v16–v18 依次新增知识库自定义目录（`kb_folders` / `kb_folder_items`）、联系人分组与黑名单（`contact_groups` / `blocked_senders`）、草稿附件元数据支持；均向后兼容、迁移幂等。
+- v19 **新增** `calendar_sources`（自动种子默认 `local_default` 源）、`calendar_events`（含 RRULE / EXDATE / ETag / 412 冲突暂存 / 提醒状态机 / `source_message_id`）、`message_invites`（邮件 `.ics` 邀请与 RSVP 状态）三张表，并为 `drafts` 新增 `calendar_ics` 与 `calendar_method` 两列（为空时 `contentHash` 与旧版完全一致，非空时纳入审批哈希绑定）。老库（v1~v18）启动时先自动备份再逐级迁移，幂等无损。
