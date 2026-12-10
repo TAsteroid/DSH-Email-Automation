@@ -1952,6 +1952,8 @@ class Service:
         subject = _optional_str(params, "subject", "")
         body = _optional_str(params, "body", "")
         body_html = _optional_str(params, "bodyHtml", "")
+        calendar_ics = _optional_str(params, "calendarIcs", "")
+        calendar_method = _optional_str(params, "calendarMethod", "").strip().upper()
 
         if not to_addr and not bcc_addr:
             raise MailCoreError(BAD_REQUEST, "to or bcc is required")
@@ -1960,7 +1962,14 @@ class Service:
             raise MailCoreError(NOT_FOUND, "account not found")
 
         digest = drafts.content_hash(
-            to_addr, cc_addr, subject, body, body_html, bcc_addr
+            to_addr,
+            cc_addr,
+            subject,
+            body,
+            body_html,
+            bcc_addr,
+            calendar_ics=calendar_ics,
+            calendar_method=calendar_method,
         )
         if draft_id is None:
             saved = self.store.create_draft(
@@ -1971,6 +1980,8 @@ class Service:
                 subject=subject,
                 body=body,
                 body_html=body_html,
+                calendar_ics=calendar_ics,
+                calendar_method=calendar_method,
                 content_hash=digest,
             )
         else:
@@ -1983,6 +1994,8 @@ class Service:
                 subject=subject,
                 body=body,
                 body_html=body_html,
+                calendar_ics=calendar_ics,
+                calendar_method=calendar_method,
                 content_hash=digest,
                 status="draft",
             )

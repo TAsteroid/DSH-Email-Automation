@@ -29,6 +29,7 @@ from email.message import EmailMessage
 from email.utils import formatdate, getaddresses, make_msgid
 from typing import Iterable, Optional
 
+from . import ical
 from . import signature as signature_html
 
 DEFAULT_TIMEOUT = 20.0
@@ -268,6 +269,93 @@ def _attach_html(
     return root
 
 
+def _attach_calendar(
+    message: EmailMessage,
+    text_body: str,
+    html_body: str,
+    signature_images: Optional[Iterable[dict]],
+    calendar_ics: str,
+    calendar_method: str,
+) -> EmailMessage:
+    """Wrap the message with RFC 6047 inline ``text/calendar`` and ``invite.ics``.
+
+    Builds ``multipart/mixed`` containing:
+      1. ``multipart/alternative`` with ``text/plain``, optional ``text/html``
+         (or ``multipart/related`` if CID signature images are used), and
+         ``text/calendar; charset="utf-8"; method=<METHOD>`` (base64);
+      2. ``application/ics; name="invite.ics"`` attachment fallback.
+    """
+    method = str(calendar_method or "").strip().upper()
+    if not method:
+        parsed = ical.parse_ics(calendar_ics)
+        method = str(parsed.get("method") or "REQUEST").strip().upper()
+    if method not in ("REQUEST", "REPLY", "CANCEL", "PUBLISH"):
+        method = "REQUEST"
+
+    ics_bytes = calendar_ics.encode("utf-8")
+
+    alt = EmailMessage(policy=message.policy)
+    alt.set_content(text_body)
+    if html_body:
+        related = _related_images(html_body, signature_images or ())
+        if not related:
+            alt.add_alternative(html_body, subtype="html")
+        else:
+            rel_part = EmailMessage(policy=message.policy)
+            rel_part.set_type("multipart/related")
+            html_part = EmailMessage(policy=message.policy)
+            html_part.set_content(html_body, subtype="html")
+            rel_part.attach(html_part)
+            for cid, image in related:
+                mime = str(image.get("mime") or "")
+                if "/" not in mime:
+                    continue
+                maintype, subtype = mime.split("/", 1)
+                img_part = EmailMessage(policy=message.policy)
+                img_part.set_content(
+                    image["data"],
+                    maintype=maintype,
+                    subtype=subtype,
+                    cid=f"<{cid}>",
+                    disposition="inline",
+                    filename=str(image.get("filename") or "") or None,
+                )
+                rel_part.attach(img_part)
+            alt.make_alternative()
+            alt.attach(rel_part)
+
+    cal_part = EmailMessage(policy=message.policy)
+    cal_part.set_content(
+        ics_bytes,
+        maintype="text",
+        subtype="calendar",
+        cte="base64",
+        params={"charset": "utf-8", "method": method},
+    )
+    if not alt.is_multipart():
+        alt.make_alternative()
+    alt.attach(cal_part)
+
+    root = EmailMessage(policy=message.policy)
+    for key, value in message.items():
+        if not key.lower().startswith("content-"):
+            root[key] = value
+    root.set_type("multipart/mixed")
+    root.attach(alt)
+
+    ics_attach = EmailMessage(policy=message.policy)
+    ics_attach.set_content(
+        ics_bytes,
+        maintype="application",
+        subtype="ics",
+        disposition="attachment",
+        filename="invite.ics",
+        params={"name": "invite.ics"},
+    )
+    root.attach(ics_attach)
+    return root
+
+
 def build_message(
     *,
     from_addr: str,
@@ -278,6 +366,8 @@ def build_message(
     body_html: str = "",
     signature_html: str = "",
     signature_images: Optional[Iterable[dict]] = None,
+    calendar_ics: str = "",
+    calendar_method: str = "",
     message_id: Optional[str] = None,
 ) -> tuple[EmailMessage, str]:
     """Build the outgoing message; returns ``(message, message_id)``.
@@ -287,9 +377,12 @@ def build_message(
     *not* appended again.  Without it, the legacy build applies: an empty
     signature yields a single ``text/plain`` message; a non-empty one adds a
     ``text/html`` alternative (with the signature).  ``cid:`` images found in
-    the HTML are attached as ``multipart/related`` parts.
+    the HTML are attached as ``multipart/related`` parts.  When
+    ``calendar_ics`` is non-empty, RFC 6047 ``text/calendar`` and
+    ``invite.ics`` parts are included.
     """
     message_id = message_id or new_message_id(from_addr)
+    has_calendar = bool(str(calendar_ics or "").strip())
     if str(body_html or "").strip():
         text_body = str(body or "")
         if not text_body.strip():
@@ -305,6 +398,18 @@ def build_message(
         message["Date"] = formatdate(localtime=True)
         message["Message-ID"] = message_id
         message.set_content(text_body)
+        if has_calendar:
+            return (
+                _attach_calendar(
+                    message,
+                    text_body,
+                    html_body,
+                    signature_images,
+                    calendar_ics,
+                    calendar_method,
+                ),
+                message_id,
+            )
         return (
             _attach_html(message, text_body, html_body, signature_images),
             message_id,
@@ -321,6 +426,18 @@ def build_message(
     message["Date"] = formatdate(localtime=True)
     message["Message-ID"] = message_id
     message.set_content(text_body)
+    if has_calendar:
+        return (
+            _attach_calendar(
+                message,
+                text_body,
+                html_body,
+                signature_images,
+                calendar_ics,
+                calendar_method,
+            ),
+            message_id,
+        )
     if not html_body:
         return message, message_id
 
@@ -437,6 +554,8 @@ def send_draft(
         body_html=str(draft.get("bodyHtml") or ""),
         signature_html=str(account.get("signatureHtml") or ""),
         signature_images=signature_images,
+        calendar_ics=str(draft.get("calendarIcs") or ""),
+        calendar_method=str(draft.get("calendarMethod") or ""),
     )
     send_message(
         str(account.get("smtpHost") or ""),

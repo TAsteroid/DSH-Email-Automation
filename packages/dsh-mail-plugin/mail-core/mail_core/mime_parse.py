@@ -23,6 +23,8 @@ from html.parser import HTMLParser
 from typing import Any
 from urllib.parse import unquote
 
+from . import ical
+
 MAX_RAW_BYTES = 1024 * 1024
 MAX_BODY_BYTES = 512 * 1024
 MAX_INLINE_IMAGE_BYTES = 2 * 1024 * 1024
@@ -662,6 +664,56 @@ def _truncate_utf8(text: str) -> tuple[str, bool]:
     return encoded[:MAX_BODY_BYTES].decode("utf-8", "ignore"), True
 
 
+_CALENDAR_TYPES = frozenset({"text/calendar", "application/ics", "text/x-vcalendar"})
+_CALENDAR_EXTENSIONS = (".ics", ".ical", ".ifb")
+
+
+def extract_calendar_parts(message: email.message.Message) -> list[dict]:
+    """Extract RFC 5545 / RFC 6047 calendar invitations from MIME parts.
+
+    Unlike :func:`extract_attachments`, inline ``text/calendar`` parts inside
+    ``multipart/alternative`` (which commonly omit both a filename and
+    ``Content-Disposition: attachment``) are always inspected.  Duplicate
+    events emitted in both an inline alternative and an ``invite.ics``
+    attachment are deduplicated by ``(uid, sequence, method)``.
+    """
+    invites: list[dict] = []
+    seen: set[tuple[str, int, str]] = set()
+    for part in message.walk():
+        if part.is_multipart():
+            continue
+        try:
+            content_type = (part.get_content_type() or "").lower()
+            filename = _attachment_filename(part).lower()
+            is_cal = content_type in _CALENDAR_TYPES or filename.endswith(
+                _CALENDAR_EXTENSIONS
+            )
+            if not is_cal:
+                continue
+            raw_text = _decode_part(part)
+            if not raw_text or "BEGIN:VCALENDAR" not in raw_text.upper():
+                continue
+            header_method = str(part.get_param("method") or "").strip().upper()
+            parsed = ical.parse_ics(raw_text)
+            effective_method = header_method or parsed.get("method") or "REQUEST"
+            for event in parsed.get("events", []):
+                ev_method = effective_method or event.get("method") or "REQUEST"
+                dedupe_key = (
+                    str(event.get("uid") or ""),
+                    int(event.get("sequence") or 0),
+                    ev_method,
+                )
+                if dedupe_key in seen:
+                    continue
+                seen.add(dedupe_key)
+                item = dict(event)
+                item["method"] = ev_method
+                invites.append(item)
+        except Exception:  # one broken calendar part must never fail sync
+            continue
+    return invites
+
+
 def _empty_message(size: int) -> dict:
     return {
         "subject": "",
@@ -677,6 +729,7 @@ def _empty_message(size: int) -> dict:
         "html": "",
         "size": int(size),
         "attachments": [],
+        "invites": [],
     }
 
 
@@ -733,6 +786,10 @@ def parse_message(
         attachments = extract_attachments(message)
     except Exception:
         attachments = []
+    try:
+        invites = extract_calendar_parts(message)
+    except Exception:
+        invites = []
 
     snippet = make_snippet(text)
     if truncated:
@@ -756,4 +813,5 @@ def parse_message(
         "html": html_text,
         "size": total_size,
         "attachments": attachments,
+        "invites": invites,
     }

@@ -178,6 +178,64 @@ def resolve_junk_folder(store: Store, account_id: str) -> str:
     return "Junk"
 
 
+def process_message_invites(
+    store: Store,
+    account_id: str,
+    message_id: str,
+    invites: Iterable[dict],
+) -> list[dict]:
+    """Persist parsed iMIP invitations and reconcile REPLY/CANCEL against local events."""
+    saved_list: list[dict] = []
+    for inv in invites or ():
+        uid = str(inv.get("uid") or "").strip()
+        if not uid:
+            continue
+        method = str(inv.get("method") or "REQUEST").strip().upper()
+        sequence = int(inv.get("sequence") or 0)
+        existing_event = store.get_calendar_event_by_uid(uid)
+        linked_event_id = existing_event["id"] if existing_event else ""
+
+        saved = store.save_message_invite(
+            message_id=message_id,
+            account_id=account_id,
+            uid=uid,
+            sequence=sequence,
+            method=method,
+            title=str(inv.get("title") or ""),
+            description=str(inv.get("description") or ""),
+            location=str(inv.get("location") or ""),
+            meeting_url=str(inv.get("meetingUrl") or ""),
+            start_at=str(inv.get("startAt") or ""),
+            end_at=str(inv.get("endAt") or ""),
+            timezone_name=str(inv.get("timezone") or "Asia/Shanghai"),
+            all_day=bool(inv.get("allDay")),
+            rrule=str(inv.get("rrule") or ""),
+            organizer_email=str(inv.get("organizerEmail") or ""),
+            organizer_name=str(inv.get("organizerName") or ""),
+            attendees=inv.get("attendees") or [],
+            raw_ical=str(inv.get("rawIcal") or ""),
+            linked_event_id=linked_event_id,
+        )
+        saved_list.append(saved)
+
+        if existing_event is not None:
+            if method == "REPLY":
+                for attendee in inv.get("attendees") or []:
+                    if not isinstance(attendee, dict):
+                        continue
+                    email_addr = str(attendee.get("email") or "").strip()
+                    partstat = str(attendee.get("status") or "").strip().lower()
+                    if email_addr and partstat in ("accepted", "tentative", "declined"):
+                        store.update_event_attendee_status(
+                            existing_event["id"], email_addr, partstat
+                        )
+            elif method == "CANCEL":
+                store.mark_event_cancelled_from_invite(
+                    existing_event["id"], sequence=sequence
+                )
+    return saved_list
+
+
 def _insert(
     store: Store,
     account_id: str,
@@ -196,7 +254,7 @@ def _insert(
     ):
         target_folder = resolve_junk_folder(store, account_id)
         effective_todo = ""
-    return store.insert_message(
+    inserted = store.insert_message(
         account_id=account_id,
         folder=target_folder,
         uidvalidity=uidvalidity,
@@ -217,6 +275,14 @@ def _insert(
         attachments=parsed.get("attachments", []),
         todo_state=effective_todo,
     )
+    invites = parsed.get("invites") or []
+    if inserted and invites:
+        msg_row_id = store.get_message_row_id_by_locator(
+            account_id, target_folder, uidvalidity, uid
+        )
+        if msg_row_id:
+            process_message_invites(store, account_id, msg_row_id, invites)
+    return inserted
 
 
 def run_sync(
@@ -1800,3 +1866,62 @@ def hydrate_inline_images(
             store.update_message_html(str(message["id"]), updated_html)
     return {"html": updated_html, "resolved": resolved}
 
+
+def hydrate_message_invites(
+    store: Store,
+    account: dict,
+    password: str,
+    message: dict,
+    *,
+    db_lock: Any = None,
+) -> list[dict]:
+    """Fetch raw RFC822 bytes of an IMAP message to extract iMIP invites on demand."""
+    msg_id = str(message.get("id") or "")
+    if not msg_id:
+        return []
+    with _lock_ctx(db_lock):
+        existing = store.list_message_invites(msg_id)
+    if existing:
+        return existing
+    if (account.get("protocol") or "imap") != "imap":
+        return []
+
+    import email as _email
+
+    folder = str(message.get("folder") or DEFAULT_FOLDER)
+    uid = int(message.get("uid") or 0)
+    if uid <= 0:
+        return []
+    wire_folder = imap_client.encode_mailbox(folder)
+    connection = None
+    try:
+        connection = _open_imap_session(account, password)
+        status, data = connection.select(wire_folder, readonly=True)
+        if status != "OK":
+            raise imap_client.ImapError(f"SELECT {folder} failed: {_text(data)}")
+        expected_uv = int(message.get("uidvalidity") or 0)
+        server_uv = _read_uidvalidity(connection, wire_folder)
+        if expected_uv and server_uv is not None and int(server_uv) != expected_uv:
+            return []
+        raw, _size, _seen = _fetch_one(connection, uid)
+    except MailCoreError:
+        raise
+    except _IMAP_FAILURES as exc:
+        raise imap_client.ImapError(
+            f"hydrate message invites failed: {_redact(exc, password)}"
+        ) from None
+    finally:
+        if connection is not None:
+            try:
+                connection.logout()
+            except Exception:
+                pass
+
+    parsed_msg = _email.message_from_bytes(raw)
+    invites = mime_parse.extract_calendar_parts(parsed_msg)
+    if not invites:
+        return []
+    with _lock_ctx(db_lock):
+        return process_message_invites(
+            store, str(account["id"]), msg_id, invites
+        )
