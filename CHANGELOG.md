@@ -4,6 +4,36 @@
 
 ---
 
+## v0.6.0-beta.1 — 日历与日程管理、CalDAV 双向同步、邮件会议邀请卡片与提醒系统（Pre-release）
+
+> 面向抢先体验测试者的 `v0.6.0` 预览版（npm 仅发布至 `beta` dist-tag，正式通道 `latest` 与 DSH 插件市场均继续指向 `v0.5.5`）。完整引入本地日程管理、纯标准库 RFC 5545/6047 iCalendar 引擎与 CalDAV 双向同步、邮件 ↔ 日历双向联动、月/周/日/日程列表四视图、DSH 原生 AI 日程分屏及应用内/桌面提醒系统；数据库自动备份并幂等升级至 **Schema v19**。
+
+### 新功能与核心能力
+
+- **本地日程存储与纯标准库 iCalendar / RRULE 引擎（PR #33）**：
+  - SQLite 升级至 **Schema v19**（新增 `calendar_sources`、`calendar_events`、`message_invites` 与 `drafts.calendar_ics` / `calendar_method`，启动时自动备份后幂等迁移）。
+  - 纯 Python 标准库实现 RFC 5545 / RFC 6047 引擎（`mail_core/ical.py`）：支持折行编解码、Windows 时区名/`zoneinfo`/`VTIMEZONE` 兼容、RRULE 重复展开（含 `EXDATE` 与 `RECURRENCE-ID` 覆写）、时间冲突检测、空闲时段推荐、主流会议链接提取与 `.ics` 导入导出。
+- **邮件 ↔ 日历深度双向联动（PR #34、PR #37）**：
+  - 收信与同步时自动解析内联 `text/calendar` 与 `.ics` 附件并自动对账 `REPLY` / `CANCEL`；历史 IMAP 邮件支持按需解析补拉。
+  - 邮件详情顶部新增**会议邀请卡片（`MeetingInviteCard`）**：一键接受 / 暂定 / 拒绝并直发 RFC 6047 RSVP 邮件（携带 `X-DSH-Mail-UI: 1` 守门与 `direct-user-send` 审计），或仅加入本地日历、跳转日历详情。
+  - 任意邮件操作栏新增**「转为日程」**快捷按钮，自动预填主题/发件人/正文并支持从日程详情回跳来源邮件；新建/编辑日程弹窗可选向参会人发送标准 `.ics` 会议邀请邮件。
+- **纯标准库 CalDAV 双向同步与服务商预设（PR #35、PR #37）**：
+  - 内置 `caldav_client.py` + `calendar_sync.py`（零第三方 Python 依赖），支持 `.well-known/caldav` 自动发现、Basic / Digest 认证、ETag / CTag 增量同步、无锁 Push→Pull 以及 HTTP 412 双向冲突保留与一键解决（保留本地 / 采纳远端）。
+  - 设置页新增**「日历与同步」**分类，内置阿里邮箱 / QQ 邮箱 / 网易 163 / 126 / Apple iCloud / Fastmail / 自定义 CalDAV 预设，支持复用已有邮箱账户授权码/密码并自动发现远端日历集合。
+- **月 / 周 / 日 / 日程列表四视图与 DSH 原生 AI 分屏（PR #36、PR #37）**：
+  - 左侧栏工作区新增「日历」入口（展开态与 56px 折叠态均显示待处理邀请角标）；完整支持月视图、周视图、日视图（24 小时时间轴 + 当前时间红线 + 重叠分栏）与日程列表视图，支持日历源按颜色筛选、实时冲突检测、参会人通讯录联想与 `.ics` 导入导出。
+  - 日历页右侧集成 **DSH 原生嵌入式 AI 分屏**（`kind: 'calendar'` 动态上下文 + 4 个日程快捷建议泡泡），新增 **7 个 Agent 日历工具**（Compact 默认 4 工具通过 `mail_call` / `mail_help({ topic: 'calendar' })` 零膨胀调用；Full 模式注册 32 个独立工具）。
+  - **安全边界**：Agent 创建/编辑本地与个人 CalDAV 日程无需发送审批；对外发送 `.ics` 会议邀请或 RSVP 邮件必须经 `calendar_prepare_invite_draft` 生成绑定 `contentHash` 的草稿，再由顶级 `mail_send_draft` 弹窗由真人审批。
+- **应用内提醒浮窗与可选桌面通知（PR #36、PR #37）**：
+  - DSH 运行期间每 30 秒轮询到期提醒并通过 SSE `calendar.reminder` 推送右下角浮窗，支持一键「稍后 5 分钟」、直达会议链接、跳转日程详情及可选系统桌面 `Notification`。
+
+### 安装测试方式
+
+- **GitHub Pre-release 离线包**：下载本页附件 `dsh-email-plugin-0.6.0-beta.1.tgz` 后执行 `dsh plugin --profile desktop add file:<路径>/dsh-email-plugin-0.6.0-beta.1.tgz`
+- **npm beta 通道**：`dsh plugin --profile desktop add dsh-email-plugin@beta`（稳定用户执行 `dsh plugin add dsh-email-plugin` 仍安装正式版 `v0.5.5`）
+
+---
+
 ## v0.5.5 — 写信与回复弹窗全面升级：收件人芯片、通讯录直选与联想、密送/分别发送及引用折叠
 
 > 全面重塑写信 / 回复弹窗体验：收件人与抄送升级为上下全宽紧凑芯片栏，新增行末通讯录直选与通讯录/往来历史实时联想，完整打通密送（Bcc）与分别发送（群发单显），并将引用原邮件从上方回复编辑框剥离为默认折叠的独立预览区。
