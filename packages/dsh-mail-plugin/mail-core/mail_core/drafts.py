@@ -28,10 +28,19 @@ def content_hash(
     body: str,
     body_html: str = "",
     bcc_addr: str = "",
+    calendar_ics: str = "",
+    calendar_method: str = "",
 ) -> str:
-    """Return ``sha256(to\\ncc\\nsubject\\nbody\\nbodyHtml[\\nbcc])`` in hexadecimal."""
+    """Return SHA-256 hex digest over normalized draft fields.
+
+    Optional ``bcc_addr``, ``calendar_method`` and ``calendar_ics`` are appended
+    only when non-empty so existing plain/HTML drafts keep their exact hash.
+    """
     fields = [to_addr, cc_addr, subject, body, body_html]
     if normalize(bcc_addr):
         fields.append(bcc_addr)
+    if normalize(calendar_method) or normalize(calendar_ics):
+        fields.append(f"CALENDAR:{normalize(calendar_method).strip().upper()}")
+        fields.append(calendar_ics)
     material = HASH_SEPARATOR.join(normalize(value) for value in fields)
     return hashlib.sha256(material.encode("utf-8")).hexdigest()
