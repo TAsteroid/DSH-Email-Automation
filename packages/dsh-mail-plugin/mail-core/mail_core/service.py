@@ -12,6 +12,7 @@ import base64
 import binascii
 import hashlib
 import json
+import re
 import sqlite3
 import sys
 import threading
@@ -19,7 +20,24 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from . import attachment_text, attachments, backup, crypto, delete, drafts, idle, imap_client, pop3_client, sender, signature, smtp_client, summaries
+from . import (
+    attachment_text,
+    attachments,
+    backup,
+    caldav_client,
+    calendar_sync,
+    crypto,
+    delete,
+    drafts,
+    ical,
+    idle,
+    imap_client,
+    pop3_client,
+    sender,
+    signature,
+    smtp_client,
+    summaries,
+)
 from . import protocol
 from . import sync
 from .protocol import (
@@ -28,6 +46,8 @@ from .protocol import (
     APPROVAL_NOT_APPROVED,
     APPROVAL_NOT_FOUND,
     BAD_REQUEST,
+    CALDAV_ERROR,
+    CALENDAR_CONFLICT,
     CREDENTIAL_MISSING,
     HASH_MISMATCH,
     IMAP_ERROR,
@@ -42,6 +62,7 @@ from .store import (
     CONTACT_FIELDS,
     DECIDED_BY_VALUES,
     DECIDED_VIA_VALUES,
+    DEFAULT_CALENDAR_SOURCE_ID,
     SUMMARY_CATEGORIES,
     TODO_STATES,
     Store,
@@ -215,6 +236,7 @@ class Service:
         self._lock = threading.RLock()
         self._sync_locks_guard = threading.Lock()
         self._account_sync_locks: dict[str, threading.Lock] = {}
+        self._calendar_sync_locks: dict[str, threading.Lock] = {}
         # stdout is shared by responses and IDLE events; every line goes
         # through this lock so concurrent writes never interleave.
         self._write_lock = threading.Lock()
@@ -305,6 +327,27 @@ class Service:
             "approval.approve": self._approval_approve,
             "approval.reject": self._approval_reject,
             "action.execute": self._action_execute,
+            "calendar.sources": self._calendar_sources,
+            "calendar.sourceSave": self._calendar_source_save,
+            "calendar.sourceDelete": self._calendar_source_delete,
+            "calendar.discover": self._calendar_discover,
+            "calendar.sync": self._calendar_sync,
+            "calendar.resolveConflict": self._calendar_resolve_conflict,
+            "calendar.list": self._calendar_list,
+            "calendar.get": self._calendar_get,
+            "calendar.save": self._calendar_save,
+            "calendar.delete": self._calendar_delete,
+            "calendar.conflicts": self._calendar_conflicts,
+            "calendar.freeBusy": self._calendar_free_busy,
+            "calendar.importIcs": self._calendar_import_ics,
+            "calendar.exportIcs": self._calendar_export_ics,
+            "calendar.invitesForMessage": self._calendar_invites_for_message,
+            "calendar.importInvite": self._calendar_import_invite,
+            "calendar.rsvpDirect": self._calendar_rsvp_direct,
+            "calendar.sendInviteDirect": self._calendar_send_invite_direct,
+            "calendar.prepareInviteDraft": self._calendar_prepare_invite_draft,
+            "calendar.dueReminders": self._calendar_due_reminders,
+            "calendar.snoozeReminder": self._calendar_snooze_reminder,
             "admin.backup": self._admin_backup,
             "admin.backups": self._admin_backups,
             "admin.rebasePaths": self._admin_rebase_paths,
@@ -328,6 +371,12 @@ class Service:
             "message.markRead",
             "message.markSeen",
             "message.markAllRead",
+            "calendar.discover",
+            "calendar.sync",
+            "calendar.resolveConflict",
+            "calendar.invitesForMessage",
+            "calendar.rsvpDirect",
+            "calendar.sendInviteDirect",
         }
     )
 
@@ -337,6 +386,14 @@ class Service:
             if lock is None:
                 lock = threading.Lock()
                 self._account_sync_locks[account_id] = lock
+            return lock
+
+    def _calendar_sync_lock(self, source_id: str) -> threading.Lock:
+        with self._sync_locks_guard:
+            lock = self._calendar_sync_locks.get(source_id)
+            if lock is None:
+                lock = threading.Lock()
+                self._calendar_sync_locks[source_id] = lock
             return lock
 
     def close(self) -> None:
@@ -2398,6 +2455,915 @@ class Service:
         self._idle_workers.clear()
         for worker in workers:
             worker.stop(join=join)
+
+    # -- calendar ----------------------------------------------------------
+
+    def _resolve_calendar_password(self, source: dict) -> str:
+        """Decrypt CalDAV password (either source-specific or reused from email account)."""
+        if source.get("reuseAccountCredential") and source.get("accountId"):
+            _acc, password = self._account_credentials(source["accountId"])
+            return password
+        blob = self.store.get_calendar_source_password_blob(source["id"])
+        if not blob:
+            raise MailCoreError(
+                CREDENTIAL_MISSING, "calendar source has no stored credential"
+            )
+        try:
+            return crypto.decrypt_password(blob)
+        except crypto.CryptoError as exc:
+            raise MailCoreError(protocol.DPAPI_ERROR, str(exc)) from None
+
+    def _calendar_sources(self, _params: dict) -> dict:
+        self.store.ensure_default_calendar_source()
+        return {
+            "sources": self.store.list_calendar_sources(),
+            "presets": caldav_client.CALDAV_PRESETS,
+            "pendingInvites": self.store.count_pending_invites(),
+        }
+
+    def _calendar_source_save(self, params: dict) -> dict:
+        source_id = _optional_id(params, "id")
+        name = _require_str(params, "name")
+        kind = _optional_str(params, "kind", "local").strip().lower() or "local"
+        account_id = _optional_str(params, "accountId", "").strip()
+        caldav_url = _optional_str(params, "caldavUrl", "").strip()
+        calendar_home_url = _optional_str(params, "calendarHomeUrl", "").strip()
+        calendar_url = _optional_str(params, "calendarUrl", "").strip()
+        username = _optional_str(params, "username", "").strip()
+        reuse_cred = _optional_bool(params, "reuseAccountCredential", False)
+        color = _optional_str(params, "color", "#3b82f6").strip() or "#3b82f6"
+        read_only = _optional_bool(params, "readOnly", False)
+        enabled = _optional_bool(params, "enabled", True)
+
+        if kind == "caldav" and not caldav_url and not calendar_url:
+            raise bad_request("caldavUrl or calendarUrl is required for CalDAV source")
+        if reuse_cred:
+            if not account_id:
+                raise bad_request("accountId is required when reuseAccountCredential is true")
+            acc = self.store.get_account(account_id)
+            if acc is None:
+                raise MailCoreError(NOT_FOUND, "linked email account not found")
+            if not username:
+                username = str(acc.get("username") or acc.get("address") or "")
+
+        password_blob: Optional[str] = None
+        keep_existing = True
+        if "password" in params and params["password"] is not None:
+            raw_pwd = _optional_str(params, "password", "")
+            if raw_pwd:
+                try:
+                    password_blob = crypto.encrypt_password(raw_pwd)
+                except crypto.CryptoError as exc:
+                    raise MailCoreError(protocol.DPAPI_ERROR, str(exc)) from None
+                keep_existing = False
+            elif params.get("clearPassword") is True:
+                password_blob = None
+                keep_existing = False
+
+        try:
+            saved = self.store.save_calendar_source(
+                source_id=source_id,
+                account_id=account_id,
+                name=name,
+                kind=kind,
+                caldav_url=caldav_url,
+                calendar_home_url=calendar_home_url,
+                calendar_url=calendar_url,
+                username=username,
+                password_blob=password_blob,
+                keep_existing_password=keep_existing,
+                reuse_account_credential=reuse_cred,
+                color=color,
+                read_only=read_only,
+                enabled=enabled,
+            )
+        except ValueError as exc:
+            raise bad_request(str(exc)) from None
+        return {"source": saved}
+
+    def _calendar_source_delete(self, params: dict) -> dict:
+        source_id = _require_str(params, "id")
+        try:
+            removed = self.store.delete_calendar_source(source_id)
+        except ValueError as exc:
+            raise bad_request(str(exc)) from None
+        if not removed:
+            raise MailCoreError(NOT_FOUND, "calendar source not found")
+        return {"removed": True}
+
+    def _calendar_discover(self, params: dict) -> dict:
+        """Test CalDAV credentials and discover remote VEVENT collections (concurrent)."""
+        source_id = _optional_id(params, "sourceId")
+        caldav_url = _optional_str(params, "caldavUrl", "").strip()
+        username = _optional_str(params, "username", "").strip()
+        password = _optional_str(params, "password", "")
+        account_id = _optional_str(params, "accountId", "").strip()
+        reuse_cred = _optional_bool(params, "reuseAccountCredential", False)
+
+        if source_id:
+            with self._lock:
+                src = self.store.get_calendar_source(source_id)
+                if src is None:
+                    raise MailCoreError(NOT_FOUND, "calendar source not found")
+                caldav_url = caldav_url or src["caldavUrl"] or src["calendarUrl"]
+                username = username or src["username"]
+                if not password:
+                    password = self._resolve_calendar_password(src)
+        elif reuse_cred and account_id:
+            with self._lock:
+                acc, acc_pwd = self._account_credentials(account_id)
+                username = username or str(acc.get("username") or acc.get("address") or "")
+                password = password or acc_pwd
+
+        if not caldav_url:
+            raise bad_request("caldavUrl is required")
+
+        client = caldav_client.CalDavClient(username=username, password=password)
+        try:
+            calendars = client.discover_calendars(caldav_url)
+        except caldav_client.CalDavError as exc:
+            raise MailCoreError(
+                CALDAV_ERROR,
+                caldav_client.describe_error(exc, secrets=(password,)),
+            ) from None
+        return {"ok": True, "calendars": calendars}
+
+    def _calendar_sync(self, params: dict) -> dict:
+        """Bidirectional CalDAV sync for one source or all enabled CalDAV sources (concurrent)."""
+        source_id = _optional_id(params, "sourceId")
+        force = _optional_bool(params, "force", False)
+
+        with self._lock:
+            if source_id:
+                src = self.store.get_calendar_source(source_id)
+                if src is None:
+                    raise MailCoreError(NOT_FOUND, "calendar source not found")
+                targets = [src]
+            else:
+                targets = [
+                    s
+                    for s in self.store.list_calendar_sources(enabled_only=True)
+                    if s["kind"] == "caldav"
+                ]
+
+        results: list[dict] = []
+        for src in targets:
+            sid = src["id"]
+            if src["kind"] != "caldav":
+                results.append(
+                    {
+                        "sourceId": sid,
+                        "skipped": True,
+                        "pushed": 0,
+                        "pulled": 0,
+                        "deleted": 0,
+                        "conflicts": 0,
+                    }
+                )
+                continue
+            with self._calendar_sync_lock(sid):
+                try:
+                    with self._lock:
+                        fresh = self.store.get_calendar_source(sid)
+                        if fresh is None:
+                            continue
+                        password = self._resolve_calendar_password(fresh)
+                    res = calendar_sync.sync_source(
+                        self.store,
+                        fresh,
+                        password,
+                        db_lock=self._lock,
+                        force=force,
+                    )
+                    results.append(res)
+                except MailCoreError as exc:
+                    if source_id:
+                        raise
+                    results.append(
+                        {
+                            "sourceId": sid,
+                            "error": exc.message,
+                            "pushed": 0,
+                            "pulled": 0,
+                            "deleted": 0,
+                            "conflicts": 0,
+                        }
+                    )
+        return {"results": results}
+
+    def _calendar_resolve_conflict(self, params: dict) -> dict:
+        event_id = _require_str(params, "eventId")
+        strategy = _require_str(params, "strategy")
+        with self._lock:
+            event = self.store.get_calendar_event(event_id)
+            if event is None:
+                raise MailCoreError(NOT_FOUND, "calendar event not found")
+            source = self.store.get_calendar_source(event["sourceId"])
+            if source is None:
+                raise MailCoreError(NOT_FOUND, "calendar source not found")
+            password = (
+                self._resolve_calendar_password(source)
+                if source["kind"] == "caldav"
+                else ""
+            )
+        with self._calendar_sync_lock(source["id"]):
+            return calendar_sync.resolve_conflict(
+                self.store,
+                source,
+                password,
+                event,
+                strategy,
+                db_lock=self._lock,
+            )
+
+    def _calendar_list(self, params: dict) -> dict:
+        start = _optional_str(params, "start", "").strip()
+        end = _optional_str(params, "end", "").strip()
+        if not start or not end:
+            now_dt = ical.utc_now_dt()
+            if not start:
+                start = ical.format_utc_iso(now_dt.replace(day=1, hour=0, minute=0, second=0, microsecond=0))
+            if not end:
+                from datetime import timedelta as _td
+                end = ical.format_utc_iso(now_dt + _td(days=45))
+        raw_sids = params.get("sourceIds")
+        source_ids = None
+        if isinstance(raw_sids, list):
+            source_ids = [str(s).strip() for s in raw_sids if str(s).strip()]
+        account_id = _optional_id(params, "accountId")
+        query = _optional_str(params, "query", "").strip()
+        expand = _optional_bool(params, "expandRecurring", True)
+        include_cancelled = _optional_bool(params, "includeCancelled", True)
+        events = self.store.list_calendar_events_in_range(
+            start,
+            end,
+            source_ids=source_ids,
+            account_id=account_id,
+            query=query,
+            expand_recurring=expand,
+            include_cancelled=include_cancelled,
+        )
+        return {"events": events, "start": start, "end": end}
+
+    def _calendar_get(self, params: dict) -> dict:
+        event_id = _require_str(params, "id")
+        event = self.store.get_calendar_event(event_id)
+        if event is None:
+            raise MailCoreError(NOT_FOUND, "calendar event not found")
+        source_message = None
+        if event.get("sourceMessageId"):
+            msg = self.store.get_message(event["sourceMessageId"])
+            if msg is not None:
+                source_message = {
+                    "id": msg["id"],
+                    "accountId": msg["accountId"],
+                    "folder": msg["folder"],
+                    "subject": msg["subject"],
+                    "fromAddr": msg["fromAddr"],
+                    "date": msg["date"],
+                }
+        return {"event": event, "sourceMessage": source_message}
+
+    def _calendar_save(self, params: dict) -> dict:
+        event_id = _optional_id(params, "id")
+        source_id = _optional_id(params, "sourceId") or DEFAULT_CALENDAR_SOURCE_ID
+        account_id = _optional_str(params, "accountId", "").strip()
+        uid = _optional_id(params, "uid")
+        title = _require_str(params, "title")
+        start_at = _require_str(params, "startAt")
+        end_at = _optional_str(params, "endAt", "").strip()
+        description = _optional_str(params, "description", "")
+        location = _optional_str(params, "location", "")
+        meeting_url = _optional_str(params, "meetingUrl", "")
+        tz_name = _optional_str(params, "timezone", "Asia/Shanghai")
+        all_day = _optional_bool(params, "allDay", False)
+        rrule = _optional_str(params, "rrule", "")
+        exdates = params.get("exdates") if isinstance(params.get("exdates"), list) else None
+        recurrence_id = _optional_str(params, "recurrenceId", "")
+        status = _optional_str(params, "status", "confirmed")
+        busy_status = _optional_str(params, "busyStatus", "busy")
+        color = _optional_str(params, "color", "")
+        organizer_email = _optional_str(params, "organizerEmail", "")
+        organizer_name = _optional_str(params, "organizerName", "")
+        attendees = params.get("attendees") if isinstance(params.get("attendees"), list) else []
+        raw_rem = params.get("reminderMinutes")
+        reminder_minutes: Optional[int] = None
+        if raw_rem is not None and raw_rem != "":
+            reminder_minutes = _optional_int(params, "reminderMinutes", 15, minimum=0, maximum=40320)
+        source_message_id = _optional_str(params, "sourceMessageId", "")
+
+        try:
+            saved = self.store.save_calendar_event(
+                event_id=event_id,
+                source_id=source_id,
+                account_id=account_id,
+                uid=uid,
+                title=title,
+                description=description,
+                location=location,
+                meeting_url=meeting_url,
+                start_at=start_at,
+                end_at=end_at,
+                timezone_name=tz_name,
+                all_day=all_day,
+                rrule=rrule,
+                exdates=exdates,
+                recurrence_id=recurrence_id,
+                status=status,
+                busy_status=busy_status,
+                color=color,
+                organizer_email=organizer_email,
+                organizer_name=organizer_name,
+                attendees=attendees,
+                reminder_minutes=reminder_minutes,
+                source_message_id=source_message_id,
+            )
+        except LookupError as exc:
+            raise MailCoreError(NOT_FOUND, str(exc)) from None
+        except ValueError as exc:
+            raise bad_request(str(exc)) from None
+
+        # Detect overlapping conflicts around the saved event window
+        nearby = self.store.list_calendar_events_in_range(
+            saved["startAt"],
+            saved["endAt"],
+            expand_recurring=True,
+            include_cancelled=False,
+        )
+        conflicts = ical.detect_conflicts(
+            nearby,
+            saved["startAt"],
+            saved["endAt"],
+            exclude_event_id=saved["id"],
+            exclude_uid=saved["uid"],
+        )
+        return {"event": saved, "conflicts": conflicts}
+
+    def _calendar_delete(self, params: dict) -> dict:
+        event_id = _require_str(params, "id")
+        scope = _optional_str(params, "scope", "series").strip().lower() or "series"
+        occurrence_start_at = _optional_str(params, "occurrenceStartAt", "").strip()
+        try:
+            result = self.store.delete_calendar_event(
+                event_id, scope=scope, occurrence_start_at=occurrence_start_at
+            )
+        except ValueError as exc:
+            raise bad_request(str(exc)) from None
+        if not result.get("deleted"):
+            raise MailCoreError(NOT_FOUND, "calendar event not found")
+        return result
+
+    def _calendar_conflicts(self, params: dict) -> dict:
+        start_at = _require_str(params, "startAt")
+        end_at = _require_str(params, "endAt")
+        exclude_event_id = _optional_id(params, "excludeEventId")
+        exclude_uid = _optional_id(params, "excludeUid")
+        nearby = self.store.list_calendar_events_in_range(
+            start_at, end_at, expand_recurring=True, include_cancelled=False
+        )
+        conflicts = ical.detect_conflicts(
+            nearby,
+            start_at,
+            end_at,
+            exclude_event_id=exclude_event_id,
+            exclude_uid=exclude_uid,
+        )
+        return {"conflicts": conflicts}
+
+    def _calendar_free_busy(self, params: dict) -> dict:
+        start = _require_str(params, "start")
+        end = _require_str(params, "end")
+        duration_minutes = _optional_int(params, "durationMinutes", 30, minimum=5, maximum=480)
+        work_start = _optional_int(params, "workStartHour", 9, minimum=0, maximum=23)
+        work_end = _optional_int(params, "workEndHour", 18, minimum=1, maximum=24)
+        tz_name = _optional_str(params, "timezone", "Asia/Shanghai")
+        include_weekends = _optional_bool(params, "includeWeekends", False)
+        account_id = _optional_id(params, "accountId")
+        events = self.store.list_calendar_events_in_range(
+            start,
+            end,
+            account_id=account_id,
+            expand_recurring=True,
+            include_cancelled=False,
+        )
+        return ical.find_free_slots(
+            events,
+            start,
+            end,
+            duration_minutes=duration_minutes,
+            work_start_hour=work_start,
+            work_end_hour=work_end,
+            tz_name=tz_name,
+            include_weekends=include_weekends,
+        )
+
+    def _calendar_import_ics(self, params: dict) -> dict:
+        raw_ics = _require_str(params, "ics")
+        source_id = _optional_id(params, "sourceId") or DEFAULT_CALENDAR_SOURCE_ID
+        account_id = _optional_str(params, "accountId", "").strip()
+        parsed = ical.parse_ics(raw_ics)
+        parsed_events = parsed.get("events") or []
+        if not parsed_events:
+            raise bad_request("no valid VEVENT found in ICS payload")
+        saved_events: list[dict] = []
+        for pe in parsed_events:
+            saved = self.store.save_calendar_event(
+                source_id=source_id,
+                account_id=account_id,
+                uid=pe["uid"],
+                title=pe["title"] or "(无主题日程)",
+                description=pe["description"],
+                location=pe["location"],
+                meeting_url=pe["meetingUrl"],
+                start_at=pe["startAt"],
+                end_at=pe["endAt"],
+                timezone_name=pe["timezone"],
+                all_day=pe["allDay"],
+                rrule=pe["rrule"],
+                exdates=pe["exdates"],
+                recurrence_id=pe["recurrenceId"],
+                status=pe["status"],
+                busy_status=pe["busyStatus"],
+                organizer_email=pe["organizerEmail"],
+                organizer_name=pe["organizerName"],
+                attendees=pe["attendees"],
+                reminder_minutes=pe["reminderMinutes"],
+                ical_sequence=pe["sequence"],
+                raw_ical=raw_ics,
+            )
+            saved_events.append(saved)
+        return {"imported": len(saved_events), "events": saved_events}
+
+    def _calendar_export_ics(self, params: dict) -> dict:
+        event_id = _optional_id(params, "eventId")
+        if event_id:
+            event = self.store.get_calendar_event(event_id)
+            if event is None:
+                raise MailCoreError(NOT_FOUND, "calendar event not found")
+            ics_text = ical.serialize_event(event)
+            safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", event.get("title") or "event")[:60] or "event"
+            return {"filename": f"{safe_name}.ics", "ics": ics_text, "count": 1}
+
+        source_id = _optional_id(params, "sourceId")
+        start = _optional_str(params, "start", "").strip()
+        end = _optional_str(params, "end", "").strip()
+        if start and end:
+            events = self.store.list_calendar_events_in_range(
+                start,
+                end,
+                source_ids=[source_id] if source_id else None,
+                expand_recurring=False,
+            )
+        elif source_id:
+            events = self.store.list_calendar_events_by_source(source_id)
+        else:
+            events = []
+            for src in self.store.list_calendar_sources():
+                events.extend(self.store.list_calendar_events_by_source(src["id"]))
+        ics_text = ical.export_events_ics(events)
+        return {"filename": "dsh-calendar.ics", "ics": ics_text, "count": len(events)}
+
+    def _calendar_invites_for_message(self, params: dict) -> dict:
+        """Return parsed invites for a message, optionally hydrating from IMAP (concurrent)."""
+        message_id = _require_str(params, "messageId")
+        hydrate = _optional_bool(params, "hydrate", False)
+        with self._lock:
+            message = self.store.get_message(message_id)
+            if message is None:
+                raise MailCoreError(NOT_FOUND, "message not found")
+            invites = self.store.list_message_invites(message_id)
+            account = None
+            password = ""
+            if not invites and hydrate:
+                try:
+                    account, password = self._account_credentials(message["accountId"])
+                except MailCoreError:
+                    account = None
+
+        if not invites and hydrate and account is not None:
+            try:
+                invites = sync.hydrate_message_invites(
+                    self.store, account, password, message, db_lock=self._lock
+                )
+            except imap_client.ImapError:
+                invites = []
+
+        enriched: list[dict] = []
+        with self._lock:
+            for inv in invites:
+                item = dict(inv)
+                linked = None
+                if inv.get("linkedEventId"):
+                    linked = self.store.get_calendar_event(inv["linkedEventId"])
+                elif inv.get("uid"):
+                    linked = self.store.get_calendar_event_by_uid(inv["uid"])
+                if linked is not None:
+                    item["linkedEventId"] = linked["id"]
+                    item["linkedEvent"] = {
+                        "id": linked["id"],
+                        "title": linked["title"],
+                        "startAt": linked["startAt"],
+                        "endAt": linked["endAt"],
+                        "status": linked["status"],
+                        "icalSequence": linked["icalSequence"],
+                    }
+                enriched.append(item)
+        return {"invites": enriched}
+
+    def _calendar_import_invite(self, params: dict) -> dict:
+        invite_id = _require_str(params, "inviteId")
+        source_id = _optional_id(params, "sourceId") or DEFAULT_CALENDAR_SOURCE_ID
+        invite = self.store.get_message_invite(invite_id)
+        if invite is None:
+            raise MailCoreError(NOT_FOUND, "message invite not found")
+        existing = self.store.get_calendar_event_by_uid(
+            invite["uid"], source_id=source_id
+        ) if invite.get("uid") else None
+        event = self.store.save_calendar_event(
+            event_id=existing["id"] if existing else None,
+            source_id=source_id,
+            account_id=invite["accountId"],
+            uid=invite["uid"] or None,
+            title=invite["title"] or "(会议邀请)",
+            description=invite["description"],
+            location=invite["location"],
+            meeting_url=invite["meetingUrl"],
+            start_at=invite["startAt"],
+            end_at=invite["endAt"],
+            timezone_name=invite["timezone"] or "Asia/Shanghai",
+            all_day=invite["allDay"],
+            rrule=invite["rrule"],
+            status="cancelled" if invite["method"] == "CANCEL" else "confirmed",
+            organizer_email=invite["organizerEmail"],
+            organizer_name=invite["organizerName"],
+            attendees=invite["attendees"],
+            source_message_id=invite["messageId"],
+            ical_sequence=invite["sequence"],
+            raw_ical=invite["rawIcal"],
+        )
+        updated_invite = self.store.update_message_invite(
+            invite_id, linked_event_id=event["id"]
+        )
+        return {"event": event, "invite": updated_invite}
+
+    def _build_rsvp_payload(
+        self, invite: dict, account: dict, status: str, comment: str = ""
+    ) -> tuple[str, str, str, str]:
+        """Return ``(to_addr, subject, body, rsvp_ics)`` for an iMIP RSVP reply."""
+        to_addr = str(invite.get("organizerEmail") or "").strip()
+        if not to_addr:
+            msg = self.store.get_message(invite["messageId"])
+            to_addr = str(msg.get("fromAddr") or "").strip() if msg else ""
+        if not to_addr:
+            raise bad_request("invite has no organizer email to reply to")
+
+        label_map = {
+            "accepted": "已接受",
+            "tentative": "暂定",
+            "declined": "已拒绝",
+        }
+        prefix = label_map.get(status, status)
+        title = invite.get("title") or "会议邀请"
+        subject = f"{prefix}：{title}"
+        lines = [f"{account.get('displayName') or account['address']} {prefix}了会议邀请「{title}」。"]
+        if invite.get("startAt"):
+            lines.append(f"时间：{invite['startAt']} - {invite.get('endAt') or ''}")
+        if invite.get("location"):
+            lines.append(f"地点：{invite['location']}")
+        if comment.strip():
+            lines.extend(["", f"备注：{comment.strip()}"])
+        body = "\n".join(lines)
+        rsvp_ics = ical.build_rsvp_ics(
+            invite,
+            attendee_email=account["address"],
+            attendee_name=account.get("displayName") or "",
+            partstat=status,
+        )
+        return to_addr, subject, body, rsvp_ics
+
+    def _build_event_invite_payload(
+        self, event: dict, account: dict, method: str = "REQUEST"
+    ) -> tuple[str, str, str, str]:
+        """Return ``(to_addr, subject, body, invite_ics)`` for an event invitation/cancel."""
+        self_addr = str(account.get("address") or "").strip().lower()
+        recipients = [
+            str(a.get("email") or "").strip()
+            for a in (event.get("attendees") or [])
+            if isinstance(a, dict)
+            and str(a.get("email") or "").strip()
+            and str(a.get("email") or "").strip().lower() != self_addr
+        ]
+        if not recipients:
+            raise bad_request("event has no external attendees to invite")
+        to_addr = ", ".join(dict.fromkeys(recipients))
+        title = event.get("title") or "会议邀请"
+        clean_method = method.strip().upper()
+        if clean_method == "CANCEL":
+            subject = f"已取消：{title}"
+            ics_text = ical.build_cancel_ics(
+                event,
+                organizer_email=account["address"],
+                organizer_name=account.get("displayName") or "",
+                sequence=int(event.get("icalSequence") or 0) + 1,
+            )
+            header_line = f"以下会议已取消：{title}"
+        else:
+            clean_method = "REQUEST"
+            subject = f"邀请：{title}" if int(event.get("icalSequence") or 0) == 0 else f"更新：{title}"
+            ics_text = ical.build_invite_ics(
+                event,
+                organizer_email=account["address"],
+                organizer_name=account.get("displayName") or "",
+                sequence=int(event.get("icalSequence") or 0),
+            )
+            header_line = f"诚邀您参加会议：{title}"
+
+        lines = [header_line, f"时间：{event['startAt']} - {event['endAt']}"]
+        if event.get("location"):
+            lines.append(f"地点：{event['location']}")
+        if event.get("meetingUrl"):
+            lines.append(f"会议链接：{event['meetingUrl']}")
+        if event.get("description"):
+            lines.extend(["", event["description"]])
+        return to_addr, subject, "\n".join(lines), ics_text
+
+    def _calendar_rsvp_direct(self, params: dict) -> dict:
+        """Human-UI direct RSVP: import/update local event, send METHOD:REPLY, and audit."""
+        invite_id = _require_str(params, "inviteId")
+        status = _require_str(params, "status").lower()
+        if status not in ("accepted", "tentative", "declined"):
+            raise bad_request("status must be one of: accepted, tentative, declined")
+        source_id = _optional_id(params, "sourceId") or DEFAULT_CALENDAR_SOURCE_ID
+        send_reply = _optional_bool(params, "sendReply", True)
+        comment = _optional_str(params, "comment", "")
+
+        with self._lock:
+            invite = self.store.get_message_invite(invite_id)
+            if invite is None:
+                raise MailCoreError(NOT_FOUND, "message invite not found")
+            account, password = self._account_credentials(invite["accountId"])
+            to_addr, subject, body, rsvp_ics = self._build_rsvp_payload(
+                invite, account, status, comment
+            )
+            sig_images = self._signature_images_for_send(account["id"])
+
+        sent_msg_id = ""
+        if send_reply:
+            idempotency_key = f"rsvp:{invite_id}:{status}:{uuid.uuid4().hex[:10]}"
+            draft_obj = {
+                "id": f"rsvp_{invite_id}",
+                "accountId": account["id"],
+                "to": to_addr,
+                "cc": "",
+                "bcc": "",
+                "subject": subject,
+                "body": body,
+                "bodyHtml": "",
+                "calendarIcs": rsvp_ics,
+                "calendarMethod": "REPLY",
+            }
+            try:
+                sent_msg_id = sender.send_draft(
+                    account, password, draft_obj, signature_images=sig_images
+                )
+            except Exception as exc:
+                err = sender.describe_error(exc, secrets=(password,))
+                with self._lock:
+                    self._record_action(
+                        {"id": "direct-user-send"},
+                        draft_obj,
+                        "failed",
+                        err,
+                        idempotency_key,
+                        utc_now(),
+                    )
+                raise MailCoreError(SMTP_ERROR, err) from None
+            with self._lock:
+                self._record_action(
+                    {"id": "direct-user-send"},
+                    draft_obj,
+                    "sent",
+                    "",
+                    idempotency_key,
+                    utc_now(),
+                )
+
+        with self._lock:
+            event = None
+            existing = self.store.get_calendar_event_by_uid(
+                invite["uid"], source_id=source_id
+            ) if invite.get("uid") else None
+            if status in ("accepted", "tentative"):
+                ev_status = "tentative" if status == "tentative" else "confirmed"
+                event = self.store.save_calendar_event(
+                    event_id=existing["id"] if existing else None,
+                    source_id=source_id,
+                    account_id=invite["accountId"],
+                    uid=invite["uid"] or None,
+                    title=invite["title"] or "(会议邀请)",
+                    description=invite["description"],
+                    location=invite["location"],
+                    meeting_url=invite["meetingUrl"],
+                    start_at=invite["startAt"],
+                    end_at=invite["endAt"],
+                    timezone_name=invite["timezone"] or "Asia/Shanghai",
+                    all_day=invite["allDay"],
+                    rrule=invite["rrule"],
+                    status=ev_status,
+                    busy_status="tentative" if status == "tentative" else "busy",
+                    organizer_email=invite["organizerEmail"],
+                    organizer_name=invite["organizerName"],
+                    attendees=invite["attendees"],
+                    source_message_id=invite["messageId"],
+                    ical_sequence=invite["sequence"],
+                    raw_ical=invite["rawIcal"],
+                )
+                self.store.update_event_attendee_status(
+                    event["id"], account["address"], status
+                )
+                event = self.store.get_calendar_event(event["id"])
+            elif existing is not None:
+                self.store.update_event_attendee_status(
+                    existing["id"], account["address"], "declined"
+                )
+                event = self.store.get_calendar_event(existing["id"])
+
+            updated_invite = self.store.update_message_invite(
+                invite_id,
+                rsvp_status=status,
+                linked_event_id=event["id"] if event else None,
+            )
+        return {
+            "sent": bool(sent_msg_id),
+            "messageId": sent_msg_id,
+            "invite": updated_invite,
+            "event": event,
+        }
+
+    def _calendar_send_invite_direct(self, params: dict) -> dict:
+        """Human-UI direct send of a METHOD:REQUEST or CANCEL invitation for an event."""
+        event_id = _require_str(params, "eventId")
+        account_id = _optional_id(params, "accountId")
+        method = _optional_str(params, "method", "REQUEST").strip().upper() or "REQUEST"
+        if method not in ("REQUEST", "CANCEL"):
+            raise bad_request("method must be REQUEST or CANCEL")
+
+        with self._lock:
+            event = self.store.get_calendar_event(event_id)
+            if event is None:
+                raise MailCoreError(NOT_FOUND, "calendar event not found")
+            eff_account_id = account_id or event.get("accountId")
+            if not eff_account_id:
+                accounts = self.store.list_accounts()
+                if not accounts:
+                    raise MailCoreError(NOT_FOUND, "no email account configured")
+                eff_account_id = accounts[0]["id"]
+            account, password = self._account_credentials(eff_account_id)
+            to_addr, subject, body, invite_ics = self._build_event_invite_payload(
+                event, account, method=method
+            )
+            sig_images = self._signature_images_for_send(account["id"])
+
+        idempotency_key = f"invite:{event_id}:{method}:{uuid.uuid4().hex[:10]}"
+        draft_obj = {
+            "id": f"inv_{event_id}",
+            "accountId": account["id"],
+            "to": to_addr,
+            "cc": "",
+            "bcc": "",
+            "subject": subject,
+            "body": body,
+            "bodyHtml": "",
+            "calendarIcs": invite_ics,
+            "calendarMethod": method,
+        }
+        try:
+            sent_msg_id = sender.send_draft(
+                account, password, draft_obj, signature_images=sig_images
+            )
+        except Exception as exc:
+            err = sender.describe_error(exc, secrets=(password,))
+            with self._lock:
+                self._record_action(
+                    {"id": "direct-user-send"},
+                    draft_obj,
+                    "failed",
+                    err,
+                    idempotency_key,
+                    utc_now(),
+                )
+            raise MailCoreError(SMTP_ERROR, err) from None
+
+        executed_at = utc_now()
+        with self._lock:
+            self._record_action(
+                {"id": "direct-user-send"},
+                draft_obj,
+                "sent",
+                "",
+                idempotency_key,
+                executed_at,
+            )
+        return {
+            "sent": True,
+            "messageId": sent_msg_id,
+            "to": to_addr,
+            "method": method,
+            "executedAt": executed_at,
+        }
+
+    def _calendar_prepare_invite_draft(self, params: dict) -> dict:
+        """Create an approval-bound draft with calendarIcs for Agent ``mail_send_draft``."""
+        event_id = _optional_id(params, "eventId")
+        invite_id = _optional_id(params, "inviteId")
+        account_id = _optional_id(params, "accountId")
+
+        if invite_id:
+            status = _require_str(params, "status").lower()
+            if status not in ("accepted", "tentative", "declined"):
+                raise bad_request("status must be accepted, tentative, or declined")
+            comment = _optional_str(params, "comment", "")
+            invite = self.store.get_message_invite(invite_id)
+            if invite is None:
+                raise MailCoreError(NOT_FOUND, "message invite not found")
+            eff_account_id = account_id or invite["accountId"]
+            account = self.store.get_account(eff_account_id)
+            if account is None:
+                raise MailCoreError(NOT_FOUND, "account not found")
+            to_addr, subject, body, ics_text = self._build_rsvp_payload(
+                invite, account, status, comment
+            )
+            method = "REPLY"
+        elif event_id:
+            method = _optional_str(params, "method", "REQUEST").strip().upper() or "REQUEST"
+            if method not in ("REQUEST", "CANCEL"):
+                raise bad_request("method must be REQUEST or CANCEL")
+            event = self.store.get_calendar_event(event_id)
+            if event is None:
+                raise MailCoreError(NOT_FOUND, "calendar event not found")
+            eff_account_id = account_id or event.get("accountId")
+            if not eff_account_id:
+                accounts = self.store.list_accounts()
+                if not accounts:
+                    raise MailCoreError(NOT_FOUND, "no email account configured")
+                eff_account_id = accounts[0]["id"]
+            account = self.store.get_account(eff_account_id)
+            if account is None:
+                raise MailCoreError(NOT_FOUND, "account not found")
+            to_addr, subject, body, ics_text = self._build_event_invite_payload(
+                event, account, method=method
+            )
+        else:
+            raise bad_request("eventId or inviteId is required")
+
+        digest = drafts.content_hash(
+            to_addr,
+            "",
+            subject,
+            body,
+            "",
+            "",
+            calendar_ics=ics_text,
+            calendar_method=method,
+        )
+        saved = self.store.create_draft(
+            account_id=account["id"],
+            to_addr=to_addr,
+            subject=subject,
+            body=body,
+            calendar_ics=ics_text,
+            calendar_method=method,
+            content_hash=digest,
+        )
+        return {
+            "draftId": saved["id"],
+            "accountId": saved["accountId"],
+            "to": saved["to"],
+            "subject": saved["subject"],
+            "calendarMethod": method,
+            "contentHash": saved["contentHash"],
+            "status": saved["status"],
+        }
+
+    def _calendar_due_reminders(self, params: dict) -> dict:
+        now_iso = _optional_str(params, "now", "").strip() or None
+        lookahead = _optional_int(params, "lookaheadMinutes", 1440, minimum=15, maximum=43200)
+        mark_fired = _optional_bool(params, "markFired", True)
+        reminders = self.store.list_due_reminders(
+            now_iso=now_iso,
+            lookahead_minutes=lookahead,
+            mark_fired=mark_fired,
+        )
+        return {"reminders": reminders}
+
+    def _calendar_snooze_reminder(self, params: dict) -> dict:
+        event_id = _require_str(params, "eventId")
+        minutes = _optional_int(params, "minutes", 5, minimum=1, maximum=1440)
+        now_iso = _optional_str(params, "now", "").strip() or None
+        res = self.store.snooze_reminder(event_id, minutes=minutes, now_iso=now_iso)
+        if res is None:
+            raise MailCoreError(NOT_FOUND, "calendar event not found")
+        return res
 
     # -- lifecycle ---------------------------------------------------------
 
