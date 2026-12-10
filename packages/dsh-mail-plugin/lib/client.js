@@ -340,6 +340,7 @@ window.__ModuleLoader__.load({
         sentEmpty: '发件箱为空',
         sentEmptyHint: '点右上角同步按钮，从服务器拉取已发送的邮件。',
         earlierMail: '更早的邮件',
+        forwardedFrom: '转发自',
         clickToExpand: '点击展开',
         clickToCollapse: '点击收起',
         deleted: '已删除',
@@ -855,6 +856,7 @@ window.__ModuleLoader__.load({
         sentEmpty: 'Sent is empty',
         sentEmptyHint: 'Use the sync button at the top right to fetch sent mail from the server.',
         earlierMail: 'Earlier message',
+        forwardedFrom: 'Forwarded from',
         clickToExpand: 'Click to expand',
         clickToCollapse: 'Click to collapse',
         deleted: 'Deleted',
@@ -2705,78 +2707,438 @@ window.__ModuleLoader__.load({
     }
 
     // ---- 正文：把引用历史拆成对话气泡 ---------------------------------------
-    const QUOTE_BOUNDARY = [
-      /^-{2,}\s*(原始邮件|转发邮件|Original Message|Forwarded message)\s*-{2,}\s*$/im,
-      /^-{2,}\s*Original Appointment\s*-{2,}\s*$/im,
-      /^-{5,}\s*$/m,
-      /^On .{4,120} wrote:\s*$/im,
-      /^在 .{4,120} 写道[:：]\s*$/m,
-    ]
-
-    const HEADER_LINE = /^(From|发件人|Sent|Send Time|发送时间|Date|日期|To|收件人|Cc|抄送|Subject|主题)\s*[:：]\s*(.*)$/i
-
-    /** 边界行本身（分割线 / "On ... wrote:"）不算正文，切段后要丢掉。 */
-    const BOUNDARY_LINE =
-      /^(-{2,}\s*(原始邮件|转发邮件|Original Message|Forwarded message|Original Appointment)\s*-{2,}|-{5,}|On .{4,120} wrote:|在 .{4,120} 写道[:：])\s*$/i
-
-    /** 从一段引用里剥出 From/To/Subject/Date 头，剩下的算正文。 */
-    function parseQuoteHeaders(block) {
-      const lines = block.split('\n')
-      const header = {}
-      let index = 0
-      while (index < lines.length) {
-        const match = HEADER_LINE.exec(lines[index].trim())
-        if (!match) break
-        const key = match[1].toLowerCase()
-        const value = match[2].trim()
-        if (/^(from|发件人)$/.test(key)) header.from = header.from || value
-        else if (/^(to|收件人)$/.test(key)) header.to = header.to || value
-        else if (/^(subject|主题)$/.test(key)) header.subject = header.subject || value
-        else if (/^(sent|send time|发送时间|date|日期)$/.test(key)) header.date = header.date || value
-        index += 1
-      }
-      return { header, rest: lines.slice(index).join('\n') }
+    const HEADER_FIELD_MAP = {
+      from: 'from',
+      发件人: 'from',
+      寄件人: 'from',
+      sent: 'date',
+      sendtime: 'date',
+      date: 'date',
+      发送时间: 'date',
+      时间: 'date',
+      日期: 'date',
+      寄件日期: 'date',
+      to: 'to',
+      收件人: 'to',
+      cc: 'cc',
+      抄送: 'cc',
+      副本: 'cc',
+      subject: 'subject',
+      主题: 'subject',
+      主旨: 'subject',
     }
 
-    /** 第 0 段是当前邮件；其余是被引用的历史邮件。 */
-    function splitQuoted(text) {
-      const source = String(text || '').replace(/\r\n/g, '\n')
-      const marks = []
-      for (const pattern of QUOTE_BOUNDARY) {
-        const flags = pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`
-        const global = new RegExp(pattern.source, flags)
-        let match = global.exec(source)
-        while (match !== null) {
-          if (match.index > 0) marks.push(match.index)
-          match = global.exec(source)
+    /** 显式带语义词的分隔线（不强制行尾，以兼容同行紧跟 From: 的客户端）。 */
+    const NAMED_DIVIDER_LINE =
+      /^[-_=—－─~*]{2,}\s*(原始邮件|原邮件|转发邮件|邮件原件|Original Message|Forwarded Message|Original Appointment|元のメッセージ|Ursprüngliche Nachricht|Message d'origine)\s*[-_=—－─~*]{0,}\s*(.*)$/i
+
+    const BEGIN_FORWARDED_LINE = /^Begin forwarded message\s*[:：]?\s*$/i
+
+    /** 纯视觉横线 / 下划线，仅在紧邻语义邮件头块之前才会被吸收，绝不单独触发切分。 */
+    const PURE_VISUAL_RULE = /^[-_=—－─~*·•]{3,}\s*$/
+
+    /** 短客户端标签 + 长横线（如「阿里邮箱------」），同样只在邮件头块前吸收。 */
+    const LABELED_VISUAL_RULE = /^[^\r\n:：]{1,20}[-_=—－─]{5,}\s*$/
+
+    const ATTRIBUTION_START = /^(?:On|在|Am|Le)\s+/i
+
+    /** 按行记录 `>` 引用嵌套层级，并产出剥离前缀后的视图用于语义匹配。 */
+    function parseLineQuoteMeta(rawLine) {
+      let rest = rawLine
+      let quoteDepth = 0
+      while (true) {
+        const match = /^\s*>/.exec(rest)
+        if (!match) break
+        quoteDepth += 1
+        rest = rest.slice(match[0].length)
+        if (rest.startsWith(' ')) rest = rest.slice(1)
+      }
+      return {
+        raw: rawLine,
+        quoteDepth,
+        stripped: rest,
+        trimmed: rest.trim(),
+      }
+    }
+
+    /** 匹配单行邮件头，兼容全角空格对齐（日　期）与 Markdown 粗体（*From:*）。 */
+    function matchHeaderLine(line) {
+      const trimmed = String(line || '').trim()
+      if (!trimmed) return null
+      const match =
+        /^[*_]{0,2}([A-Za-z\u4e00-\u9fff][A-Za-z\u4e00-\u9fff \t\u3000\u00a0]{0,18}?)[*_]{0,2}\s*[:：][*_]{0,2}\s*(.*)$/.exec(
+          trimmed,
+        )
+      if (!match) return null
+      const compactKey = match[1].replace(/[\s\u3000\u00a0]+/g, '').toLowerCase()
+      const field = HEADER_FIELD_MAP[compactKey]
+      if (!field) return null
+      return { field, value: match[2].trim() }
+    }
+
+    /** 从归因行（On ... wrote: / 在 ... 写道：等）中提取发件人与日期。 */
+    function parseAttributionText(text) {
+      const normalized = String(text || '')
+        .replace(/[\u00a0\u202f]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+      if (!normalized || normalized.length > 280) return null
+
+      // 英文：On <date>, <sender> wrote:  或美式无逗号 On <date> at <time> <sender> wrote:
+      const enMatch = /^On\s+(.+?)\s+wrote\s*[:：]\s*$/i.exec(normalized)
+      if (enMatch) {
+        const inner = enMatch[1].trim()
+        if (inner.length < 4) return null
+        const atTime = /^(.+?\bat\s+\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AP]M)?)(?:,\s*|\s+)(.+)$/i.exec(inner)
+        if (atTime) {
+          return { date: atTime[1].trim(), from: atTime[2].trim() }
+        }
+        const bareTime = /^(.+?\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AP]M)?)(?:,\s*|\s+)(.+)$/i.exec(inner)
+        if (bareTime) {
+          return { date: bareTime[1].trim(), from: bareTime[2].trim() }
+        }
+        const commaIdx = inner.lastIndexOf(',')
+        if (commaIdx > 0 && commaIdx < inner.length - 1) {
+          return { date: inner.slice(0, commaIdx).trim(), from: inner.slice(commaIdx + 1).trim() }
+        }
+        return { from: inner }
+      }
+
+      // 中文：在 <date>，<sender> 写道：
+      const zhMatch = /^在\s+(.+?)\s*写道\s*[:：]\s*$/.exec(normalized)
+      if (zhMatch) {
+        const inner = zhMatch[1].trim()
+        if (inner.length < 4) return null
+        const sep = /^(.+?)[，,]\s*(.+)$/.exec(inner)
+        if (sep) {
+          return { date: sep[1].trim(), from: sep[2].trim() }
+        }
+        const zhTime = /^(.+?\d{1,2}:\d{2}(?::\d{2})?)\s+(.+)$/.exec(inner)
+        if (zhTime) {
+          return { date: zhTime[1].trim(), from: zhTime[2].trim() }
+        }
+        return { from: inner }
+      }
+
+      // 德文：Am <date> schrieb <sender>:
+      const deMatch = /^Am\s+(.+?)\s+schrieb\s+(.+?)\s*[:：]\s*$/i.exec(normalized)
+      if (deMatch) {
+        return { date: deMatch[1].trim(), from: deMatch[2].trim() }
+      }
+
+      // 法文：Le <date>, <sender> a écrit :
+      const frMatch = /^Le\s+(.+?),\s*(.+?)\s+a\s+écrit\s*[:：]\s*$/i.exec(normalized)
+      if (frMatch) {
+        return { date: frMatch[1].trim(), from: frMatch[2].trim() }
+      }
+
+      return null
+    }
+
+    /** 尝试匹配单行或最多 3 行折行的归因句（要求相同引用层级）。 */
+    function tryMatchAttribution(lines, startIndex) {
+      const first = lines[startIndex]
+      if (!first || !ATTRIBUTION_START.test(first.trimmed) || first.trimmed.length > 260) return null
+      const depth = first.quoteDepth
+      let joined = first.trimmed
+      for (let span = 1; span <= 3 && startIndex + span - 1 < lines.length; span += 1) {
+        if (span > 1) {
+          const next = lines[startIndex + span - 1]
+          if (next.quoteDepth !== depth || !next.trimmed) break
+          joined = `${joined} ${next.trimmed}`
+          if (joined.length > 280) break
+        }
+        const parsed = parseAttributionText(joined)
+        if (parsed) {
+          return { endIndex: startIndex + span - 1, header: parsed }
         }
       }
-      const cuts = [...new Set(marks)].sort((a, b) => a - b)
-      const parts = []
-      let start = 0
-      for (const cut of cuts) {
-        if (cut <= start) continue
-        parts.push(source.slice(start, cut))
-        start = cut
+      return null
+    }
+
+    /** 从被压成单行的内联抬头（如 Samsung Mail）里安全拆出 From/Date/To/Cc/Subject。 */
+    function parseInlineHeaders(line, hasMoreBodyLines) {
+      const text = String(line || '').trim()
+      if (!text) return null
+      const tokenRe =
+        /(?:^|\s)(From|发件人|Send Time|Sent|Date|发送时间|时间|日期|To|收件人|Cc|抄送|Subject|主题)\s*[:：]\s*/gi
+      const prefix = text.slice(0, 600)
+      const hits = []
+      const seen = new Set()
+      let match = tokenRe.exec(prefix)
+      while (match !== null) {
+        const compactKey = match[1].replace(/[\s\u3000\u00a0]+/g, '').toLowerCase()
+        const field = HEADER_FIELD_MAP[compactKey]
+        if (field && !seen.has(field)) {
+          const labelOffset = match[0].length - match[0].trimStart().length
+          hits.push({
+            field,
+            start: match.index + labelOffset,
+            valueStart: match.index + match[0].length,
+          })
+          seen.add(field)
+        }
+        match = tokenRe.exec(prefix)
       }
-      parts.push(source.slice(start))
-      return parts
-        .map((part) => part.replace(/^\s+|\s+$/g, ''))
-        .filter((part) => part.length > 0)
-        .map((part, index) => {
-          const lines = part.split('\n')
-          // 丢掉开头的空行和边界行，否则引用头解析不到 From/Date
-          while (lines.length > 0 && (lines[0].trim() === '' || BOUNDARY_LINE.test(lines[0].trim()))) {
-            lines.shift()
+      if (hits.length < 2 || hits[0].start !== 0 || hits[0].field !== 'from') return null
+
+      const header = {}
+      for (let i = 0; i < hits.length - 1; i += 1) {
+        const value = text.slice(hits[i].valueStart, hits[i + 1].start).trim()
+        if (value) header[hits[i].field] = header[hits[i].field] || value
+      }
+
+      const last = hits[hits.length - 1]
+      const tailValue = text.slice(last.valueStart).trim()
+      // 若最后一个字段（常见 Subject:）后面把整封正文也粘在同一行里，不吞掉正文，保留从该字段起的内容
+      if (hasMoreBodyLines && tailValue.length <= 120) {
+        if (tailValue) header[last.field] = header[last.field] || tailValue
+        return { header, restLine: '' }
+      }
+      return { header, restLine: text.slice(last.start).trim() }
+    }
+
+    /** 检查第 startIndex 行是否开启了一个语义邮件头块（From/发件人 + 至少 1 个辅助头）。 */
+    function detectHeaderBlock(lines, startIndex) {
+      const firstLine = lines[startIndex]
+      if (!firstLine) return null
+      const firstHeader = matchHeaderLine(firstLine.trimmed)
+      if (!firstHeader || firstHeader.field !== 'from') return null
+
+      const depth = firstLine.quoteDepth
+      const fields = new Set(['from'])
+      let cursor = startIndex + 1
+      let nonEmptyChecked = 0
+      while (cursor < lines.length && nonEmptyChecked < 6) {
+        const entry = lines[cursor]
+        if (!entry.trimmed) {
+          // 抬头块之间通常不空行，最多允许 1 行空行后再看是否继续
+          if (fields.size >= 2) break
+          cursor += 1
+          continue
+        }
+        if (entry.quoteDepth !== depth) break
+        const parsed = matchHeaderLine(entry.trimmed)
+        if (parsed) {
+          fields.add(parsed.field)
+          nonEmptyChecked += 1
+          cursor += 1
+          continue
+        }
+        // 允许极长收件人/主题行缩进续行
+        if (/^\s+/.test(entry.stripped) && entry.trimmed.length <= 200) {
+          nonEmptyChecked += 1
+          cursor += 1
+          continue
+        }
+        break
+      }
+      if (fields.size < 2) return null
+      return { endIndex: cursor - 1 }
+    }
+
+    /** 向上查找紧邻邮件头块的可吸收视觉分隔线（横线/下划线/短标签+横线）。 */
+    function findPrecedingDivider(lines, headerStart, minLine, depth) {
+      let idx = headerStart - 1
+      let blanks = 0
+      while (idx >= minLine && blanks <= 2) {
+        const entry = lines[idx]
+        if (!entry.trimmed) {
+          blanks += 1
+          idx -= 1
+          continue
+        }
+        if (
+          entry.quoteDepth === depth &&
+          (PURE_VISUAL_RULE.test(entry.trimmed) || LABELED_VISUAL_RULE.test(entry.trimmed))
+        ) {
+          return idx
+        }
+        break
+      }
+      return -1
+    }
+
+    /** 从一段引用行数组里剥出 From/To/Cc/Subject/Date 抬头，剩下的算正文行。 */
+    function parseQuoteHeaderLines(lineObjects, presetHeader) {
+      const header = { ...(presetHeader || {}) }
+      let index = 0
+      while (index < lineObjects.length && !lineObjects[index].trimmed) {
+        index += 1
+      }
+      if (index < lineObjects.length) {
+        const hasMore = lineObjects.slice(index + 1).some((entry) => entry.trimmed.length > 0)
+        const inline = parseInlineHeaders(lineObjects[index].trimmed, hasMore)
+        if (inline) {
+          Object.assign(header, { ...inline.header, ...header })
+          for (const [k, v] of Object.entries(inline.header)) {
+            if (!header[k] && v) header[k] = v
           }
-          const { header, rest } = parseQuoteHeaders(lines.join('\n'))
-          const body = rest
-            .split('\n')
-            .map((line) => line.replace(/^\s*>+\s?/, ''))
+          const rest = []
+          if (inline.restLine) rest.push(inline.restLine)
+          for (let j = index + 1; j < lineObjects.length; j += 1) {
+            rest.push(lineObjects[j].stripped)
+          }
+          return { header, rest: rest.join('\n') }
+        }
+      }
+
+      let lastField = null
+      let parsedCount = 0
+      while (index < lineObjects.length) {
+        const entry = lineObjects[index]
+        if (!entry.trimmed) break
+        const match = matchHeaderLine(entry.trimmed)
+        if (match) {
+          if (match.value) header[match.field] = header[match.field] || match.value
+          lastField = match.field
+          parsedCount += 1
+          index += 1
+          continue
+        }
+        if (
+          parsedCount > 0 &&
+          (lastField === 'to' || lastField === 'cc' || lastField === 'subject') &&
+          /^\s+/.test(entry.stripped) &&
+          entry.trimmed.length <= 200
+        ) {
+          header[lastField] = `${header[lastField] || ''} ${entry.trimmed}`.trim()
+          index += 1
+          continue
+        }
+        break
+      }
+      return {
+        header,
+        rest: lineObjects
+          .slice(index)
+          .map((entry) => entry.stripped)
+          .join('\n'),
+      }
+    }
+
+    /** 兼容字符串入参的辅助封装。 */
+    function parseQuoteHeaders(block) {
+      const lineObjects = String(block || '')
+        .replace(/\r\n?/g, '\n')
+        .split('\n')
+        .map(parseLineQuoteMeta)
+      return parseQuoteHeaderLines(lineObjects, null)
+    }
+
+    /**
+     * 两阶段语义拆分纯文本邮件正文：
+     * - 正常回复：第 0 段为当前邮件（quoted: false），后续为历史引用（quoted: true）；
+     * - 纯转发（第 0 行即分隔线或引用抬头）：第 0 段即带 parsed header 的引用段（quoted: true）。
+     */
+    function splitQuoted(text) {
+      const source = String(text || '').replace(/\r\n?/g, '\n')
+      if (!source.trim()) return []
+
+      const lines = source.split('\n').map(parseLineQuoteMeta)
+      const boundaries = []
+      let minDividerLine = 0
+      let i = 0
+
+      while (i < lines.length) {
+        const entry = lines[i]
+        if (!entry.trimmed) {
+          i += 1
+          continue
+        }
+
+        // 1. 显式命名分隔行（原始邮件 / 原邮件 / Original Message / Forwarded message / Begin forwarded message）
+        const namedMatch = NAMED_DIVIDER_LINE.exec(entry.trimmed)
+        if (namedMatch || BEGIN_FORWARDED_LINE.test(entry.trimmed)) {
+          const trailing = namedMatch ? namedMatch[2].trim() : ''
+          boundaries.push({
+            cutLine: i,
+            contentStart: i + 1,
+            trailingLine: trailing ? parseLineQuoteMeta(trailing) : null,
+            presetHeader: null,
+          })
+          // 跳过紧随命名分隔线的邮件头块，避免规则 3 对其重复切分
+          let nextIdx = i + 1
+          while (nextIdx < lines.length && !lines[nextIdx].trimmed) nextIdx += 1
+          const followedBlock = detectHeaderBlock(lines, nextIdx)
+          i = followedBlock ? followedBlock.endIndex + 1 : i + 1
+          minDividerLine = i
+          continue
+        }
+
+        // 2. 单行或折行归因行（On ... wrote: / 在 ... 写道：），同时提取发件人与日期
+        const attribution = tryMatchAttribution(lines, i)
+        if (attribution) {
+          boundaries.push({
+            cutLine: i,
+            contentStart: attribution.endIndex + 1,
+            trailingLine: null,
+            presetHeader: attribution.header,
+          })
+          i = attribution.endIndex + 1
+          minDividerLine = i
+          continue
+        }
+
+        // 3. 语义邮件头块（From/发件人 + 辅助头），并吸收紧邻的前导视觉分隔线
+        const block = detectHeaderBlock(lines, i)
+        if (block) {
+          const dividerIdx = findPrecedingDivider(lines, i, minDividerLine, entry.quoteDepth)
+          boundaries.push({
+            cutLine: dividerIdx >= 0 ? dividerIdx : i,
+            contentStart: i,
+            trailingLine: null,
+            presetHeader: null,
+          })
+          i = block.endIndex + 1
+          minDividerLine = i
+          continue
+        }
+
+        i += 1
+      }
+
+      const rawSegments = []
+      const firstCut = boundaries.length > 0 ? boundaries[0].cutLine : lines.length
+      if (firstCut > 0) {
+        rawSegments.push({
+          lineObjects: lines.slice(0, firstCut),
+          presetHeader: null,
+          quoted: false,
+        })
+      }
+
+      for (let b = 0; b < boundaries.length; b += 1) {
+        const current = boundaries[b]
+        const nextCut = b + 1 < boundaries.length ? boundaries[b + 1].cutLine : lines.length
+        const slice = lines.slice(current.contentStart, nextCut)
+        const lineObjects = current.trailingLine ? [current.trailingLine, ...slice] : slice
+        rawSegments.push({
+          lineObjects,
+          presetHeader: current.presetHeader,
+          quoted: true,
+        })
+      }
+
+      const result = []
+      for (const seg of rawSegments) {
+        if (!seg.quoted) {
+          const body = seg.lineObjects
+            .map((entry) => entry.stripped)
             .join('\n')
             .replace(/^\s+|\s+$/g, '')
-          return { header, body, quoted: index > 0 }
-        })
+          if (body.length > 0) {
+            result.push({ header: {}, body, quoted: false })
+          }
+          continue
+        }
+        const { header, rest } = parseQuoteHeaderLines(seg.lineObjects, seg.presetHeader)
+        const body = rest.replace(/^\s+|\s+$/g, '')
+        if (body.length > 0) {
+          result.push({ header, body, quoted: true })
+        }
+      }
+      return result
     }
 
     function isMine(header, accountAddress) {
@@ -3110,15 +3472,23 @@ window.__ModuleLoader__.load({
         ordered.map(({ segment, latest }, position) => {
           const key = `seg-${position}`
           const open = latest || expanded[key] === true
-          const header = latest ? { from: message.fromAddr, date: message.date } : segment.header
+          const pureForwardTop = latest && segment.quoted && Boolean(segment.header && segment.header.from)
+          const header = latest
+            ? pureForwardTop
+              ? { from: segment.header.from, date: segment.header.date || message.date }
+              : { from: message.fromAddr, date: message.date }
+            : segment.header
           const mine = isMine(header, accountAddress)
+          const displayName = pureForwardTop
+            ? `${t('forwardedFrom')} ${header.from}`
+            : header.from || (latest ? t('selectMessage') : t('earlierMail'))
           return h(
             'div',
             { key, style: { ...styles.bubble, ...(mine ? styles.bubbleMine : styles.bubbleTheirs) } },
             h(
               'div',
               { style: styles.bubbleHead },
-              h('span', { style: styles.bubbleName }, header.from || (latest ? t('selectMessage') : t('earlierMail'))),
+              h('span', { style: styles.bubbleName }, displayName),
               h('span', null, header.date || ''),
             ),
             open ? h('pre', { style: styles.bubbleBody }, segment.body) : null,

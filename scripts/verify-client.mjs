@@ -977,6 +977,218 @@ function runRealReactPass() {
       '[气泡] 最新一封应排在最上方',
     )
 
+    // 回归测试 1：Outlook 下划线分隔多轮引用
+    const outlookUnderscore = [
+      '最新回复内容。',
+      '________________________________',
+      'From: Alice <alice@example.com>',
+      'Sent: Monday, November 9, 2026 8:27 PM',
+      'To: Bob <bob@example.com>',
+      'Subject: Re: Project',
+      '',
+      '第一轮历史回复。',
+      '________________________________',
+      'From: Bob <bob@example.com>',
+      'Sent: Tuesday, October 27, 2026 6:10 PM',
+      'To: Alice <alice@example.com>',
+      'Subject: Project',
+      '',
+      '最早一封邮件。',
+    ].join('\n')
+    const outlookSegs = views.splitQuoted(outlookUnderscore)
+    check(outlookSegs.length === 3, `[拆分-下划线] 应切成 3 段，实际 ${outlookSegs.length}`)
+    check(
+      outlookSegs[1] &&
+        outlookSegs[1].header.from === 'Alice <alice@example.com>' &&
+        outlookSegs[1].header.date === 'Monday, November 9, 2026 8:27 PM' &&
+        !outlookSegs[0].body.includes('____'),
+      '[拆分-下划线] 应吸收下划线分隔行并提取发件人与日期',
+    )
+
+    // 回归测试 2：第 0 行纯转发 + 内部无分隔线裸抬头 + ThreadBubbles 纯转发首段展开展示
+    const pureForwardText = [
+      '------------------------------------------------------------------',
+      'From:External Partner <partner@example.org>',
+      'Send Time:2026年12月4日(周五) 15:48',
+      'To:Colleague <colleague@example.com>',
+      'Subject:Re: Schedule',
+      '',
+      'FORWARDED-TOP-BODY 外部伙伴转发正文。',
+      '',
+      'From: Colleague <colleague@example.com>',
+      'Sent: 03 December 2026 06:44',
+      'To: External Partner <partner@example.org>',
+      'Subject: Schedule',
+      '',
+      '嵌套更早的历史邮件首行。',
+      '',
+      'NESTED-QUOTED-TAIL 嵌套更早的历史邮件末尾独有内容。',
+    ].join('\n')
+    const pureFwdSegs = views.splitQuoted(pureForwardText)
+    check(pureFwdSegs.length === 2, `[拆分-纯转发] 应切成 2 段，实际 ${pureFwdSegs.length}`)
+    check(
+      pureFwdSegs[0] &&
+        pureFwdSegs[0].quoted === true &&
+        pureFwdSegs[0].header.from === 'External Partner <partner@example.org>' &&
+        pureFwdSegs[0].header.date === '2026年12月4日(周五) 15:48' &&
+        pureFwdSegs[0].body.startsWith('FORWARDED-TOP-BODY'),
+      '[拆分-纯转发] 第 0 段应标记 quoted 且干净提取原发件人与正文',
+    )
+    check(
+      pureFwdSegs[1] &&
+        pureFwdSegs[1].header.from === 'Colleague <colleague@example.com>' &&
+        pureFwdSegs[1].body.includes('NESTED-QUOTED-TAIL'),
+      '[拆分-纯转发] 内部无分隔线的裸抬头也应拆成第 2 段',
+    )
+    const pureFwdMarkup = renderToStaticMarkup(
+      h(views.ThreadBubbles, {
+        t,
+        message: { id: 'm-fwd', text: pureForwardText, fromAddr: 'colleague@example.com', date: '2026-12-05' },
+        accountAddress: 'me@example.com',
+      }),
+    )
+    check(
+      pureFwdMarkup.includes('t:mail.forwardedFrom External Partner') &&
+        pureFwdMarkup.includes('FORWARDED-TOP-BODY') &&
+        !pureFwdMarkup.includes('NESTED-QUOTED-TAIL'),
+      '[气泡-纯转发] 首段应默认展开并显示 转发自 <原发件人>，嵌套历史段保持折叠',
+    )
+
+    // 回归测试 3：带客户端标签横线 + 全角空格中文抬头（日　期 / 抄　送 / 主　题）
+    const cnFullWidthForward = [
+      '示例邮箱------------------------------------------------------------------',
+      '发件人：王先生<wang@example.cn>',
+      '日\u3000期：2026年12月09日 11:11:49',
+      '收件人：李女士<li@example.cn>',
+      '抄\u3000送：张先生<zhang@example.cn>',
+      '主\u3000题：项目合作方案',
+      '',
+      '李总好，以下是方案说明。',
+    ].join('\n')
+    const cnSegs = views.splitQuoted(cnFullWidthForward)
+    check(cnSegs.length === 1, `[拆分-中文全角] 应产出 1 段，实际 ${cnSegs.length}`)
+    check(
+      cnSegs[0] &&
+        cnSegs[0].quoted === true &&
+        cnSegs[0].header.from === '王先生<wang@example.cn>' &&
+        cnSegs[0].header.date === '2026年12月09日 11:11:49' &&
+        cnSegs[0].header.cc === '张先生<zhang@example.cn>' &&
+        cnSegs[0].header.subject === '项目合作方案' &&
+        cnSegs[0].body === '李总好，以下是方案说明。',
+      '[拆分-中文全角] 应吸收标签横线并完整剥离含全角空格的中文邮件头',
+    )
+
+    // 回归测试 4：Samsung/Android 单行扁平化抬头（横线后紧跟 From:/Date:/To:/Subject: 与长正文）
+    const inlineFlattened = [
+      'Noted with thanks, please call me.',
+      `-------- Original message --------From: Alice <alice@example.com> Date: 27/11/2026  16:14  (GMT+08:00) To: Bob <bob@example.com> Subject: Cooperation Proposal Dear Bob, ${'A'.repeat(160)}`,
+    ].join('\n')
+    const inlineSegs = views.splitQuoted(inlineFlattened)
+    check(inlineSegs.length === 2, `[拆分-单行内联] 应切成 2 段，实际 ${inlineSegs.length}`)
+    check(
+      inlineSegs[1] &&
+        inlineSegs[1].header.from === 'Alice <alice@example.com>' &&
+        inlineSegs[1].header.date === '27/11/2026  16:14  (GMT+08:00)' &&
+        inlineSegs[1].body.includes('Dear Bob,') &&
+        inlineSegs[1].body.includes('A'.repeat(160)),
+      '[拆分-单行内联] 应提取内联 From/Date 且完整保留同行的长正文',
+    )
+
+    // 回归测试 5：Gmail 嵌套 `> `、折行 `On ... \nwrote:`、`> *From:*` 粗体抬头与美式无逗号 `\u202f` 归因行
+    const gmailNested = [
+      'Thanks, confirmed.',
+      '',
+      'On Mon, 30 Nov 2026 at 08:31, Alice <alice@example.com>',
+      'wrote:',
+      '',
+      '> Hi Bob, following up on the proposal.',
+      '>',
+      '> ------------------------------',
+      '> *From:* Bob <bob@example.com>',
+      '> *Sent:* Wednesday, November 25, 2026 5:08 PM',
+      '> *To:* Alice <alice@example.com>',
+      '> *Subject:* Re: Proposal',
+      '>',
+      '> Looks good to me.',
+      '>',
+      '> On Mon, Nov 16, 2026 at 8:51\u202fAM Alice <alice@example.com>',
+      '> wrote:',
+      '> Please find attached the draft.',
+    ].join('\n')
+    const gmailSegs = views.splitQuoted(gmailNested)
+    check(gmailSegs.length === 4, `[拆分-Gmail嵌套] 应切成 4 段，实际 ${gmailSegs.length}`)
+    check(
+      gmailSegs[1] &&
+        gmailSegs[1].header.from === 'Alice <alice@example.com>' &&
+        gmailSegs[1].header.date === 'Mon, 30 Nov 2026 at 08:31' &&
+        gmailSegs[1].body.startsWith('Hi Bob'),
+      '[拆分-Gmail嵌套] 折行 On...wrote: 应正确提取发件人与日期',
+    )
+    check(
+      gmailSegs[2] &&
+        gmailSegs[2].header.from === 'Bob <bob@example.com>' &&
+        gmailSegs[2].header.date === 'Wednesday, November 25, 2026 5:08 PM' &&
+        gmailSegs[2].body === 'Looks good to me.',
+      '[拆分-Gmail嵌套] `> *From:*` 粗体抬头应正确解析并吸收前导横线',
+    )
+    check(
+      gmailSegs[3] &&
+        gmailSegs[3].header.from === 'Alice <alice@example.com>' &&
+        gmailSegs[3].header.date === 'Mon, Nov 16, 2026 at 8:51 AM' &&
+        gmailSegs[3].body === 'Please find attached the draft.',
+      '[拆分-Gmail嵌套] 美式无逗号 + \\u202f 窄空格归因行应正确提取发件人与日期',
+    )
+
+    // 回归测试 6：中文归因行 `在 ... 写道：` 提取发件人与时间
+    const zhAttribution = [
+      '收到，明天确认。',
+      '',
+      '在 2026年11月30日 08:31，张三 <zhangsan@example.cn> 写道：',
+      '> 请确认会议纪要。',
+    ].join('\n')
+    const zhAttrSegs = views.splitQuoted(zhAttribution)
+    check(
+      zhAttrSegs.length === 2 &&
+        zhAttrSegs[1].header.from === '张三 <zhangsan@example.cn>' &&
+        zhAttrSegs[1].header.date === '2026年11月30日 08:31' &&
+        zhAttrSegs[1].body === '请确认会议纪要。',
+      '[拆分-中文归因] 应从 `在 ... 写道：` 中提取发件人与日期',
+    )
+
+    // 回归测试 7：正文/签名内部装饰横线不得触发误切
+    const decorativeRules = [
+      '第一段正文。',
+      '----------',
+      '第二段正文，仅用装饰线隔开。',
+      '________________________________',
+      '公司免责声明（无邮件头）。',
+    ].join('\n')
+    const decoSegs = views.splitQuoted(decorativeRules)
+    check(
+      decoSegs.length === 1 && decoSegs[0].quoted === false && decoSegs[0].body.includes('公司免责声明'),
+      `[拆分-防误切] 装饰横线后无邮件头时不得切分，实际 ${decoSegs.length} 段`,
+    )
+
+    // 回归测试 8：插件自身 buildCompose 产出的「原邮件 + 时间:」往返闭环
+    const selfDraft = views.buildCompose(
+      'reply',
+      {
+        fromAddr: 'Alice <alice@example.com>',
+        date: '2026-12-09 10:00',
+        subject: '季度同步',
+        text: '这是原始邮件正文。',
+      },
+      t,
+    )
+    const selfRoundTrip = views.splitQuoted(`好的，已收到。\n${selfDraft.body}`)
+    check(
+      selfRoundTrip.length === 2 &&
+        selfRoundTrip[1].header.from === 'Alice <alice@example.com>' &&
+        selfRoundTrip[1].header.date === '2026-12-09 10:00' &&
+        selfRoundTrip[1].body === '这是原始邮件正文。',
+      '[拆分-自产闭环] buildCompose 生成的「原邮件 + 时间:」应可被 splitQuoted 完整拆分',
+    )
+
     // 统一左侧栏分组顺序：邮箱文件夹（收件箱 < 发件箱 < 草稿箱 < 已删除 < 垃圾邮件）< 工作区（知识库 < 模板 < 通讯录）< 设置
     const inboxAt = pageMarkup.indexOf('t:mail.inbox')
     const sentAt = pageMarkup.indexOf('t:mail.sent')
