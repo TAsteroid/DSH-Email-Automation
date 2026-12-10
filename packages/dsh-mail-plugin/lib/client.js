@@ -423,6 +423,13 @@ window.__ModuleLoader__.load({
         composeSuggestEscHint: '↑↓ 选择 · Enter 填入 · ESC 关闭',
         composeSubject: '主题',
         composeBody: '正文',
+        composeReplyPlaceholder: '在此输入回复内容…',
+        composeBodyPlaceholder: '在此输入邮件正文…',
+        composeShowQuote: '显示引用',
+        composeHideQuote: '隐藏引用',
+        composeRemoveQuote: '移除引用',
+        composeRestoreQuote: '恢复引用',
+        composeQuoteRemoved: '已移除引用原邮件',
         composeLink: '链接',
         composeLinkText: '显示文字（可留空）',
         composeLinkUrl: '链接地址',
@@ -986,6 +993,13 @@ window.__ModuleLoader__.load({
         composeSuggestEscHint: '↑↓ select · Enter insert · ESC close',
         composeSubject: 'Subject',
         composeBody: 'Body',
+        composeReplyPlaceholder: 'Write your reply...',
+        composeBodyPlaceholder: 'Write your message...',
+        composeShowQuote: 'Show quote',
+        composeHideQuote: 'Hide quote',
+        composeRemoveQuote: 'Remove quote',
+        composeRestoreQuote: 'Restore quote',
+        composeQuoteRemoved: 'Quoted email removed',
         composeLink: 'Link',
         composeLinkText: 'Text (optional)',
         composeLinkUrl: 'URL',
@@ -2127,8 +2141,8 @@ window.__ModuleLoader__.load({
         background: 'var(--dsw-alias-bg-layer-2)',
       },
       composeEditor: {
-        minHeight: 220,
-        maxHeight: 420,
+        minHeight: 190,
+        maxHeight: 380,
         overflowY: 'auto',
         padding: '12px 14px',
         border: '0.5px solid var(--dsw-alias-border-l2)',
@@ -2137,6 +2151,68 @@ window.__ModuleLoader__.load({
         color: 'var(--dsw-alias-label-primary)',
         fontSize: 13,
         lineHeight: 1.7,
+      },
+      composeQuoteBox: {
+        marginTop: 8,
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 6,
+      },
+      composeQuoteBar: {
+        display: 'flex',
+        alignItems: 'center',
+        gap: 8,
+        minHeight: 28,
+      },
+      composeQuoteToggle: {
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 6,
+        padding: '3px 9px',
+        borderRadius: 999,
+        border: '0.5px solid var(--dsw-alias-border-l2)',
+        background: 'var(--dsw-alias-bg-layer-2)',
+        color: 'var(--dsw-alias-label-secondary)',
+        fontSize: 12,
+        lineHeight: '18px',
+        cursor: 'pointer',
+        flex: 'none',
+      },
+      composeQuoteDots: {
+        fontWeight: 700,
+        letterSpacing: 1,
+        opacity: 0.85,
+      },
+      composeQuoteSummary: {
+        flex: 1,
+        minWidth: 0,
+        fontSize: 12,
+        color: 'var(--dsw-alias-label-tertiary)',
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+        whiteSpace: 'nowrap',
+      },
+      composeQuoteAction: {
+        border: 0,
+        background: 'transparent',
+        padding: '2px 4px',
+        fontSize: 12,
+        color: 'var(--dsw-alias-label-tertiary)',
+        cursor: 'pointer',
+        flex: 'none',
+      },
+      composeQuotePreview: {
+        maxHeight: 200,
+        overflowY: 'auto',
+        padding: '10px 12px',
+        borderLeft: '2px solid var(--dsw-alias-border-l2)',
+        borderRadius: '0 8px 8px 0',
+        background: 'var(--dsw-alias-bg-layer-2)',
+        color: 'var(--dsw-alias-label-secondary)',
+        fontSize: 12,
+        lineHeight: 1.6,
+        whiteSpace: 'pre-wrap',
+        wordBreak: 'break-word',
       },
       composeRecipientsCard: {
         display: 'flex',
@@ -3917,6 +3993,70 @@ window.__ModuleLoader__.load({
       }
     }
 
+    const COMPOSE_QUOTE_MARK = '------------------ 原邮件 ------------------'
+
+    /** 把撰写初始正文按标准引用分隔线拆为“上方用户回复”和“下方引用原邮件”及精简元信息。 */
+    function splitComposeQuote(body) {
+      const text = String(body || '')
+      const quoteAt = text.indexOf(COMPOSE_QUOTE_MARK)
+      if (quoteAt < 0) {
+        return { replyText: text, quotedText: '', quoteMeta: { from: '', date: '', subject: '' } }
+      }
+      const replyText = text.slice(0, quoteAt).replace(/\s+$/, '')
+      const quotedText = text.slice(quoteAt + COMPOSE_QUOTE_MARK.length).replace(/^\s+/, '')
+      const quoteMeta = { from: '', date: '', subject: '' }
+      const lines = quotedText.split(/\r?\n/)
+      for (let i = 0; i < lines.length && i < 8; i += 1) {
+        const line = lines[i].trim()
+        if (!line) break
+        const fromMatch = line.match(/^(?:发件人|From)\s*[:：]\s*(.+)$/i)
+        if (fromMatch && !quoteMeta.from) {
+          quoteMeta.from = fromMatch[1].trim()
+          continue
+        }
+        const dateMatch = line.match(/^(?:时间|日期|发送时间|Date|Sent)\s*[:：]\s*(.+)$/i)
+        if (dateMatch && !quoteMeta.date) {
+          quoteMeta.date = dateMatch[1].trim()
+          continue
+        }
+        const subjectMatch = line.match(/^(?:主题|Subject)\s*[:：]\s*(.+)$/i)
+        if (subjectMatch && !quoteMeta.subject) {
+          quoteMeta.subject = subjectMatch[1].trim()
+        }
+      }
+      return { replyText, quotedText, quoteMeta }
+    }
+
+    /** 构造上方回复编辑框的干净初始 HTML：仅包含用户回复与可选签名，绝不混入引用原邮件。 */
+    function buildReplyEditorHtml(replyText, signatureHtml) {
+      const head = String(replyText || '').replace(/\s+$/, '')
+      const signature = String(signatureHtml || '').trim()
+      if (!head && !signature) return ''
+      if (head && !signature) return escapeHtmlText(head).replace(/\n/g, '<br>')
+      if (!head && signature) return `<div><br></div><div><br></div>${signature}`
+      return `${escapeHtmlText(head).replace(/\n/g, '<br>')}<br><br><br>${signature}`
+    }
+
+    /** 发送、保存草稿与复制时，将上方回复内容与下方可选引用原邮件合成为标准纯文本 + 富文本载荷。 */
+    function composeFinalDraftPayload({ replyHtml = '', replyText = null, quotedText = '', includeQuote = true } = {}) {
+      const rawHtml = String(replyHtml || '').trim()
+      const cleanReplyText = (replyText != null ? String(replyText) : plainFromHtml(rawHtml)).replace(/\s+$/, '')
+      const cleanQuoted = includeQuote ? String(quotedText || '').replace(/^\s+/, '') : ''
+      const body = cleanQuoted
+        ? cleanReplyText
+          ? `${cleanReplyText}\n\n${COMPOSE_QUOTE_MARK}\n${cleanQuoted}`
+          : `\n${COMPOSE_QUOTE_MARK}\n${cleanQuoted}`
+        : cleanReplyText
+      const replyPartHtml = rawHtml || (cleanReplyText ? escapeHtmlText(cleanReplyText).replace(/\n/g, '<br>') : '')
+      const quotePartHtml = cleanQuoted
+        ? `<blockquote style="margin:12px 0 0;padding-left:10px;border-left:2px solid #555;color:#9aa0a6">${escapeHtmlText(cleanQuoted).replace(/\n/g, '<br>')}</blockquote>`
+        : ''
+      return {
+        body,
+        bodyHtml: `${replyPartHtml}${quotePartHtml}`,
+      }
+    }
+
     /** 基础邮箱地址格式校验（用于收件人芯片红标提示与发前拦截）。 */
     function isValidEmailAddress(email) {
       const value = String(email || '').trim()
@@ -4743,12 +4883,16 @@ window.__ModuleLoader__.load({
     }
 
     function ComposeModal({ t, initial, onClose, accountId, onSubmitted }) {
+      const initialQuote = React.useMemo(() => splitComposeQuote(initial && initial.body), [initial])
+      const hasInitialQuote = Boolean(initialQuote.quotedText)
       const [draft, setDraft] = React.useState(initial)
       const [toChips, setToChips] = React.useState(() => parseRecipientTokens(initial && initial.to))
       const [ccChips, setCcChips] = React.useState(() => parseRecipientTokens(initial && initial.cc))
       const [bccChips, setBccChips] = React.useState(() => parseRecipientTokens(initial && initial.bcc))
       const [bccOpen, setBccOpen] = React.useState(() => parseRecipientTokens(initial && initial.bcc).length > 0)
       const [separateSend, setSeparateSend] = React.useState(false)
+      const [quoteExpanded, setQuoteExpanded] = React.useState(false)
+      const [includeQuote, setIncludeQuote] = React.useState(() => Boolean(splitComposeQuote(initial && initial.body).quotedText))
       const [copied, setCopied] = React.useState(false)
       const [busy, setBusy] = React.useState(false)
       const [note, setNote] = React.useState(null)
@@ -4768,6 +4912,23 @@ window.__ModuleLoader__.load({
       const editorRef = React.useRef(null)
       const sourceRef = React.useRef(null)
       const readyRef = React.useRef(false)
+
+      const focusEditorStart = () => {
+        if (!editorRef.current) return
+        try {
+          editorRef.current.focus()
+          const selection = typeof window !== 'undefined' && window.getSelection ? window.getSelection() : null
+          if (selection && typeof document !== 'undefined' && document.createRange) {
+            const range = document.createRange()
+            range.setStart(editorRef.current, 0)
+            range.collapse(true)
+            selection.removeAllRanges()
+            selection.addRange(range)
+          }
+        } catch {
+          // 聚焦失败不影响正常编辑
+        }
+      }
 
       const updateToChips = (next) => {
         setToChips(next)
@@ -4841,6 +5002,19 @@ window.__ModuleLoader__.load({
         }
       }
 
+      // 挂载时立即初始化干净的回复正文区并自动将光标定位到首行
+      React.useEffect(() => {
+        readyRef.current = false
+        setQuoteExpanded(false)
+        setIncludeQuote(Boolean(initialQuote.quotedText))
+        if (editorRef.current) {
+          editorRef.current.innerHTML = cidToDisplay(buildReplyEditorHtml(initialQuote.replyText, ''))
+          if (initial && (initial.mode === 'reply' || initial.mode === 'replyAll')) {
+            focusEditorStart()
+          }
+        }
+      }, [initial, initialQuote])
+
       // 取账户签名（HTML 版）并预加载通讯录及分组（供联想与行末通讯录直选按钮使用）
       React.useEffect(() => {
         let cancelled = false
@@ -4855,9 +5029,16 @@ window.__ModuleLoader__.load({
           }
           if (cancelled) return
           setSignatureHtml(signature)
-          if (!readyRef.current && editorRef.current) {
+          if (signature && !readyRef.current && editorRef.current) {
             readyRef.current = true
-            editorRef.current.innerHTML = cidToDisplay(htmlFromPlainDraft(initial.body, signature))
+            const initialBaseHtml = cidToDisplay(buildReplyEditorHtml(initialQuote.replyText, ''))
+            const current = editorRef.current.innerHTML
+            if (!current || current === initialBaseHtml) {
+              editorRef.current.innerHTML = cidToDisplay(buildReplyEditorHtml(initialQuote.replyText, signature))
+              if (initial && (initial.mode === 'reply' || initial.mode === 'replyAll')) {
+                focusEditorStart()
+              }
+            }
           }
         }
         const loadBook = async () => {
@@ -4887,7 +5068,7 @@ window.__ModuleLoader__.load({
         return () => {
           cancelled = true
         }
-      }, [accountId, initial])
+      }, [accountId, initial, initialQuote])
 
       const exec = (command, value) => {
         if (typeof document === 'undefined') return
@@ -4975,6 +5156,14 @@ window.__ModuleLoader__.load({
         return plainFromHtml(String((editorRef.current && editorRef.current.innerHTML) || ''))
       }
 
+      const buildFinalPayload = () =>
+        composeFinalDraftPayload({
+          replyHtml: currentHtml(),
+          replyText: currentText(),
+          quotedText: initialQuote.quotedText,
+          includeQuote,
+        })
+
       const toggleSource = () => {
         if (!sourceMode) {
           const html = String((editorRef.current && editorRef.current.innerHTML) || '')
@@ -5010,8 +5199,7 @@ window.__ModuleLoader__.load({
           setBusy(true)
           setNote(null)
           try {
-            const bodyHtml = currentHtml()
-            const body = currentText() || draft.body
+            const { body, bodyHtml } = buildFinalPayload()
             const summary = await runSeparateSend(toList, async (chip, idx, total) => {
               setNote(`${t('composeSeparateSending')} ${idx + 1} / ${total}…`)
               const saved = await call('/drafts/save', {
@@ -5057,8 +5245,7 @@ window.__ModuleLoader__.load({
         setBusy(true)
         setNote(null)
         try {
-          const bodyHtml = currentHtml()
-          const body = currentText() || draft.body
+          const { body, bodyHtml } = buildFinalPayload()
           const saved = await call('/drafts/save', {
             accountId,
             draftId: savedDraftId || undefined,
@@ -5091,8 +5278,7 @@ window.__ModuleLoader__.load({
         setBusy(true)
         setNote(null)
         try {
-          const bodyHtml = currentHtml()
-          const body = currentText() || draft.body
+          const { body, bodyHtml } = buildFinalPayload()
           const saved = await call('/drafts/save', {
             accountId,
             draftId: savedDraftId || undefined,
@@ -5131,7 +5317,8 @@ window.__ModuleLoader__.load({
         if (ccStr) headerLines.push(`抄送: ${ccStr}`)
         if (bccStr) headerLines.push(`密送: ${bccStr}`)
         headerLines.push(`主题: ${draft.subject}`)
-        const text = `${headerLines.join('\n')}\n\n${sourceMode ? plainFromHtml(String((sourceRef.current && sourceRef.current.value) || '')) : currentText()}`
+        const { body } = buildFinalPayload()
+        const text = `${headerLines.join('\n')}\n\n${body}`
         try {
           if (typeof navigator !== 'undefined' && navigator.clipboard) await navigator.clipboard.writeText(text)
           setCopied(true)
@@ -5146,6 +5333,12 @@ window.__ModuleLoader__.load({
           background-color: transparent !important;
           font-family: inherit !important;
         }
+        .dsh-mail-rich-editor:empty::before {
+          content: attr(data-placeholder);
+          color: var(--dsw-alias-label-tertiary);
+          pointer-events: none;
+          display: block;
+        }
         .dsh-mail-rich-editor a { color: var(--dsw-alias-state-business-primary) !important; }
         .dsh-mail-rich-editor blockquote {
           margin: 12px 0 0; padding-left: 10px;
@@ -5153,6 +5346,10 @@ window.__ModuleLoader__.load({
         }
         .dsh-mail-rich-editor img { max-width: 100%; height: auto; }
       `
+
+      const quoteSummary =
+        [initialQuote.quoteMeta.from, initialQuote.quoteMeta.date].filter(Boolean).join(' · ') ||
+        initialQuote.quoteMeta.subject
 
       const toolbarButton = (key, label, onClick, title) =>
         h('button', { key, type: 'button', className: 'dm-btn', style: styles.btnSmall, title: title || label, onClick }, label)
@@ -5271,7 +5468,7 @@ window.__ModuleLoader__.load({
           ),
           field('composeSubject', 'subject'),
           h(
-            'label',
+            'div',
             { style: styles.formRow },
             h('span', { style: styles.label }, t('composeBody')),
             h(
@@ -5317,7 +5514,7 @@ window.__ModuleLoader__.load({
             sourceMode
               ? h('textarea', {
                   ref: sourceRef,
-                  style: { ...styles.textArea, minHeight: 220, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' },
+                  style: { ...styles.textArea, minHeight: 190, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' },
                   defaultValue: '',
                 })
               : h('div', {
@@ -5325,8 +5522,65 @@ window.__ModuleLoader__.load({
                   contentEditable: true,
                   suppressContentEditableWarning: true,
                   className: 'dsh-mail-rich-editor',
+                  'data-placeholder': hasInitialQuote ? t('composeReplyPlaceholder') : t('composeBodyPlaceholder'),
                   style: styles.composeEditor,
                 }),
+            hasInitialQuote
+              ? h(
+                  'div',
+                  { style: styles.composeQuoteBox, 'data-compose-quote-box': 'true' },
+                  h(
+                    'div',
+                    { style: styles.composeQuoteBar },
+                    includeQuote
+                      ? h(
+                          'button',
+                          {
+                            type: 'button',
+                            className: 'dm-btn',
+                            style: styles.composeQuoteToggle,
+                            'data-compose-quote-toggle': 'true',
+                            'aria-expanded': quoteExpanded,
+                            onClick: () => setQuoteExpanded((prev) => !prev),
+                          },
+                          h('span', { style: styles.composeQuoteDots }, '···'),
+                          quoteExpanded ? t('composeHideQuote') : t('composeShowQuote'),
+                        )
+                      : h(
+                          'span',
+                          { style: styles.composeQuoteSummary, 'data-compose-quote-removed': 'true' },
+                          t('composeQuoteRemoved'),
+                        ),
+                    includeQuote && quoteSummary
+                      ? h('span', { style: styles.composeQuoteSummary, title: quoteSummary }, quoteSummary)
+                      : null,
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        style: styles.composeQuoteAction,
+                        'data-compose-quote-remove': 'true',
+                        onClick: () => {
+                          if (includeQuote) {
+                            setIncludeQuote(false)
+                            setQuoteExpanded(false)
+                          } else {
+                            setIncludeQuote(true)
+                          }
+                        },
+                      },
+                      includeQuote ? t('composeRemoveQuote') : t('composeRestoreQuote'),
+                    ),
+                  ),
+                  includeQuote && quoteExpanded
+                    ? h(
+                        'div',
+                        { style: styles.composeQuotePreview, 'data-compose-quote-preview': 'true' },
+                        initialQuote.quotedText,
+                      )
+                    : null,
+                )
+              : null,
           ),
           note ? h('p', { style: { ...styles.muted, margin: 0 } }, note) : null,
           h(
@@ -17533,6 +17787,9 @@ window.__ModuleLoader__.load({
         withSignature,
         htmlFromPlainDraft,
         plainFromHtml,
+        splitComposeQuote,
+        buildReplyEditorHtml,
+        composeFinalDraftPayload,
         cidToDisplay,
         displayToCid,
         sanitizeEmailHtml,
