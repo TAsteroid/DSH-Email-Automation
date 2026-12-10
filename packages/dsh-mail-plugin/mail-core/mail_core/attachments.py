@@ -238,7 +238,12 @@ def download(
             account["imapSecurity"],
         )
         try:
-            connection.login(account["username"], password)
+            imap_client.login_connection(
+                connection,
+                account["username"],
+                password,
+                auth_type=str(account.get("authType") or "password"),
+            )
         except (imaplib.IMAP4.error, OSError, ssl.SSLError) as exc:
             raise imap_client.ImapError(
                 f"login failed: {_redact(exc, password)}"

@@ -493,6 +493,23 @@ def _envelope_recipients(to_addr: str, cc_addr: str, bcc_addr: str) -> list[str]
     return recipients
 
 
+def _smtp_auth_xoauth2(client: smtplib.SMTP, username: str, access_token: str) -> None:
+    """Authenticate an SMTP connection with SASL XOAUTH2 (RFC 7628 / Gmail)."""
+    import base64
+    from . import oauth as _oauth
+
+    raw = _oauth.build_xoauth2_string(username, access_token).encode("utf-8")
+    token_b64 = base64.b64encode(raw).decode("ascii")
+    code, resp = client.docmd("AUTH", f"XOAUTH2 {token_b64}")
+    if code == 334:
+        # Server sent an XOAUTH2 error challenge; reply empty to finish handshake.
+        code, resp = client.docmd("")
+    if code != 235:
+        detail = resp.decode("utf-8", "replace") if isinstance(resp, bytes) else str(resp)
+        detail = detail.replace(access_token, "***") if access_token else detail
+        raise SendError(f"SMTP XOAUTH2 authentication failed ({code}): {detail}")
+
+
 def send_message(
     host: str,
     port: int,
@@ -501,20 +518,24 @@ def send_message(
     password: str,
     message: EmailMessage,
     *,
+    auth_type: str = "password",
     timeout: float = DEFAULT_TIMEOUT,
     to_addrs: Optional[list[str]] = None,
 ) -> None:
-    """``login`` then ``send_message`` over the configured transport.
+    """``login`` (or ``AUTH XOAUTH2``) then ``send_message`` over SMTP.
 
-    The password only ever reaches ``smtplib.login``; it is never interpolated
-    into an error message raised by this function.
+    The password or OAuth access token is never interpolated into an error
+    message raised by this function.
     """
     if not host:
         raise SendError("SMTP host is not configured for this account")
     client = _open(host, int(port), security, timeout)
     try:
         if username:
-            client.login(username, password)
+            if str(auth_type or "password").strip().lower() == "oauth2":
+                _smtp_auth_xoauth2(client, username, password)
+            else:
+                client.login(username, password)
         if to_addrs is not None:
             client.send_message(message, to_addrs=to_addrs)
         else:
@@ -564,6 +585,7 @@ def send_draft(
         str(account.get("username") or ""),
         password,
         message,
+        auth_type=str(account.get("authType") or "password"),
         timeout=timeout,
         to_addrs=rcpt_addrs if bcc_addr or not to_addr else None,
     )

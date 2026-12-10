@@ -58,6 +58,10 @@ with RRULE, reminders, source-mail linkage, and CalDAV sync/conflict metadata),
 ``message_invites`` (parsed RFC 6047 iMIP / ``.ics`` invitations linked to
 messages), plus ``drafts.calendar_ics`` and ``drafts.calendar_method`` so
 approval-gated Agent invite/RSVP drafts are hash-bound.
+Schema v20 adds provider/OAuth2 account metadata (``accounts.provider``,
+``accounts.auth_type``, ``accounts.oauth_config``) and remote sync anchors
+(``folders.remote_id``, ``messages.remote_id``, ``sync_state.delta_token``)
+for Gmail XOAUTH2 and Microsoft Graph API accounts.
 """
 
 from __future__ import annotations
@@ -73,7 +77,7 @@ from typing import Any, Callable, Iterable, Optional, Union
 
 from . import ical, threads
 
-SCHEMA_VERSION = 19
+SCHEMA_VERSION = 20
 
 _MIGRATION_1 = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -755,6 +759,49 @@ def _migrate_to_v19(conn: sqlite3.Connection) -> None:
         )
 
 
+def _table_columns(conn: sqlite3.Connection, table: str) -> set[str]:
+    return {row[1] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+
+
+def _migrate_to_v20(conn: sqlite3.Connection) -> None:
+    """Add provider/OAuth2 account metadata and remote sync anchors."""
+    account_cols = _table_columns(conn, "accounts")
+    if "provider" not in account_cols:
+        conn.execute(
+            "ALTER TABLE accounts ADD COLUMN provider TEXT NOT NULL DEFAULT 'custom'"
+        )
+    if "auth_type" not in account_cols:
+        conn.execute(
+            "ALTER TABLE accounts ADD COLUMN auth_type TEXT NOT NULL DEFAULT 'password'"
+        )
+    if "oauth_config" not in account_cols:
+        conn.execute(
+            "ALTER TABLE accounts ADD COLUMN oauth_config TEXT NOT NULL DEFAULT ''"
+        )
+
+    folder_cols = _table_columns(conn, "folders")
+    if "remote_id" not in folder_cols:
+        conn.execute(
+            "ALTER TABLE folders ADD COLUMN remote_id TEXT NOT NULL DEFAULT ''"
+        )
+
+    message_cols = _table_columns(conn, "messages")
+    if "remote_id" not in message_cols:
+        conn.execute(
+            "ALTER TABLE messages ADD COLUMN remote_id TEXT NOT NULL DEFAULT ''"
+        )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_messages_remote "
+        "ON messages (account_id, remote_id)"
+    )
+
+    sync_cols = _table_columns(conn, "sync_state")
+    if "delta_token" not in sync_cols:
+        conn.execute(
+            "ALTER TABLE sync_state ADD COLUMN delta_token TEXT NOT NULL DEFAULT ''"
+        )
+
+
 MIGRATIONS: dict[int, Union[str, Callable[[sqlite3.Connection], None]]] = {
     1: _MIGRATION_1,
     2: _migrate_to_v2,
@@ -775,6 +822,7 @@ MIGRATIONS: dict[int, Union[str, Callable[[sqlite3.Connection], None]]] = {
     17: _migrate_to_v17,
     18: _migrate_to_v18,
     19: _migrate_to_v19,
+    20: _migrate_to_v20,
 }
 
 DEFAULT_CALENDAR_SOURCE_ID = "local_default"
@@ -1023,12 +1071,37 @@ class Store:
     # -- accounts ----------------------------------------------------------
 
     @staticmethod
-    def _account_to_dict(row: sqlite3.Row) -> dict:
+    def _parse_oauth_config(raw: Optional[str]) -> dict:
+        if not raw:
+            return {}
+        try:
+            parsed = json.loads(raw)
+        except (TypeError, ValueError):
+            return {}
+        return parsed if isinstance(parsed, dict) else {}
+
+    @staticmethod
+    def _encode_oauth_config(config: Optional[dict]) -> str:
+        if not config:
+            return ""
+        # Never accidentally persist secret keys in the plaintext oauth_config column.
+        safe = {
+            k: v
+            for k, v in dict(config).items()
+            if k not in ("accessToken", "refreshToken", "clientSecret", "password")
+        }
+        return json.dumps(safe, ensure_ascii=False, separators=(",", ":")) if safe else ""
+
+    @classmethod
+    def _account_to_dict(cls, row: sqlite3.Row) -> dict:
         return {
             "id": row["id"],
             "address": row["address"],
             "displayName": row["display_name"],
             "protocol": row["protocol"] or "imap",
+            "provider": row["provider"] or "custom",
+            "authType": row["auth_type"] or "password",
+            "oauthConfig": cls._parse_oauth_config(row["oauth_config"]),
             "imapHost": row["imap_host"],
             "imapPort": int(row["imap_port"]),
             "imapSecurity": row["imap_security"],
@@ -1065,6 +1138,9 @@ class Store:
         username: str,
         display_name: str = "",
         protocol: str = "imap",
+        provider: str = "custom",
+        auth_type: str = "password",
+        oauth_config: Optional[dict] = None,
         smtp_host: str = "",
         smtp_port: int = 465,
         smtp_security: str = "ssl",
@@ -1073,20 +1149,25 @@ class Store:
         created_at: Optional[str] = None,
     ) -> str:
         timestamp = created_at or utc_now()
+        oauth_json = self._encode_oauth_config(oauth_config)
         with self._conn:
             self._conn.execute(
                 """
                 INSERT INTO accounts (
-                    id, address, display_name, protocol, imap_host, imap_port,
-                    imap_security, smtp_host, smtp_port, smtp_security, username,
+                    id, address, display_name, protocol, provider, auth_type,
+                    oauth_config, imap_host, imap_port, imap_security,
+                    smtp_host, smtp_port, smtp_security, username,
                     password_blob, enabled, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     account_id,
                     address,
                     display_name,
                     protocol,
+                    provider or "custom",
+                    auth_type or "password",
+                    oauth_json,
                     imap_host,
                     int(imap_port),
                     imap_security,
@@ -1101,6 +1182,59 @@ class Store:
                 ),
             )
         return account_id
+
+    def update_account_oauth_config(
+        self, account_id: str, oauth_config: Optional[dict]
+    ) -> bool:
+        """Update non-secret OAuth metadata (e.g. expiresAt, clientId, tenantId)."""
+        with self._conn:
+            cursor = self._conn.execute(
+                "UPDATE accounts SET oauth_config = ?, updated_at = ? WHERE id = ?",
+                (self._encode_oauth_config(oauth_config), utc_now(), account_id),
+            )
+        return cursor.rowcount > 0
+
+    def update_account_auth(
+        self,
+        account_id: str,
+        *,
+        auth_type: str,
+        oauth_config: Optional[dict],
+        password_blob: str,
+        provider: Optional[str] = None,
+        address: Optional[str] = None,
+        display_name: Optional[str] = None,
+    ) -> Optional[str]:
+        """Atomically update an account's OAuth metadata and encrypted token blob."""
+        timestamp = utc_now()
+        existing = self.get_account(account_id)
+        if existing is None:
+            return None
+        with self._conn:
+            cursor = self._conn.execute(
+                """
+                UPDATE accounts
+                SET auth_type = ?,
+                    oauth_config = ?,
+                    password_blob = ?,
+                    provider = ?,
+                    address = ?,
+                    display_name = ?,
+                    updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    auth_type,
+                    self._encode_oauth_config(oauth_config),
+                    password_blob,
+                    provider if provider is not None else existing["provider"],
+                    address if address is not None else existing["address"],
+                    display_name if display_name is not None else existing["displayName"],
+                    timestamp,
+                    account_id,
+                ),
+            )
+        return timestamp if cursor.rowcount > 0 else None
 
     def remove_account(self, account_id: str) -> bool:
         with self._conn:
@@ -1375,18 +1509,21 @@ class Store:
             name = str(folder.get("name", ""))
             delimiter = folder.get("delimiter")
             flags = folder.get("flags") or []
+            remote_id = str(folder.get("remoteId") or "")
             rows.append(
                 (
                     account_id,
                     name,
                     "" if delimiter is None else str(delimiter),
                     json.dumps(list(flags), ensure_ascii=False),
+                    remote_id,
                 )
             )
         with self._conn:
             self._conn.execute("DELETE FROM folders WHERE account_id = ?", (account_id,))
             self._conn.executemany(
-                "INSERT OR REPLACE INTO folders (account_id, name, delimiter, flags) VALUES (?, ?, ?, ?)",
+                "INSERT OR REPLACE INTO folders (account_id, name, delimiter, flags, remote_id) "
+                "VALUES (?, ?, ?, ?, ?)",
                 rows,
             )
         return len(rows)
@@ -1401,19 +1538,21 @@ class Store:
                 flags = json.loads(row["flags"]) if row["flags"] else []
             except json.JSONDecodeError:
                 flags = []
-            folders.append(
-                {
-                    "name": row["name"],
-                    "delimiter": row["delimiter"],
-                    "flags": list(flags),
-                }
-            )
+            entry = {
+                "name": row["name"],
+                "delimiter": row["delimiter"],
+                "flags": list(flags),
+            }
+            if row["remote_id"]:
+                entry["remoteId"] = row["remote_id"]
+            folders.append(entry)
         return folders
 
     def list_all_folders(self) -> dict[str, list[dict]]:
         """Return cached folders grouped by ``account_id``."""
         rows = self._conn.execute(
-            "SELECT account_id, name, delimiter, flags FROM folders ORDER BY account_id ASC, id ASC"
+            "SELECT account_id, name, delimiter, flags, remote_id "
+            "FROM folders ORDER BY account_id ASC, id ASC"
         ).fetchall()
         grouped: dict[str, list[dict]] = {}
         for row in rows:
@@ -1422,13 +1561,14 @@ class Store:
             except json.JSONDecodeError:
                 flags = []
             acc_id = str(row["account_id"])
-            grouped.setdefault(acc_id, []).append(
-                {
-                    "name": row["name"],
-                    "delimiter": row["delimiter"],
-                    "flags": list(flags),
-                }
-            )
+            entry = {
+                "name": row["name"],
+                "delimiter": row["delimiter"],
+                "flags": list(flags),
+            }
+            if row["remote_id"]:
+                entry["remoteId"] = row["remote_id"]
+            grouped.setdefault(acc_id, []).append(entry)
         return grouped
 
     def count_folders(self) -> int:
@@ -1452,6 +1592,7 @@ class Store:
             "lastSyncAt": row["last_sync_at"],
             "status": row["status"],
             "error": row["error"],
+            "deltaToken": row["delta_token"] or "",
         }
 
     def set_sync_state(
@@ -1464,20 +1605,27 @@ class Store:
         last_sync_at: Optional[str] = None,
         status: str = "idle",
         error: str = "",
+        delta_token: Optional[str] = None,
     ) -> None:
+        if delta_token is None:
+            existing = self.get_sync_state(account_id, folder_name)
+            effective_delta = (existing or {}).get("deltaToken") or ""
+        else:
+            effective_delta = str(delta_token)
         with self._conn:
             self._conn.execute(
                 """
                 INSERT INTO sync_state (
                     account_id, folder_name, uidvalidity, last_uid,
-                    last_sync_at, status, error
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    last_sync_at, status, error, delta_token
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (account_id, folder_name) DO UPDATE SET
                     uidvalidity = excluded.uidvalidity,
                     last_uid = excluded.last_uid,
                     last_sync_at = excluded.last_sync_at,
                     status = excluded.status,
-                    error = excluded.error
+                    error = excluded.error,
+                    delta_token = excluded.delta_token
                 """,
                 (
                     account_id,
@@ -1487,6 +1635,7 @@ class Store:
                     last_sync_at or "",
                     status,
                     error,
+                    effective_delta,
                 ),
             )
 
@@ -1527,6 +1676,8 @@ class Store:
                 "size": int(row["size"]),
             }
         )
+        if row["remote_id"]:
+            detail["remoteId"] = row["remote_id"]
         return detail
 
     def _thread_lookup(self, account_id: str, reference: str) -> Optional[str]:
@@ -1634,6 +1785,7 @@ class Store:
         seen: bool = False,
         attachments: Optional[Iterable[dict]] = None,
         todo_state: str = "",
+        remote_id: str = "",
         created_at: Optional[str] = None,
     ) -> bool:
         """Store one synced message; returns ``True`` only when it is new.
@@ -1671,8 +1823,8 @@ class Store:
                     thread_id, in_reply_to, refs,
                     subject, from_addr, to_addr, cc_addr, date, snippet,
                     body_text, body_html, size, seen, attachments_synced,
-                    todo_state, todo_updated_at, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    todo_state, todo_updated_at, remote_id, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     row_id,
@@ -1697,6 +1849,7 @@ class Store:
                     1,
                     todo_state,
                     todo_updated_at,
+                    str(remote_id or ""),
                     timestamp,
                 ),
             )
@@ -1711,6 +1864,41 @@ class Store:
                     attachment_rows,
                 )
         return cursor.rowcount > 0
+
+    def get_message_by_remote_id(
+        self, account_id: str, remote_id: str
+    ) -> Optional[dict]:
+        """Look up one synced message by ``(account_id, remote_id)``."""
+        if not remote_id:
+            return None
+        row = self._conn.execute(
+            "SELECT * FROM messages WHERE account_id = ? AND remote_id = ? LIMIT 1",
+            (account_id, remote_id),
+        ).fetchone()
+        return self._message_detail(row) if row is not None else None
+
+    def delete_message_by_remote_id(self, account_id: str, remote_id: str) -> bool:
+        """Delete one synced message by ``(account_id, remote_id)``."""
+        if not remote_id:
+            return False
+        with self._conn:
+            cursor = self._conn.execute(
+                "DELETE FROM messages WHERE account_id = ? AND remote_id = ?",
+                (account_id, remote_id),
+            )
+        return cursor.rowcount > 0
+
+    def get_message_remote_ids(self, message_ids: Iterable[str]) -> dict[str, str]:
+        """Return ``{local_id: remote_id}`` for messages that have a remote_id."""
+        ids = [str(mid) for mid in dict.fromkeys(message_ids) if mid]
+        if not ids:
+            return {}
+        placeholders = ",".join("?" for _ in ids)
+        rows = self._conn.execute(
+            f"SELECT id, remote_id FROM messages WHERE id IN ({placeholders}) AND remote_id <> ''",
+            ids,
+        ).fetchall()
+        return {str(row["id"]): str(row["remote_id"]) for row in rows}
 
     @staticmethod
     def _attachment_rows(

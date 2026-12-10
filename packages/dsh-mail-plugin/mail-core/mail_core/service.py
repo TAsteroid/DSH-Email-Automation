@@ -32,6 +32,7 @@ from . import (
     ical,
     idle,
     imap_client,
+    oauth,
     pop3_client,
     sender,
     signature,
@@ -237,6 +238,8 @@ class Service:
         self._sync_locks_guard = threading.Lock()
         self._account_sync_locks: dict[str, threading.Lock] = {}
         self._calendar_sync_locks: dict[str, threading.Lock] = {}
+        self._oauth_refresh_locks: dict[str, threading.Lock] = {}
+        self._oauth_http_opener = None
         # stdout is shared by responses and IDLE events; every line goes
         # through this lock so concurrent writes never interleave.
         self._write_lock = threading.Lock()
@@ -396,6 +399,14 @@ class Service:
                 self._calendar_sync_locks[source_id] = lock
             return lock
 
+    def _oauth_refresh_lock(self, account_id: str) -> threading.Lock:
+        with self._sync_locks_guard:
+            lock = self._oauth_refresh_locks.get(account_id)
+            if lock is None:
+                lock = threading.Lock()
+                self._oauth_refresh_locks[account_id] = lock
+            return lock
+
     def close(self) -> None:
         self._stop_idle_workers(join=True)
         self.store.close()
@@ -520,21 +531,7 @@ class Service:
 
     def _account_test(self, params: dict) -> dict:
         account_id = _require_str(params, "id")
-        account = self.store.get_account(account_id)
-        if account is None:
-            raise MailCoreError(NOT_FOUND, "account not found")
-
-        blob = self.store.get_credential(account_id)
-        if not blob:
-            raise MailCoreError(
-                CREDENTIAL_MISSING, "no credential stored for this account"
-            )
-        try:
-            password = crypto.decrypt_password(blob)
-        except MailCoreError:
-            raise MailCoreError(
-                CREDENTIAL_MISSING, "stored credential could not be decrypted"
-            ) from None
+        account, password = self._account_credentials(account_id)
 
         receive_protocol = account.get("protocol") or "imap"
         if receive_protocol == "pop3":
@@ -553,6 +550,7 @@ class Service:
                 account["imapSecurity"],
                 account["username"],
                 password,
+                auth_type=str(account.get("authType") or "password"),
             )
             self.store.replace_folders(account_id, folders)
             result = {"ok": True, "protocol": "imap", "folders": folders}
@@ -816,11 +814,24 @@ class Service:
             "lastSyncAt": self.store.latest_sync_at(),
         }
 
-    def _account_credentials(self, account_id: str) -> tuple[dict, str]:
-        """Resolve an account and its decrypted password (never logged)."""
+    def _account_credentials(
+        self, account_id: str, *, force_refresh: bool = False
+    ) -> tuple[dict, str]:
+        """Resolve an account and its decrypted password or fresh OAuth2 access token."""
         account = self.store.get_account(account_id)
         if account is None:
             raise MailCoreError(NOT_FOUND, "account not found")
+
+        if (account.get("authType") or "password") == "oauth2":
+            token = oauth.ensure_fresh_access_token(
+                self.store,
+                account,
+                refresh_lock=self._oauth_refresh_lock(account_id),
+                db_lock=self._lock,
+                force_refresh=force_refresh,
+                http_opener=self._oauth_http_opener,
+            )
+            return account, token
 
         blob = self.store.get_credential(account_id)
         if not blob:
@@ -2213,14 +2224,25 @@ class Service:
     # -- actions -----------------------------------------------------------
 
     def _send_password(self, account: dict) -> str:
-        """Decrypt the stored credential for sending, or explain why not.
+        """Decrypt the stored credential (or refresh OAuth2 token) for sending.
 
         Every failure here is a send failure (``SMTP_ERROR``), never a
         ``CREDENTIAL_MISSING``: ``action.execute`` has a single failure code
         and always leaves a ``mail_actions`` row behind.
         """
-        if not account.get("smtpHost"):
+        if (account.get("protocol") or "imap") != "graph" and not account.get("smtpHost"):
             raise sender.SendError("SMTP host is not configured for this account")
+        if (account.get("authType") or "password") == "oauth2":
+            try:
+                return oauth.ensure_fresh_access_token(
+                    self.store,
+                    account,
+                    refresh_lock=self._oauth_refresh_lock(account["id"]),
+                    db_lock=self._lock,
+                    http_opener=self._oauth_http_opener,
+                )
+            except MailCoreError as exc:
+                raise sender.SendError(exc.message) from None
         blob = self.store.get_credential(account["id"])
         if not blob:
             raise sender.SendError("no credential stored for this account")
@@ -2354,6 +2376,11 @@ class Service:
 
     # -- IMAP IDLE ---------------------------------------------------------
 
+    def _idle_credential(self, account_id: str) -> tuple[str, str]:
+        with self._lock:
+            account, secret = self._account_credentials(account_id)
+        return str(account.get("authType") or "password"), secret
+
     def _idle_start(self, params: dict) -> dict:
         """Start one IDLE thread per enabled IMAP account (already-run skipped)."""
         account_id = _optional_id(params, "accountId")
@@ -2368,7 +2395,7 @@ class Service:
         for account in accounts:
             current_id = account["id"]
             if (account.get("protocol") or "imap") != "imap":
-                skipped.append(current_id)  # POP3 has no IDLE
+                skipped.append(current_id)  # POP3 / Graph have no IMAP IDLE
                 continue
             if not account.get("enabled"):
                 skipped.append(current_id)
@@ -2389,6 +2416,7 @@ class Service:
                 password=password,
                 on_new_mail=self._idle_sync_inbox,
                 on_reconnect=self._idle_reconnect_sync_inbox,
+                credential_provider=lambda cid=current_id: self._idle_credential(cid),
             )
             self._idle_workers[current_id] = worker
             worker.start()
