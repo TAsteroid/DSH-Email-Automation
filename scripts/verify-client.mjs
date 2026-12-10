@@ -913,8 +913,50 @@ function runRealReactPass() {
         invalidChipMarkup.includes('data-recipient-valid="true"') &&
         invalidChipMarkup.includes('data-recipient-valid="false"') &&
         invalidChipMarkup.includes('t:mail.composeEditRecipient') &&
-        invalidChipMarkup.includes('t:mail.composeRemoveRecipient'),
-      '[真实渲染-收件人芯片] 应展示紧凑显示名芯片、非法地址红标、编辑铅笔与移除按钮',
+        invalidChipMarkup.includes('t:mail.composeRemoveRecipient') &&
+        invalidChipMarkup.includes('data-contact-picker-trigger="to"') &&
+        invalidChipMarkup.includes('data-contact-picker-trigger="cc"'),
+      '[真实渲染-收件人芯片] 应展示紧凑显示名芯片、非法地址红标、编辑铅笔、移除按钮及通讯录直选按钮',
+    )
+
+    // 联想候选过滤（排除已选收件人 + 按关键字匹配 + 保留通讯录/历史来源标签）
+    const filteredSuggestions = views.filterRecipientSuggestions(
+      [
+        { email: 'wendy@example.com', name: 'Wendy Franks', source: 'contact', groupName: '客户' },
+        { email: 'allam@partner.org', name: 'Amr Allam', source: 'history' },
+        { email: 'allam@partner.org', name: 'Duplicate', source: 'history' },
+        { email: 'other@test.com', name: 'Other Person', source: 'contact' },
+      ],
+      views.parseRecipientTokens('wendy@example.com'),
+      'all',
+    )
+    check(
+      filteredSuggestions.length === 1 &&
+        filteredSuggestions[0].email === 'allam@partner.org' &&
+        filteredSuggestions[0].source === 'history',
+      `[收件人联想] 应排除已选地址并去重匹配关键字，实际 ${JSON.stringify(filteredSuggestions)}`,
+    )
+
+    const pickerMarkup = renderToStaticMarkup(
+      h(views.ContactPickerModal, {
+        t,
+        targetLabel: t('composeTo'),
+        contacts: [
+          { id: 'c1', name: 'Alice', email: 'alice@example.com', company: 'Acme', groupId: 'g1' },
+          { id: 'c2', name: 'Blocked User', email: 'spam@bad.org', company: '', groupId: '__blacklist__' },
+        ],
+        groups: [{ id: 'g1', name: 'VIP' }],
+        initialEmails: ['alice@example.com'],
+        onApply: () => {},
+        onClose: () => {},
+      }),
+    )
+    check(
+      pickerMarkup.includes('data-contact-picker="true"') &&
+        pickerMarkup.includes('Alice') &&
+        pickerMarkup.includes('VIP') &&
+        !pickerMarkup.includes('Blocked User'),
+      '[真实渲染-通讯录选择器] 应渲染分组筛选与可选联系人，并排除黑名单',
     )
 
     // 审批栏：待审批项要能批准发送 / 拒绝

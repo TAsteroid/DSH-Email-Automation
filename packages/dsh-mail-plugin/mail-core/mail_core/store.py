@@ -2657,6 +2657,153 @@ class Store:
                 return self._contact_to_dict(row)
         return None
 
+    def suggest_recipients(
+        self,
+        query: str = "",
+        *,
+        account_id: Optional[str] = None,
+        limit: int = 12,
+    ) -> list[dict]:
+        """Suggest recipient candidates from contacts and synced email history.
+
+        Merges local ``contacts`` (excluding blacklist) with unique addresses
+        extracted from recent ``messages`` (``from_addr``, ``to_addr``,
+        ``cc_addr``), deduplicating by lowercase email and ranking prefix
+        matches and saved contacts ahead of history-only entries.
+        """
+        needle = str(query or "").strip().lower()
+        capped = max(1, min(int(limit or 12), 50))
+
+        group_names = {
+            row["id"]: row["name"]
+            for row in self._conn.execute(
+                "SELECT id, name FROM contact_groups"
+            ).fetchall()
+        }
+        blocked: set[str] = set()
+        for row in self._conn.execute("SELECT email FROM blocked_senders").fetchall():
+            addr = _extract_email_address(row["email"])
+            if addr:
+                blocked.add(addr)
+
+        candidates: dict[str, dict] = {}
+
+        # 1. Local address book contacts (excluding blacklist bucket)
+        for row in self._conn.execute(
+            "SELECT * FROM contacts ORDER BY name ASC, id ASC"
+        ).fetchall():
+            group_id = row["group_id"] if "group_id" in row.keys() else ""
+            addr = _extract_email_address(row["email"])
+            if group_id == BLACKLIST_GROUP_ID:
+                if addr:
+                    blocked.add(addr)
+                continue
+            if not addr or "@" not in addr or addr in blocked:
+                continue
+            name = str(row["name"] or "").strip()
+            company = str(row["company"] or "").strip()
+            if needle and (
+                needle not in addr
+                and needle not in name.lower()
+                and needle not in company.lower()
+            ):
+                continue
+            candidates[addr] = {
+                "email": str(row["email"] or "").strip() or addr,
+                "name": name,
+                "company": company,
+                "groupName": group_names.get(group_id, ""),
+                "source": "contact",
+                "lastDate": "",
+                "count": 0,
+            }
+
+        # 2. Recent synced email history (from / to / cc)
+        clauses: list[str] = []
+        args: list = []
+        if account_id:
+            clauses.append("account_id = ?")
+            args.append(account_id)
+        if needle:
+            like = f"%{needle}%"
+            clauses.append(
+                "(LOWER(from_addr) LIKE ? OR LOWER(to_addr) LIKE ? OR LOWER(cc_addr) LIKE ?)"
+            )
+            args.extend([like, like, like])
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        row_limit = 400 if needle else 200
+        args.append(row_limit)
+        msg_rows = self._conn.execute(
+            f"""
+            SELECT from_addr, to_addr, cc_addr, date
+            FROM messages
+            {where}
+            ORDER BY date DESC, id DESC
+            LIMIT ?
+            """,
+            args,
+        ).fetchall()
+
+        for row in msg_rows:
+            msg_date = str(row["date"] or "")
+            for field in ("from_addr", "to_addr", "cc_addr"):
+                raw_field = row[field] or ""
+                if not raw_field:
+                    continue
+                for raw_name, raw_addr in email.utils.getaddresses([raw_field]):
+                    clean_addr = raw_addr.strip()
+                    key = clean_addr.lower()
+                    if not key or "@" not in key or key in blocked:
+                        continue
+                    disp_name = raw_name.strip().strip('"').strip("'").strip()
+                    if needle and needle not in key and needle not in disp_name.lower():
+                        continue
+                    existing = candidates.get(key)
+                    if existing is not None:
+                        existing["count"] += 1
+                        if msg_date and msg_date > existing["lastDate"]:
+                            existing["lastDate"] = msg_date
+                        if not existing["name"] and disp_name:
+                            existing["name"] = disp_name
+                    else:
+                        candidates[key] = {
+                            "email": clean_addr,
+                            "name": disp_name,
+                            "company": "",
+                            "groupName": "",
+                            "source": "history",
+                            "lastDate": msg_date,
+                            "count": 1,
+                        }
+
+        # Sort cleanly: prefix match -> contact before history -> recency/count desc -> name asc
+        items = list(candidates.values())
+        items.sort(key=lambda it: (it["name"].lower() or it["email"].lower(), it["email"].lower()))
+        items.sort(key=lambda it: (it["lastDate"], it["count"]), reverse=True)
+        items.sort(
+            key=lambda it: (
+                0
+                if (
+                    not needle
+                    or it["name"].lower().startswith(needle)
+                    or it["email"].lower().startswith(needle)
+                )
+                else 1,
+                0 if it["source"] == "contact" else 1,
+            )
+        )
+        return [
+            {
+                "email": it["email"],
+                "name": it["name"],
+                "company": it["company"],
+                "groupName": it["groupName"],
+                "source": it["source"],
+                "lastDate": it["lastDate"],
+            }
+            for it in items[:capped]
+        ]
+
     def add_contact(
         self,
         *,

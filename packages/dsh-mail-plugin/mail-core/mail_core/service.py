@@ -276,6 +276,7 @@ class Service:
             "attachment.text": self._attachment_text,
             "attachment.deleteLocal": self._attachment_delete_local,
             "contact.list": self._contact_list,
+            "contact.suggest": self._contact_suggest,
             "contact.add": self._contact_add,
             "contact.update": self._contact_update,
             "contact.remove": self._contact_remove,
@@ -1656,6 +1657,16 @@ class Service:
 
     def _contact_list(self, _params: dict) -> dict:
         return {"contacts": self.store.list_contacts()}
+
+    def _contact_suggest(self, params: dict) -> dict:
+        query = _optional_str(params, "query", "")
+        account_id = _optional_id(params, "accountId")
+        limit = _optional_int(params, "limit", 12, minimum=1, maximum=50)
+        return {
+            "items": self.store.suggest_recipients(
+                query, account_id=account_id, limit=limit
+            )
+        }
 
     def _contact_add(self, params: dict) -> dict:
         name = _require_str(params, "name")

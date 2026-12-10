@@ -401,6 +401,16 @@ window.__ModuleLoader__.load({
         composeInvalidRecipient: '邮箱格式有误，点击铅笔图标修改',
         composeInvalidRecipientError: '存在格式有误的邮箱地址，请先修改标红项再发送',
         composeRecipientRequired: '请至少填写一位收件人',
+        composePickContacts: '从通讯录选择',
+        composeContactPickerTitle: '选择联系人',
+        composeContactPickerSearch: '搜索姓名、邮箱或公司',
+        composeContactPickerAll: '全部',
+        composeContactPickerUncategorized: '未分类',
+        composeContactPickerEmpty: '没有匹配的联系人',
+        composeContactPickerApply: '确定',
+        composeSuggestSourceContact: '通讯录',
+        composeSuggestSourceHistory: '往来记录',
+        composeSuggestEscHint: '↑↓ 选择 · Enter 填入 · ESC 关闭',
         composeSubject: '主题',
         composeBody: '正文',
         composeLink: '链接',
@@ -944,6 +954,16 @@ window.__ModuleLoader__.load({
         composeInvalidRecipient: 'Invalid email format — click the pencil icon to fix',
         composeInvalidRecipientError: 'Some recipient addresses are invalid. Please fix the highlighted items before sending.',
         composeRecipientRequired: 'Please enter at least one recipient',
+        composePickContacts: 'Pick from contacts',
+        composeContactPickerTitle: 'Select contacts',
+        composeContactPickerSearch: 'Search name, email, or company',
+        composeContactPickerAll: 'All',
+        composeContactPickerUncategorized: 'Uncategorized',
+        composeContactPickerEmpty: 'No matching contacts',
+        composeContactPickerApply: 'Apply',
+        composeSuggestSourceContact: 'Contact',
+        composeSuggestSourceHistory: 'History',
+        composeSuggestEscHint: '↑↓ select · Enter insert · ESC close',
         composeSubject: 'Subject',
         composeBody: 'Body',
         composeLink: 'Link',
@@ -2217,6 +2237,104 @@ window.__ModuleLoader__.load({
         alignItems: 'center',
         gap: 8,
         paddingTop: 3,
+      },
+      recipientPickerBtn: {
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        width: 24,
+        height: 24,
+        padding: 0,
+        border: 'none',
+        borderRadius: 6,
+        background: 'transparent',
+        color: 'var(--dsw-alias-label-secondary)',
+        cursor: 'pointer',
+      },
+      recipientSuggestMenu: {
+        position: 'absolute',
+        left: 64,
+        right: 10,
+        top: 'calc(100% + 2px)',
+        zIndex: 40,
+        maxHeight: 260,
+        overflowY: 'auto',
+        borderRadius: 10,
+        background: 'var(--dsw-alias-bg-layer-1)',
+        border: '0.5px solid var(--dsw-alias-border-l2)',
+        boxShadow: 'var(--dsw-elevation-prominent, 0 10px 28px rgba(0, 0, 0, 0.28))',
+        padding: '4px 0',
+      },
+      recipientSuggestHint: {
+        padding: '5px 12px',
+        fontSize: 11,
+        color: 'var(--dsw-alias-label-tertiary)',
+        borderBottom: '0.5px solid var(--dsw-alias-border-l1)',
+      },
+      recipientSuggestItem: {
+        display: 'flex',
+        alignItems: 'center',
+        gap: 10,
+        width: '100%',
+        textAlign: 'left',
+        border: 'none',
+        background: 'transparent',
+        padding: '7px 12px',
+        cursor: 'pointer',
+        color: 'var(--dsw-alias-label-primary)',
+      },
+      recipientSuggestItemActive: {
+        background: 'var(--dsw-alias-interactive-bg-hover)',
+      },
+      recipientSuggestTag: {
+        fontSize: 10,
+        padding: '1px 6px',
+        borderRadius: 999,
+        border: '0.5px solid var(--dsw-alias-border-l2)',
+        color: 'var(--dsw-alias-label-secondary)',
+        flex: 'none',
+      },
+      contactPickerBackdrop: {
+        position: 'fixed',
+        inset: 0,
+        zIndex: 80,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        background: 'rgba(0, 0, 0, 0.42)',
+        padding: 16,
+      },
+      contactPickerModal: {
+        width: 'min(480px, 92vw)',
+        maxHeight: '76vh',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 10,
+        padding: 16,
+        borderRadius: 14,
+        background: 'var(--dsw-alias-bg-layer-1)',
+        boxShadow: 'var(--dsw-elevation-prominent, 0 14px 40px rgba(0, 0, 0, 0.32))',
+      },
+      contactPickerList: {
+        flex: 1,
+        minHeight: 160,
+        maxHeight: 340,
+        overflowY: 'auto',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 2,
+        border: '0.5px solid var(--dsw-alias-border-l1)',
+        borderRadius: 10,
+        padding: 6,
+        background: 'var(--dsw-alias-bg-base)',
+      },
+      contactPickerRow: {
+        display: 'flex',
+        alignItems: 'center',
+        gap: 10,
+        padding: '7px 8px',
+        borderRadius: 8,
+        cursor: 'pointer',
       },
       bodyViewBar: { display: 'flex', gap: 4, marginBottom: 10 },
       bodyViewActive: { background: 'var(--dsw-alias-interactive-bg-hover)' },
@@ -3871,11 +3989,293 @@ window.__ModuleLoader__.load({
         .join(', ')
     }
 
+    /** 过滤掉当前收件栏已存在的邮箱并按查询关键字本地匹配通讯录候选。 */
+    function filterRecipientSuggestions(items, existingChips, query = '') {
+      const existingSet = new Set(
+        (Array.isArray(existingChips) ? existingChips : [])
+          .filter((chip) => chip && chip.valid && chip.email)
+          .map((chip) => chip.email.toLowerCase()),
+      )
+      const needle = String(query || '').trim().toLowerCase()
+      const seen = new Set()
+      const out = []
+      for (const item of Array.isArray(items) ? items : []) {
+        if (!item || !item.email) continue
+        const email = String(item.email).trim()
+        const key = email.toLowerCase()
+        if (!isValidEmailAddress(email) || existingSet.has(key) || seen.has(key)) continue
+        const name = String(item.name || '').trim()
+        const company = String(item.company || '').trim()
+        if (
+          needle &&
+          !key.includes(needle) &&
+          !name.toLowerCase().includes(needle) &&
+          !company.toLowerCase().includes(needle)
+        ) {
+          continue
+        }
+        seen.add(key)
+        out.push({
+          email,
+          name,
+          company,
+          groupName: String(item.groupName || '').trim(),
+          source: item.source === 'history' ? 'history' : 'contact',
+        })
+      }
+      return out
+    }
+
+    /** 高亮展示联想候选里命中的查询子串。 */
+    function renderHighlightedMatch(text, query) {
+      const source = String(text || '')
+      const needle = String(query || '').trim()
+      if (!needle || !source) return source
+      const lower = source.toLowerCase()
+      const target = needle.toLowerCase()
+      const parts = []
+      let cursor = 0
+      let idx = lower.indexOf(target, cursor)
+      let seq = 0
+      while (idx >= 0) {
+        if (idx > cursor) parts.push(source.slice(cursor, idx))
+        parts.push(
+          h(
+            'span',
+            {
+              key: `hl-${seq++}`,
+              style: { color: 'var(--dsw-alias-state-error-primary, #e05252)', fontWeight: 600 },
+            },
+            source.slice(idx, idx + needle.length),
+          ),
+        )
+        cursor = idx + needle.length
+        idx = lower.indexOf(target, cursor)
+      }
+      if (cursor < source.length) parts.push(source.slice(cursor))
+      return parts.length > 0 ? parts : source
+    }
+
+    /** 写信弹窗内的通讯录多选器：支持搜索、分组筛选与批量勾选填入收件人/抄送/密送。 */
+    function ContactPickerModal({ t, targetLabel, contacts, groups, initialEmails, onApply, onClose }) {
+      const [query, setQuery] = React.useState('')
+      const [activeGroup, setActiveGroup] = React.useState('__all__')
+      const [selected, setSelected] = React.useState(() => {
+        const set = new Set()
+        for (const email of initialEmails || []) {
+          const clean = String(email || '').trim().toLowerCase()
+          if (clean) set.add(clean)
+        }
+        return set
+      })
+
+      const eligibleContacts = React.useMemo(
+        () =>
+          (Array.isArray(contacts) ? contacts : []).filter(
+            (c) => c && c.groupId !== '__blacklist__' && isValidEmailAddress(c.email),
+          ),
+        [contacts],
+      )
+
+      const groupNameById = React.useMemo(() => {
+        const map = {}
+        for (const g of Array.isArray(groups) ? groups : []) {
+          if (g && g.id) map[g.id] = g.name || ''
+        }
+        return map
+      }, [groups])
+
+      const visibleContacts = React.useMemo(() => {
+        const needle = query.trim().toLowerCase()
+        return eligibleContacts.filter((c) => {
+          const gid = c.groupId || ''
+          if (activeGroup === '__uncategorized__' && gid !== '') return false
+          if (activeGroup !== '__all__' && activeGroup !== '__uncategorized__' && gid !== activeGroup) return false
+          if (!needle) return true
+          return (
+            String(c.name || '').toLowerCase().includes(needle) ||
+            String(c.email || '').toLowerCase().includes(needle) ||
+            String(c.company || '').toLowerCase().includes(needle)
+          )
+        })
+      }, [eligibleContacts, activeGroup, query])
+
+      const toggleEmail = (email) => {
+        const key = String(email || '').trim().toLowerCase()
+        if (!key) return
+        setSelected((prev) => {
+          const next = new Set(prev)
+          if (next.has(key)) next.delete(key)
+          else next.add(key)
+          return next
+        })
+      }
+
+      const handleApply = () => {
+        const picked = eligibleContacts.filter((c) => selected.has(String(c.email || '').trim().toLowerCase()))
+        onApply(picked, eligibleContacts)
+      }
+
+      const filterPills = [
+        { id: '__all__', name: t('composeContactPickerAll') },
+        ...(Array.isArray(groups) ? groups : [])
+          .filter((g) => g && g.id && g.id !== '__blacklist__' && g.id !== '__uncategorized__')
+          .map((g) => ({ id: g.id, name: g.name })),
+        { id: '__uncategorized__', name: t('composeContactPickerUncategorized') },
+      ]
+
+      return h(
+        'div',
+        {
+          style: styles.contactPickerBackdrop,
+          role: 'dialog',
+          'aria-modal': 'true',
+          'aria-label': t('composeContactPickerTitle'),
+          'data-contact-picker': 'true',
+          onClick: (event) => {
+            if (event.target === event.currentTarget) onClose()
+          },
+        },
+        h(
+          'div',
+          { className: 'dm-elevated', style: styles.contactPickerModal },
+          h(
+            'div',
+            { style: styles.modalHead },
+            h(
+              'span',
+              { style: { ...styles.sectionTitle, margin: 0, display: 'inline-flex', alignItems: 'center', gap: 6 } },
+              h(SvgIcon, { name: 'users', size: 15 }),
+              targetLabel ? `${t('composeContactPickerTitle')} · ${targetLabel}` : t('composeContactPickerTitle'),
+            ),
+            h('span', { style: styles.spacer }),
+            h(
+              'button',
+              { type: 'button', className: 'dm-btn', style: styles.iconBtn, onClick: onClose, 'aria-label': t('composeClose') },
+              h(SvgIcon, { name: 'close', size: 14 }),
+            ),
+          ),
+          h('input', {
+            type: 'text',
+            style: styles.textInput,
+            value: query,
+            placeholder: t('composeContactPickerSearch'),
+            onChange: (event) => setQuery(event.target.value),
+          }),
+          h(
+            'div',
+            { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
+            filterPills.map((pill) => {
+              const active = activeGroup === pill.id
+              return h(
+                'button',
+                {
+                  key: pill.id,
+                  type: 'button',
+                  className: 'dm-btn',
+                  style: {
+                    ...styles.btnSmall,
+                    padding: '2px 9px',
+                    fontSize: 11,
+                    ...(active
+                      ? {
+                          background: 'color-mix(in srgb, var(--dsw-alias-state-business-primary) 18%, transparent)',
+                          borderColor: 'var(--dsw-alias-state-business-primary)',
+                          color: 'var(--dsw-alias-label-primary)',
+                        }
+                      : null),
+                  },
+                  onClick: () => setActiveGroup(pill.id),
+                },
+                pill.name,
+              )
+            }),
+          ),
+          h(
+            'div',
+            { style: styles.contactPickerList },
+            visibleContacts.length === 0
+              ? h('p', { style: { ...styles.muted, textAlign: 'center', padding: '24px 8px', margin: 0 } }, t('composeContactPickerEmpty'))
+              : visibleContacts.map((c) => {
+                  const key = String(c.email || '').trim().toLowerCase()
+                  const checked = selected.has(key)
+                  const groupLabel = c.groupId ? groupNameById[c.groupId] || '' : ''
+                  return h(
+                    'label',
+                    {
+                      key: c.id || key,
+                      style: {
+                        ...styles.contactPickerRow,
+                        ...(checked ? styles.recipientSuggestItemActive : null),
+                      },
+                    },
+                    h('input', {
+                      type: 'checkbox',
+                      checked,
+                      onChange: () => toggleEmail(c.email),
+                    }),
+                    h(AvatarBadge, { label: c.name || c.email, size: 26 }),
+                    h(
+                      'div',
+                      { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 } },
+                      h(
+                        'div',
+                        { style: { display: 'flex', alignItems: 'center', gap: 6 } },
+                        h(
+                          'span',
+                          {
+                            style: {
+                              fontSize: 12,
+                              fontWeight: 500,
+                              color: 'var(--dsw-alias-label-primary)',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                            },
+                          },
+                          c.name || c.email,
+                        ),
+                        groupLabel ? h('span', { style: styles.recipientSuggestTag }, groupLabel) : null,
+                      ),
+                      h(
+                        'span',
+                        {
+                          style: {
+                            fontSize: 11,
+                            color: 'var(--dsw-alias-label-secondary)',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          },
+                        },
+                        c.company ? `${c.email} · ${c.company}` : c.email,
+                      ),
+                    ),
+                  )
+                }),
+          ),
+          h(
+            'div',
+            { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+            h('span', { style: { ...styles.muted, margin: 0 } }, `${selected.size}`),
+            h('span', { style: styles.spacer }),
+            h('button', { type: 'button', className: 'dm-btn', style: styles.btnSmall, onClick: onClose }, t('cancel')),
+            h(
+              'button',
+              { type: 'button', className: 'dm-btn-primary', style: styles.btnPrimary, onClick: handleApply },
+              t('composeContactPickerApply'),
+            ),
+          ),
+        ),
+      )
+    }
+
     /**
      * 全宽单行芯片式收件人输入栏：
      * - 输完回车/逗号/分号/Tab/失焦立即缩成紧凑芯片，超行自动换行并限高滚动；
+     * - 支持实时联想通讯录 + 邮件历史往来地址（带关键字高亮与键盘上下键选择）；
      * - 非法邮箱前置红色 `!` 警示；点击铅笔图标或双击芯片原地回改；
-     * - 预留 rightActions 槽位供通讯录直选、密送与分别发送接入。
+     * - 末尾支持通讯录直选按钮及 rightActions 槽位（供密送与分别发送接入）。
      */
     function RecipientField({
       t,
@@ -3887,15 +4287,75 @@ window.__ModuleLoader__.load({
       divider = false,
       fieldId = '',
       pendingTextRef = null,
+      accountId = '',
+      localContacts = [],
+      onOpenContactPicker = null,
       disabled = false,
     }) {
       const [inputText, setInputText] = React.useState('')
       const [editingIndex, setEditingIndex] = React.useState(-1)
       const [editingText, setEditingText] = React.useState('')
+      const [suggestions, setSuggestions] = React.useState([])
+      const [suggestOpen, setSuggestOpen] = React.useState(false)
+      const [activeSuggestIdx, setActiveSuggestIdx] = React.useState(0)
       const inputRef = React.useRef(null)
       const editInputRef = React.useRef(null)
+      const suggestSeqRef = React.useRef(0)
 
       if (pendingTextRef) pendingTextRef.current = inputText
+
+      // 本地通讯录即时匹配 + 防抖拉取后端邮件历史往来联想
+      React.useEffect(() => {
+        const trimmed = inputText.trim()
+        if (!trimmed || disabled) {
+          setSuggestions([])
+          setSuggestOpen(false)
+          setActiveSuggestIdx(0)
+          return undefined
+        }
+        const localSeed = filterRecipientSuggestions(
+          (Array.isArray(localContacts) ? localContacts : [])
+            .filter((c) => c && c.groupId !== '__blacklist__')
+            .map((c) => ({
+              email: c.email,
+              name: c.name,
+              company: c.company,
+              groupName: c.groupName || '',
+              source: 'contact',
+            })),
+          chips,
+          trimmed,
+        ).slice(0, 12)
+        if (localSeed.length > 0) {
+          setSuggestions(localSeed)
+          setSuggestOpen(true)
+          setActiveSuggestIdx(0)
+        }
+
+        const seq = ++suggestSeqRef.current
+        const timer = setTimeout(async () => {
+          try {
+            const res = await call('/contacts/suggest', {
+              query: trimmed,
+              accountId: accountId || undefined,
+              limit: 12,
+            })
+            if (seq !== suggestSeqRef.current) return
+            const remoteItems = filterRecipientSuggestions((res && res.items) || [], chips, trimmed)
+            const merged = filterRecipientSuggestions([...remoteItems, ...localSeed], chips, trimmed).slice(0, 12)
+            setSuggestions(merged)
+            setSuggestOpen(merged.length > 0)
+            setActiveSuggestIdx(0)
+          } catch {
+            if (seq !== suggestSeqRef.current) return
+            setSuggestions(localSeed)
+            setSuggestOpen(localSeed.length > 0)
+            setActiveSuggestIdx(0)
+          }
+        }, 120)
+
+        return () => clearTimeout(timer)
+      }, [inputText, accountId, disabled, chips, localContacts])
 
       const commitText = (rawText) => {
         const trimmed = String(rawText || '').trim()
@@ -3905,8 +4365,25 @@ window.__ModuleLoader__.load({
         const next = mergeRecipientChips(chips, parsed)
         onChangeChips(next)
         setInputText('')
+        setSuggestions([])
+        setSuggestOpen(false)
         if (pendingTextRef) pendingTextRef.current = ''
         return next
+      }
+
+      const pickSuggestion = (item) => {
+        if (!item || !item.email) return
+        const formatted = item.name ? `${item.name} <${item.email}>` : item.email
+        const parsed = parseRecipientTokens(formatted)
+        if (parsed.length > 0) {
+          onChangeChips(mergeRecipientChips(chips, parsed))
+        }
+        setInputText('')
+        setSuggestions([])
+        setSuggestOpen(false)
+        setActiveSuggestIdx(0)
+        if (pendingTextRef) pendingTextRef.current = ''
+        if (inputRef.current) inputRef.current.focus()
       }
 
       const removeAt = (idx) => {
@@ -3922,6 +4399,7 @@ window.__ModuleLoader__.load({
         if (disabled) return
         const target = chips[idx]
         if (!target) return
+        setSuggestOpen(false)
         setEditingIndex(idx)
         setEditingText(target.raw || target.email || '')
         setTimeout(() => {
@@ -3949,6 +4427,31 @@ window.__ModuleLoader__.load({
 
       const handleInputKeyDown = (event) => {
         if (disabled) return
+        if (suggestOpen && suggestions.length > 0) {
+          if (event.key === 'ArrowDown') {
+            event.preventDefault()
+            setActiveSuggestIdx((prev) => (prev + 1) % suggestions.length)
+            return
+          }
+          if (event.key === 'ArrowUp') {
+            event.preventDefault()
+            setActiveSuggestIdx((prev) => (prev - 1 + suggestions.length) % suggestions.length)
+            return
+          }
+          if (event.key === 'Escape') {
+            event.preventDefault()
+            setSuggestOpen(false)
+            return
+          }
+          if (event.key === 'Enter') {
+            event.preventDefault()
+            const chosen = suggestions[activeSuggestIdx] || suggestions[0]
+            if (chosen) {
+              pickSuggestion(chosen)
+              return
+            }
+          }
+        }
         if (
           event.key === 'Enter' ||
           event.key === ',' ||
@@ -3979,6 +4482,25 @@ window.__ModuleLoader__.load({
           commitText(`${inputText} ${pasted}`)
         }
       }
+
+      const pickerButton =
+        typeof onOpenContactPicker === 'function'
+          ? h(
+              'button',
+              {
+                key: 'contact-picker-btn',
+                type: 'button',
+                className: 'dm-btn',
+                style: styles.recipientPickerBtn,
+                title: t('composePickContacts'),
+                'aria-label': t('composePickContacts'),
+                'data-contact-picker-trigger': fieldId || 'true',
+                disabled,
+                onClick: onOpenContactPicker,
+              },
+              h(SvgIcon, { name: 'users', size: 14 }),
+            )
+          : null
 
       return h(
         'div',
@@ -4079,14 +4601,92 @@ window.__ModuleLoader__.load({
               setInputText(nextVal)
               if (pendingTextRef) pendingTextRef.current = nextVal
             },
+            onFocus: () => {
+              if (inputText.trim() && suggestions.length > 0) setSuggestOpen(true)
+            },
             onKeyDown: handleInputKeyDown,
             onPaste: handlePaste,
             onBlur: () => {
+              setSuggestOpen(false)
               if (inputText.trim()) commitText(inputText)
             },
           }),
         ),
-        rightActions ? h('div', { style: styles.recipientRightActions }, rightActions) : null,
+        rightActions || pickerButton
+          ? h('div', { style: styles.recipientRightActions }, rightActions, pickerButton)
+          : null,
+        suggestOpen && suggestions.length > 0
+          ? h(
+              'div',
+              {
+                style: styles.recipientSuggestMenu,
+                role: 'listbox',
+                'data-recipient-suggest': fieldId || 'true',
+              },
+              h('div', { style: styles.recipientSuggestHint }, t('composeSuggestEscHint')),
+              suggestions.map((item, idx) => {
+                const active = idx === activeSuggestIdx
+                const sourceText =
+                  item.source === 'contact'
+                    ? item.groupName || t('composeSuggestSourceContact')
+                    : t('composeSuggestSourceHistory')
+                return h(
+                  'button',
+                  {
+                    key: item.email,
+                    type: 'button',
+                    role: 'option',
+                    'aria-selected': active,
+                    style: {
+                      ...styles.recipientSuggestItem,
+                      ...(active ? styles.recipientSuggestItemActive : null),
+                    },
+                    onMouseEnter: () => setActiveSuggestIdx(idx),
+                    onMouseDown: (event) => {
+                      event.preventDefault()
+                      pickSuggestion(item)
+                    },
+                  },
+                  h(AvatarBadge, { label: item.name || item.email, size: 28 }),
+                  h(
+                    'div',
+                    { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 } },
+                    h(
+                      'div',
+                      { style: { display: 'flex', alignItems: 'center', gap: 6 } },
+                      h(
+                        'span',
+                        {
+                          style: {
+                            fontSize: 12,
+                            fontWeight: 500,
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          },
+                        },
+                        renderHighlightedMatch(item.name || item.email, inputText),
+                      ),
+                      h('span', { style: styles.recipientSuggestTag }, sourceText),
+                    ),
+                    h(
+                      'span',
+                      {
+                        style: {
+                          fontSize: 11,
+                          color: 'var(--dsw-alias-label-secondary)',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        },
+                      },
+                      renderHighlightedMatch(item.email, inputText),
+                    ),
+                  ),
+                )
+              }),
+            )
+          : null,
       )
     }
 
@@ -4103,6 +4703,9 @@ window.__ModuleLoader__.load({
       const [linkOpen, setLinkOpen] = React.useState(false)
       const [linkUrl, setLinkUrl] = React.useState('https://')
       const [linkText, setLinkText] = React.useState('')
+      const [contacts, setContacts] = React.useState([])
+      const [contactGroups, setContactGroups] = React.useState([])
+      const [pickerTarget, setPickerTarget] = React.useState(null)
       const linkRangeRef = React.useRef(null)
       const toPendingRef = React.useRef('')
       const ccPendingRef = React.useRef('')
@@ -4118,6 +4721,24 @@ window.__ModuleLoader__.load({
       const updateCcChips = (next) => {
         setCcChips(next)
         setDraft((prev) => ({ ...prev, cc: formatRecipients(next) }))
+      }
+
+      const applyContactPicker = (pickedContacts, allBookContacts) => {
+        const bookEmails = new Set(
+          (Array.isArray(allBookContacts) ? allBookContacts : [])
+            .map((c) => String((c && c.email) || '').trim().toLowerCase())
+            .filter(Boolean),
+        )
+        const pickedChips = (Array.isArray(pickedContacts) ? pickedContacts : [])
+          .map((c) => parseSingleRecipient(c.name ? `${c.name} <${c.email}>` : c.email))
+          .filter(Boolean)
+        const mergeTarget = (current) => {
+          const manualOnly = current.filter((chip) => !chip.valid || !bookEmails.has(chip.email.toLowerCase()))
+          return mergeRecipientChips(manualOnly, pickedChips)
+        }
+        if (pickerTarget === 'to') updateToChips(mergeTarget(toChips))
+        else if (pickerTarget === 'cc') updateCcChips(mergeTarget(ccChips))
+        setPickerTarget(null)
       }
 
       /** 发送/保存/复制前先冲刷输入框里尚未回车的尾部文本，避免漏掉最后一个刚打完的地址。 */
@@ -4138,7 +4759,7 @@ window.__ModuleLoader__.load({
         }
       }
 
-      // 取账户签名（HTML 版），用于初始正文与「插入签名」
+      // 取账户签名（HTML 版）并预加载通讯录及分组（供联想与行末通讯录直选按钮使用）
       React.useEffect(() => {
         let cancelled = false
         const run = async () => {
@@ -4157,7 +4778,30 @@ window.__ModuleLoader__.load({
             editorRef.current.innerHTML = cidToDisplay(htmlFromPlainDraft(initial.body, signature))
           }
         }
+        const loadBook = async () => {
+          try {
+            const [cRes, gRes] = await Promise.all([
+              call('/contacts', {}).catch(() => null),
+              call('/contacts/groups', {}).catch(() => null),
+            ])
+            if (cancelled) return
+            const groupList = (gRes && gRes.groups) || []
+            const groupMap = {}
+            for (const g of groupList) {
+              if (g && g.id) groupMap[g.id] = g.name || ''
+            }
+            const contactList = ((cRes && cRes.contacts) || []).map((c) => ({
+              ...c,
+              groupName: c && c.groupId ? groupMap[c.groupId] || '' : '',
+            }))
+            setContactGroups(groupList)
+            setContacts(contactList)
+          } catch {
+            // 通讯录加载失败不影响手动输入收件人
+          }
+        }
         void run()
+        void loadBook()
         return () => {
           cancelled = true
         }
@@ -4418,6 +5062,9 @@ window.__ModuleLoader__.load({
               onChangeChips: updateToChips,
               placeholder: t('composeToPlaceholder'),
               pendingTextRef: toPendingRef,
+              accountId,
+              localContacts: contacts,
+              onOpenContactPicker: () => setPickerTarget('to'),
             }),
             h(RecipientField, {
               t,
@@ -4428,6 +5075,9 @@ window.__ModuleLoader__.load({
               placeholder: t('composeCcPlaceholder'),
               divider: true,
               pendingTextRef: ccPendingRef,
+              accountId,
+              localContacts: contacts,
+              onOpenContactPicker: () => setPickerTarget('cc'),
             }),
           ),
           field('composeSubject', 'subject'),
@@ -4511,6 +5161,19 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', className: 'dm-btn', style: styles.btnSmall, onClick: onClose }, t('composeClose')),
           ),
         ),
+        pickerTarget
+          ? h(ContactPickerModal, {
+              t,
+              targetLabel: pickerTarget === 'cc' ? t('composeCc') : t('composeTo'),
+              contacts,
+              groups: contactGroups,
+              initialEmails: (pickerTarget === 'cc' ? ccChips : toChips)
+                .filter((chip) => chip.valid)
+                .map((chip) => chip.email),
+              onApply: applyContactPicker,
+              onClose: () => setPickerTarget(null),
+            })
+          : null,
       )
     }
 
@@ -16716,6 +17379,8 @@ window.__ModuleLoader__.load({
         parseRecipientTokens,
         mergeRecipientChips,
         formatRecipients,
+        filterRecipientSuggestions,
+        ContactPickerModal,
         ContactCardPopover,
         KbFilePreviewPane,
         AgentSplitPane,
