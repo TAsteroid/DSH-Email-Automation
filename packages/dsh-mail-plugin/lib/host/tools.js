@@ -39,6 +39,13 @@ const ACTION_CATEGORIES = {
   template_save: 'templates',
   template_delete: 'templates',
   template_export: 'templates',
+  calendar_list: 'calendar',
+  calendar_get: 'calendar',
+  calendar_save: 'calendar',
+  calendar_delete: 'calendar',
+  calendar_freebusy: 'calendar',
+  calendar_from_email: 'calendar',
+  calendar_prepare_invite_draft: 'calendar',
 }
 
 const ACTION_ALIASES = {
@@ -48,6 +55,11 @@ const ACTION_ALIASES = {
   mail_list_messages: 'messages',
   list_contacts: 'contacts',
   list_templates: 'templates',
+  list_events: 'calendar_list',
+  create_event: 'calendar_save',
+  save_event: 'calendar_save',
+  delete_event: 'calendar_delete',
+  freebusy: 'calendar_freebusy',
 }
 
 const sanitizeToolFilename = (raw, fallback = 'mail-templates') => {
@@ -1814,6 +1826,488 @@ export function registerMailTools({
     'mail: register mail_template_export tool',
   )
 
+  // ---- 日历与日程管理工具（Compact 模式收入 mail_call，Full 模式独立注册）----
+  ctx.effect(
+    () =>
+      ctx.tools.register({
+        name: 'mail_calendar_list',
+        description:
+          'List calendar events in a UTC ISO-8601 time range (recurring RRULE events are expanded automatically). Read-only.',
+        parameters: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            start: { type: 'string', description: 'Range start ISO-8601 UTC (e.g. "2026-12-10T00:00:00Z")' },
+            end: { type: 'string', description: 'Range end ISO-8601 UTC (e.g. "2026-12-17T23:59:59Z")' },
+            accountId: { type: 'string', description: 'Optional account id filter' },
+            sourceIds: { type: 'array', items: { type: 'string' }, description: 'Optional calendar source ids' },
+            query: { type: 'string', description: 'Optional keyword filter across title, location, description, attendees' },
+            expandRecurring: { type: 'boolean', description: 'Expand recurring events (default true)' },
+          },
+        },
+        output: {
+          schema: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              available: { type: 'boolean' },
+              reason: { type: 'string' },
+              start: { type: 'string' },
+              end: { type: 'string' },
+              events: { type: 'array', items: { type: 'object' } },
+            },
+            required: ['available', 'events'],
+          },
+          render(_args, value) {
+            if (!value.available) return [{ type: 'text', text: `calendar list failed: ${value.reason || 'unknown'}` }]
+            if (value.events.length === 0) return [{ type: 'text', text: `no calendar events in ${value.start || ''}..${value.end || ''}` }]
+            const lines = value.events.map((ev) => {
+              const loc = ev.location ? ` @ ${ev.location}` : ''
+              const flags = [ev.allDay ? 'all-day' : '', ev.rrule ? 'recurring' : '', ev.status === 'cancelled' ? 'CANCELLED' : '']
+                .filter(Boolean)
+                .join(', ')
+              return `- [${ev.id}] ${ev.startAt}..${ev.endAt} | ${ev.title || '(untitled)'}${loc}${flags ? ` (${flags})` : ''}`
+            })
+            return [{ type: 'text', text: lines.join('\n') }]
+          },
+        },
+        timeoutMs: 20_000,
+        isConcurrencySafe: () => true,
+        async execute(args, exec) {
+          const params = {}
+          if (typeof args.start === 'string' && args.start.trim()) params.start = args.start.trim()
+          if (typeof args.end === 'string' && args.end.trim()) params.end = args.end.trim()
+          if (typeof args.accountId === 'string' && args.accountId.trim()) params.accountId = args.accountId.trim()
+          if (Array.isArray(args.sourceIds)) params.sourceIds = args.sourceIds
+          if (typeof args.query === 'string' && args.query.trim()) params.query = args.query.trim()
+          if (typeof args.expandRecurring === 'boolean') params.expandRecurring = args.expandRecurring
+          const res = await callCoreFor(exec, 'calendar.list', params)
+          if (!res.available) return { available: false, reason: res.reason.message, start: '', end: '', events: [] }
+          return {
+            available: true,
+            reason: '',
+            start: res.value?.start || '',
+            end: res.value?.end || '',
+            events: res.value?.events || [],
+          }
+        },
+      }),
+    'mail: register mail_calendar_list tool',
+  )
+
+  ctx.effect(
+    () =>
+      ctx.tools.register({
+        name: 'mail_calendar_get',
+        description: 'Get full details of one calendar event by id, including attendees, recurrence rule, and linked source email metadata.',
+        parameters: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            id: { type: 'string', description: 'Calendar event id' },
+          },
+          required: ['id'],
+        },
+        output: {
+          schema: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              available: { type: 'boolean' },
+              reason: { type: 'string' },
+              event: { type: 'object' },
+              sourceMessage: { type: 'object' },
+            },
+            required: ['available'],
+          },
+          render(_args, value) {
+            if (!value.available) return [{ type: 'text', text: `calendar get failed: ${value.reason || 'unknown'}` }]
+            const ev = value.event || {}
+            const lines = [
+              `[${ev.id || ''}] ${ev.title || '(untitled)'}`,
+              `time: ${ev.startAt || ''} .. ${ev.endAt || ''} (${ev.timezone || 'UTC'}${ev.allDay ? ', all-day' : ''})`,
+            ]
+            if (ev.location) lines.push(`location: ${ev.location}`)
+            if (ev.meetingUrl) lines.push(`meetingUrl: ${ev.meetingUrl}`)
+            if (ev.rrule) lines.push(`rrule: ${ev.rrule}`)
+            if (Array.isArray(ev.attendees) && ev.attendees.length > 0) {
+              lines.push(`attendees: ${ev.attendees.map((a) => `${a.name || a.email} <${a.email}> (${a.status || 'needs-action'})`).join(', ')}`)
+            }
+            if (value.sourceMessage?.id) {
+              lines.push(`sourceEmail: [${value.sourceMessage.id}] ${value.sourceMessage.subject || ''}`)
+            }
+            if (ev.description) lines.push('', ev.description)
+            return [{ type: 'text', text: lines.join('\n') }]
+          },
+        },
+        timeoutMs: 20_000,
+        isConcurrencySafe: () => true,
+        async execute(args, exec) {
+          const res = await callCoreFor(exec, 'calendar.get', { id: String(args.id || '').trim() })
+          if (!res.available) return { available: false, reason: res.reason.message }
+          const out = { available: true, reason: '', event: res.value?.event || {} }
+          if (res.value?.sourceMessage) out.sourceMessage = res.value.sourceMessage
+          return out
+        },
+      }),
+    'mail: register mail_calendar_get tool',
+  )
+
+  ctx.effect(
+    () =>
+      ctx.tools.register({
+        name: 'mail_calendar_save',
+        description:
+          'Create or update a local or CalDAV calendar event (returns overlap conflict warnings). Does NOT email external attendees; to send an .ics invitation, call calendar_prepare_invite_draft + mail_send_draft.',
+        parameters: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            id: { type: 'string', description: 'Existing event id when updating; omit to create' },
+            sourceId: { type: 'string', description: 'Calendar source id (defaults to local_default)' },
+            accountId: { type: 'string', description: 'Optional mailbox account id' },
+            title: { type: 'string', description: 'Event title' },
+            startAt: { type: 'string', description: 'Start timestamp in ISO-8601 (e.g. "2026-12-15T14:00:00+08:00" or UTC Z)' },
+            endAt: { type: 'string', description: 'End timestamp in ISO-8601 (defaults to +1h or +1d for all-day)' },
+            timezone: { type: 'string', description: 'IANA timezone (default Asia/Shanghai)' },
+            allDay: { type: 'boolean', description: 'Whether this is an all-day event' },
+            location: { type: 'string', description: 'Meeting room or address' },
+            meetingUrl: { type: 'string', description: 'Online meeting URL' },
+            description: { type: 'string', description: 'Agenda or notes' },
+            rrule: { type: 'string', description: 'Optional RFC 5545 RRULE (e.g. "FREQ=WEEKLY;BYDAY=MO,WE;COUNT=6")' },
+            status: { type: 'string', enum: ['confirmed', 'tentative', 'cancelled'] },
+            busyStatus: { type: 'string', enum: ['busy', 'free', 'tentative'] },
+            reminderMinutes: { type: 'number', description: 'Minutes before start to remind (0/5/15/30/60/1440)' },
+            attendees: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  email: { type: 'string' },
+                  name: { type: 'string' },
+                  status: { type: 'string' },
+                },
+                required: ['email'],
+              },
+            },
+            sourceMessageId: { type: 'string', description: 'Optional linked email messageId' },
+          },
+          required: ['title', 'startAt'],
+        },
+        output: {
+          schema: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              available: { type: 'boolean' },
+              reason: { type: 'string' },
+              event: { type: 'object' },
+              conflicts: { type: 'array', items: { type: 'object' } },
+            },
+            required: ['available', 'conflicts'],
+          },
+          render(_args, value) {
+            if (!value.available) return [{ type: 'text', text: `calendar save failed: ${value.reason || 'unknown'}` }]
+            const ev = value.event || {}
+            const lines = [`saved event [${ev.id || ''}] "${ev.title || ''}" (${ev.startAt || ''} .. ${ev.endAt || ''})`]
+            if (value.conflicts.length > 0) {
+              lines.push(`WARNING: ${value.conflicts.length} conflict(s): ${value.conflicts.map((c) => `${c.title} (${c.startAt})`).join('; ')}`)
+            }
+            return [{ type: 'text', text: lines.join('\n') }]
+          },
+        },
+        timeoutMs: 20_000,
+        isConcurrencySafe: () => false,
+        async execute(args, exec) {
+          const res = await callCoreFor(exec, 'calendar.save', args)
+          if (!res.available) return { available: false, reason: res.reason.message, conflicts: [] }
+          broadcastSse?.('calendar', { event: 'calendar.event.saved', eventId: res.value?.event?.id || '' })
+          return {
+            available: true,
+            reason: '',
+            event: res.value?.event || {},
+            conflicts: res.value?.conflicts || [],
+          }
+        },
+      }),
+    'mail: register mail_calendar_save tool',
+  )
+
+  ctx.effect(
+    () =>
+      ctx.tools.register({
+        name: 'mail_calendar_delete',
+        description: 'Delete a calendar event (or exclude a single recurring occurrence with scope="occurrence" and occurrenceStartAt).',
+        parameters: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            id: { type: 'string', description: 'Calendar event id' },
+            scope: { type: 'string', enum: ['series', 'occurrence'], description: 'Default "series"' },
+            occurrenceStartAt: { type: 'string', description: 'UTC ISO start timestamp when scope="occurrence"' },
+          },
+          required: ['id'],
+        },
+        output: {
+          schema: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              available: { type: 'boolean' },
+              reason: { type: 'string' },
+              deleted: { type: 'boolean' },
+              mode: { type: 'string' },
+            },
+            required: ['available', 'deleted'],
+          },
+          render(_args, value) {
+            if (!value.available) return [{ type: 'text', text: `calendar delete failed: ${value.reason || 'unknown'}` }]
+            return [{ type: 'text', text: `deleted event (${value.mode || 'ok'})` }]
+          },
+        },
+        timeoutMs: 20_000,
+        isConcurrencySafe: () => false,
+        async execute(args, exec) {
+          const res = await callCoreFor(exec, 'calendar.delete', args)
+          if (!res.available) return { available: false, reason: res.reason.message, deleted: false, mode: '' }
+          broadcastSse?.('calendar', { event: 'calendar.event.deleted', eventId: String(args.id || '') })
+          return {
+            available: true,
+            reason: '',
+            deleted: Boolean(res.value?.deleted),
+            mode: res.value?.mode || '',
+          }
+        },
+      }),
+    'mail: register mail_calendar_delete tool',
+  )
+
+  ctx.effect(
+    () =>
+      ctx.tools.register({
+        name: 'mail_calendar_freebusy',
+        description: 'Check busy intervals and find open free time slots within working hours for scheduling meetings. Read-only.',
+        parameters: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            start: { type: 'string', description: 'Range start ISO-8601' },
+            end: { type: 'string', description: 'Range end ISO-8601' },
+            durationMinutes: { type: 'number', description: 'Minimum slot duration in minutes (default 30)' },
+            workStartHour: { type: 'number', description: 'Local workday start hour 0-23 (default 9)' },
+            workEndHour: { type: 'number', description: 'Local workday end hour 1-24 (default 18)' },
+            timezone: { type: 'string', description: 'Local timezone (default Asia/Shanghai)' },
+            includeWeekends: { type: 'boolean', description: 'Include Saturday/Sunday (default false)' },
+            accountId: { type: 'string', description: 'Optional account id filter' },
+          },
+          required: ['start', 'end'],
+        },
+        output: {
+          schema: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              available: { type: 'boolean' },
+              reason: { type: 'string' },
+              busy: { type: 'array', items: { type: 'object' } },
+              freeSlots: { type: 'array', items: { type: 'object' } },
+            },
+            required: ['available', 'busy', 'freeSlots'],
+          },
+          render(_args, value) {
+            if (!value.available) return [{ type: 'text', text: `freebusy failed: ${value.reason || 'unknown'}` }]
+            const lines = [`busy intervals: ${value.busy.length}, free slots: ${value.freeSlots.length}`]
+            for (const slot of value.freeSlots.slice(0, 15)) {
+              lines.push(`- FREE ${slot.startAt} .. ${slot.endAt} (${slot.durationMinutes}m)`)
+            }
+            return [{ type: 'text', text: lines.join('\n') }]
+          },
+        },
+        timeoutMs: 20_000,
+        isConcurrencySafe: () => true,
+        async execute(args, exec) {
+          const res = await callCoreFor(exec, 'calendar.freeBusy', args)
+          if (!res.available) return { available: false, reason: res.reason.message, busy: [], freeSlots: [] }
+          return {
+            available: true,
+            reason: '',
+            busy: res.value?.busy || [],
+            freeSlots: res.value?.freeSlots || [],
+          }
+        },
+      }),
+    'mail: register mail_calendar_freebusy tool',
+  )
+
+  ctx.effect(
+    () =>
+      ctx.tools.register({
+        name: 'mail_calendar_from_email',
+        description:
+          'Create a calendar event linked to an email messageId. If the email contains a parsed .ics invite, imports it directly; otherwise creates an event using the provided title and startAt/endAt.',
+        parameters: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            messageId: { type: 'string', description: 'Source email messageId' },
+            sourceId: { type: 'string', description: 'Target calendar source id (default local_default)' },
+            title: { type: 'string', description: 'Event title (optional when email has an .ics invite)' },
+            startAt: { type: 'string', description: 'Event start ISO-8601 (required when email has no .ics invite)' },
+            endAt: { type: 'string', description: 'Event end ISO-8601' },
+            location: { type: 'string' },
+            meetingUrl: { type: 'string' },
+            description: { type: 'string' },
+            reminderMinutes: { type: 'number' },
+          },
+          required: ['messageId'],
+        },
+        output: {
+          schema: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              available: { type: 'boolean' },
+              reason: { type: 'string' },
+              fromInvite: { type: 'boolean' },
+              event: { type: 'object' },
+              conflicts: { type: 'array', items: { type: 'object' } },
+            },
+            required: ['available', 'fromInvite', 'conflicts'],
+          },
+          render(_args, value) {
+            if (!value.available) return [{ type: 'text', text: `calendar_from_email failed: ${value.reason || 'unknown'}` }]
+            const ev = value.event || {}
+            return [
+              {
+                type: 'text',
+                text: `created event [${ev.id || ''}] "${ev.title || ''}" (${ev.startAt || ''}..${ev.endAt || ''}) from ${value.fromInvite ? '.ics invite' : 'email'}`,
+              },
+            ]
+          },
+        },
+        timeoutMs: 30_000,
+        isConcurrencySafe: () => false,
+        async execute(args, exec) {
+          const messageId = String(args.messageId || '').trim()
+          const sourceId = typeof args.sourceId === 'string' && args.sourceId.trim() ? args.sourceId.trim() : undefined
+          const invRes = await callCoreFor(exec, 'calendar.invitesForMessage', { messageId, hydrate: false })
+          const invites = invRes.available && Array.isArray(invRes.value?.invites) ? invRes.value.invites : []
+          if (invites.length > 0 && !args.startAt) {
+            const imported = await callCoreFor(exec, 'calendar.importInvite', {
+              inviteId: invites[0].id,
+              ...(sourceId ? { sourceId } : {}),
+            })
+            if (!imported.available) {
+              return { available: false, reason: imported.reason.message, fromInvite: true, conflicts: [] }
+            }
+            broadcastSse?.('calendar', { event: 'calendar.invite.imported', eventId: imported.value?.event?.id || '' })
+            return { available: true, reason: '', fromInvite: true, event: imported.value?.event || {}, conflicts: [] }
+          }
+          if (!args.startAt) {
+            return {
+              available: false,
+              reason: 'no .ics invite found in this email; provide title and startAt to create an event',
+              fromInvite: false,
+              conflicts: [],
+            }
+          }
+          const msgRes = await callCoreFor(exec, 'message.get', { id: messageId })
+          if (!msgRes.available) {
+            return { available: false, reason: msgRes.reason.message, fromInvite: false, conflicts: [] }
+          }
+          const msg = msgRes.value || {}
+          const saved = await callCoreFor(exec, 'calendar.save', {
+            ...(sourceId ? { sourceId } : {}),
+            accountId: msg.accountId || '',
+            title: (typeof args.title === 'string' && args.title.trim()) || msg.subject || '(邮件日程)',
+            startAt: args.startAt,
+            endAt: args.endAt || '',
+            location: args.location || '',
+            meetingUrl: args.meetingUrl || '',
+            description: args.description || msg.snippet || '',
+            reminderMinutes: args.reminderMinutes,
+            sourceMessageId: messageId,
+          })
+          if (!saved.available) {
+            return { available: false, reason: saved.reason.message, fromInvite: false, conflicts: [] }
+          }
+          broadcastSse?.('calendar', { event: 'calendar.event.saved', eventId: saved.value?.event?.id || '' })
+          return {
+            available: true,
+            reason: '',
+            fromInvite: false,
+            event: saved.value?.event || {},
+            conflicts: saved.value?.conflicts || [],
+          }
+        },
+      }),
+    'mail: register mail_calendar_from_email tool',
+  )
+
+  ctx.effect(
+    () =>
+      ctx.tools.register({
+        name: 'mail_calendar_prepare_invite_draft',
+        description:
+          'Prepare an approval-bound email draft carrying an RFC 6047 .ics invitation (REQUEST/CANCEL for an eventId) or RSVP response (REPLY for an inviteId + status). Does NOT send the email — call standalone `mail_send_draft` afterwards so the user can approve sending.',
+        parameters: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            eventId: { type: 'string', description: 'Event id for sending REQUEST or CANCEL invitation' },
+            method: { type: 'string', enum: ['REQUEST', 'CANCEL'], description: 'Default REQUEST (when eventId is provided)' },
+            inviteId: { type: 'string', description: 'Message invite id for sending an RSVP reply' },
+            status: { type: 'string', enum: ['accepted', 'tentative', 'declined'], description: 'RSVP status (required when inviteId is provided)' },
+            comment: { type: 'string', description: 'Optional RSVP comment' },
+            accountId: { type: 'string', description: 'Optional sender mailbox account id' },
+          },
+        },
+        output: {
+          schema: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              available: { type: 'boolean' },
+              reason: { type: 'string' },
+              draftId: { type: 'string' },
+              accountId: { type: 'string' },
+              to: { type: 'string' },
+              subject: { type: 'string' },
+              calendarMethod: { type: 'string' },
+              contentHash: { type: 'string' },
+            },
+            required: ['available'],
+          },
+          render(_args, value) {
+            if (!value.available) return [{ type: 'text', text: `prepare invite draft failed: ${value.reason || 'unknown'}` }]
+            return [
+              {
+                type: 'text',
+                text: `prepared ${value.calendarMethod} draft [${value.draftId}] to ${value.to} ("${value.subject}"). Call mail_send_draft({ draftId: "${value.draftId}" }) to request user approval and send.`,
+              },
+            ]
+          },
+        },
+        timeoutMs: 20_000,
+        isConcurrencySafe: () => false,
+        async execute(args, exec) {
+          const res = await callCoreFor(exec, 'calendar.prepareInviteDraft', args)
+          if (!res.available) return { available: false, reason: res.reason.message }
+          return {
+            available: true,
+            reason: '',
+            draftId: res.value?.draftId || '',
+            accountId: res.value?.accountId || '',
+            to: res.value?.to || '',
+            subject: res.value?.subject || '',
+            calendarMethod: res.value?.calendarMethod || '',
+            contentHash: res.value?.contentHash || '',
+          }
+        },
+      }),
+    'mail: register mail_calendar_prepare_invite_draft tool',
+  )
+
   if (mode === 'full') {
     for (const item of collected) {
       hostCtx.effect(() => hostCtx.tools.register(item.def), item.label)
@@ -1823,7 +2317,7 @@ export function registerMailTools({
 
   // ---- Compact 模式（默认）：4 个核心工具 -----------------------------------
   // 1) mail_help — 按需查询动作列表与参数 Schema
-  // 2) mail_call — 分发 23 个常规邮件动作（复刻底层工具的 execute 与 output.render）
+  // 2) mail_call — 分发全部常规邮件与日历动作（复刻底层工具的 execute 与 output.render）
   // 3) mail_request_approval / 4) mail_send_draft — 独立保留，确保发信审批策略边界清晰
   const actionMap = new Map()
   const standaloneItems = []
@@ -1895,14 +2389,14 @@ export function registerMailTools({
       hostCtx.tools.register({
         name: 'mail_help',
         description:
-          'Inspect available DSH Mail actions and exact parameter schemas for `mail_call`. Omit `topic` for a compact overview, or pass a category (`read`, `sync`, `draft`, `contacts`, `templates`) or action name for full parameter details.',
+          'Inspect available DSH Mail & Calendar actions and exact parameter schemas for `mail_call`. Omit `topic` for a compact overview, or pass a category (`read`, `sync`, `draft`, `contacts`, `templates`, `calendar`) or action name for full parameter details.',
         parameters: {
           type: 'object',
           additionalProperties: false,
           properties: {
             topic: {
               type: 'string',
-              description: 'Optional action name (e.g. "search", "contact_save") or category ("read", "sync", "draft", "contacts", "templates", "all").',
+              description: 'Optional action name (e.g. "search", "calendar_save") or category ("read", "sync", "draft", "contacts", "templates", "calendar", "all").',
             },
           },
         },
@@ -2037,7 +2531,7 @@ export function registerMailTools({
             topic: rawTopic,
             actions: [],
             standaloneTools,
-            error: `Unknown topic "${rawTopic}". Valid categories: read, sync, draft, contacts, templates, all. Valid actions: ${actionListLine}.`,
+            error: `Unknown topic "${rawTopic}". Valid categories: read, sync, draft, contacts, templates, calendar, all. Valid actions: ${actionListLine}.`,
           }
         },
       }),

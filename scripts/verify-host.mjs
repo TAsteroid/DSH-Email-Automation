@@ -373,6 +373,150 @@ function handleMethod(method, params) {
       threadId: 'acc_1:<root@example>',
     }
   }
+  if (method === 'calendar.sources') {
+    return {
+      sources: [
+        {
+          id: 'local_default',
+          accountId: '',
+          name: '本地日历',
+          kind: 'local',
+          color: '#3b82f6',
+          enabled: true,
+          hasCredential: false,
+          reuseAccountCredential: false,
+          readOnly: false,
+        },
+      ],
+      presets: [{ id: 'aliyun', name: '阿里邮箱', caldavUrl: 'https://caldav.mxhichina.com/', hint: '' }],
+      pendingInvites: 1,
+    }
+  }
+  if (method === 'calendar.sourceSave') {
+    return {
+      source: {
+        id: params.id || 'csrc_1',
+        accountId: params.accountId || '',
+        name: params.name || '工作日历',
+        kind: params.kind || 'caldav',
+        caldavUrl: params.caldavUrl || '',
+        calendarUrl: params.calendarUrl || '',
+        username: params.username || '',
+        hasCredential: Boolean(params.password || params.reuseAccountCredential),
+        reuseAccountCredential: params.reuseAccountCredential === true,
+        color: params.color || '#10b981',
+        enabled: params.enabled !== false,
+      },
+    }
+  }
+  if (method === 'calendar.sourceDelete') return { removed: true }
+  if (method === 'calendar.discover') {
+    return {
+      ok: true,
+      calendars: [{ calendarUrl: 'https://dav.example.com/u/work/', calendarHomeUrl: 'https://dav.example.com/u/', name: '工作日历', color: '#10b981', ctag: 'c1', readOnly: false }],
+    }
+  }
+  if (method === 'calendar.sync') {
+    return { results: [{ sourceId: params.sourceId || 'csrc_1', skipped: false, pushed: 1, pulled: 1, deleted: 0, conflicts: 0 }] }
+  }
+  if (method === 'calendar.resolveConflict') {
+    return { resolved: true, strategy: params.strategy, event: { id: params.eventId, syncState: 'synced', hasConflict: false } }
+  }
+  if (method === 'calendar.list') {
+    return {
+      start: params.start || '2026-12-01T00:00:00Z',
+      end: params.end || '2026-12-31T23:59:59Z',
+      events: [
+        {
+          id: 'evt_1',
+          sourceId: 'local_default',
+          uid: 'evt-1@dsh',
+          title: '产品周会',
+          startAt: '2026-12-15T02:00:00Z',
+          endAt: '2026-12-15T03:00:00Z',
+          timezone: 'Asia/Shanghai',
+          allDay: false,
+          location: '3F 会议室',
+          status: 'confirmed',
+          busyStatus: 'busy',
+        },
+      ],
+    }
+  }
+  if (method === 'calendar.get') {
+    return {
+      event: {
+        id: params.id || 'evt_1',
+        sourceId: 'local_default',
+        uid: 'evt-1@dsh',
+        title: '产品周会',
+        startAt: '2026-12-15T02:00:00Z',
+        endAt: '2026-12-15T03:00:00Z',
+        timezone: 'Asia/Shanghai',
+        allDay: false,
+        location: '3F 会议室',
+        attendees: [{ email: 'bob@example.com', name: 'Bob', status: 'accepted' }],
+      },
+      sourceMessage: { id: 'msg_1', subject: '合同确认' },
+    }
+  }
+  if (method === 'calendar.save') {
+    return {
+      event: {
+        id: params.id || 'evt_new',
+        sourceId: params.sourceId || 'local_default',
+        uid: 'evt-new@dsh',
+        title: params.title || '新会议',
+        startAt: params.startAt || '2026-12-16T02:00:00Z',
+        endAt: params.endAt || '2026-12-16T03:00:00Z',
+        syncState: 'synced',
+      },
+      conflicts: [],
+    }
+  }
+  if (method === 'calendar.delete') return { deleted: true, mode: params.scope === 'occurrence' ? 'excluded_occurrence' : 'hard_delete' }
+  if (method === 'calendar.conflicts') return { conflicts: [] }
+  if (method === 'calendar.freeBusy') {
+    return {
+      busy: [{ startAt: '2026-12-15T02:00:00Z', endAt: '2026-12-15T03:00:00Z' }],
+      freeSlots: [{ startAt: '2026-12-15T03:00:00Z', endAt: '2026-12-15T06:00:00Z', durationMinutes: 180 }],
+    }
+  }
+  if (method === 'calendar.importIcs') return { imported: 1, events: [{ id: 'evt_imp' }] }
+  if (method === 'calendar.exportIcs') return { filename: 'dsh-calendar.ics', ics: 'BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n', count: 1 }
+  if (method === 'calendar.invitesForMessage') {
+    return {
+      invites: [
+        {
+          id: 'inv_1',
+          messageId: params.messageId,
+          uid: 'inv-uid-1',
+          method: 'REQUEST',
+          title: '客户方案评审',
+          startAt: '2026-12-18T06:00:00Z',
+          endAt: '2026-12-18T07:00:00Z',
+          rsvpStatus: 'none',
+        },
+      ],
+    }
+  }
+  if (method === 'calendar.importInvite') return { event: { id: 'evt_from_inv', title: '客户方案评审', startAt: '2026-12-18T06:00:00Z', endAt: '2026-12-18T07:00:00Z' }, invite: { id: params.inviteId, linkedEventId: 'evt_from_inv' } }
+  if (method === 'calendar.rsvpDirect') return { sent: true, messageId: '<rsvp@example>', invite: { id: params.inviteId, rsvpStatus: params.status }, event: { id: 'evt_rsvp' } }
+  if (method === 'calendar.sendInviteDirect') return { sent: true, messageId: '<inv@example>', to: 'bob@example.com', method: params.method || 'REQUEST', executedAt: '2026-12-10T00:00:00Z' }
+  if (method === 'calendar.prepareInviteDraft') {
+    return {
+      draftId: 'dft_cal_1',
+      accountId: 'acc_1',
+      to: 'bob@example.com',
+      subject: '邀请：产品周会',
+      calendarMethod: params.inviteId ? 'REPLY' : params.method || 'REQUEST',
+      contentHash: 'abc123',
+      status: 'draft',
+    }
+  }
+  if (method === 'calendar.dueReminders') return { reminders: [] }
+  if (method === 'calendar.snoozeReminder') return { eventId: params.eventId, snoozedUntil: '2026-12-15T02:05:00Z' }
+
   const error = new Error(`unknown method ${method}`)
   error.code = 'UNKNOWN_METHOD'
   throw error
@@ -1770,6 +1914,114 @@ if (statuses && statuses.body) {
   const blkRemove = await invoke('/api/dsh-mail/blocklist/remove', { method: 'POST', body: JSON.stringify({ email: 'spam@bad.org' }) })
   check(blkRemove && blkRemove.status === 200 && JSON.parse(blkRemove.body).value.blocked === false, 'blocklist/remove 应 200')
 
+  // ---- 日历工具严格 output.schema 校验（7 个新增工具）-----------------------
+  const calListRes = await tools.get('mail_calendar_list').execute({ start: '2026-12-01T00:00:00Z', end: '2026-12-31T23:59:59Z' }, {})
+  check(calListRes.available === true && calListRes.events.length === 1, 'mail_calendar_list 应返回日程列表')
+  check(tools.get('mail_calendar_list').output.render({}, calListRes)[0].text.includes('产品周会'), 'mail_calendar_list render 应包含日程标题')
+
+  const calGetRes = await tools.get('mail_calendar_get').execute({ id: 'evt_1' }, {})
+  check(calGetRes.available === true && calGetRes.event?.id === 'evt_1', 'mail_calendar_get 应返回日程详情')
+  check(tools.get('mail_calendar_get').output.render({}, calGetRes)[0].text.includes('合同确认'), 'mail_calendar_get render 应包含关联来源邮件')
+
+  const calSaveRes = await tools.get('mail_calendar_save').execute({ title: '技术评审', startAt: '2026-12-16T02:00:00Z' }, {})
+  check(calSaveRes.available === true && calSaveRes.event?.id === 'evt_new', 'mail_calendar_save 应创建日程')
+  check(tools.get('mail_calendar_save').output.render({}, calSaveRes)[0].text.includes('saved event'), 'mail_calendar_save render 应返回文本')
+
+  const calDelRes = await tools.get('mail_calendar_delete').execute({ id: 'evt_1' }, {})
+  check(calDelRes.available === true && calDelRes.deleted === true, 'mail_calendar_delete 应删除日程')
+
+  const calFbRes = await tools.get('mail_calendar_freebusy').execute({ start: '2026-12-15T00:00:00Z', end: '2026-12-15T12:00:00Z' }, {})
+  check(calFbRes.available === true && calFbRes.freeSlots.length === 1, 'mail_calendar_freebusy 应返回空闲时段')
+
+  const calFromMailRes = await tools.get('mail_calendar_from_email').execute({ messageId: 'msg_1' }, {})
+  check(calFromMailRes.available === true && calFromMailRes.fromInvite === true, 'mail_calendar_from_email 应优先导入邮件 .ics 邀请')
+
+  const calPrepRes = await tools.get('mail_calendar_prepare_invite_draft').execute({ eventId: 'evt_1', method: 'REQUEST' }, {})
+  check(calPrepRes.available === true && calPrepRes.draftId === 'dft_cal_1', 'mail_calendar_prepare_invite_draft 应生成审批绑定草稿')
+  check(
+    tools.get('mail_calendar_prepare_invite_draft').output.render({}, calPrepRes)[0].text.includes('mail_send_draft'),
+    'mail_calendar_prepare_invite_draft render 应提示调用 mail_send_draft 经用户审批发信',
+  )
+
+  // ---- 日历 HTTP 路由与 UI 直发守门 ----------------------------------------
+  const calSrcs = await invoke('/api/dsh-mail/calendar/sources', { method: 'POST', body: '{}' })
+  check(calSrcs && calSrcs.status === 200 && JSON.parse(calSrcs.body).value.sources.length === 1, 'calendar/sources 应 200')
+  const calSrcSave = await invoke('/api/dsh-mail/calendar/sources/save', {
+    method: 'POST',
+    body: JSON.stringify({ name: '工作日历', kind: 'caldav', caldavUrl: 'https://dav.example.com/', password: 'secret' }),
+  })
+  check(calSrcSave && calSrcSave.status === 200 && JSON.parse(calSrcSave.body).value.source.hasCredential === true, 'calendar/sources/save 应 200')
+  const calDisc = await invoke('/api/dsh-mail/calendar/sources/discover', {
+    method: 'POST',
+    body: JSON.stringify({ caldavUrl: 'https://dav.example.com/', username: 'me', password: 'secret' }),
+  })
+  check(calDisc && calDisc.status === 200 && JSON.parse(calDisc.body).value.calendars.length === 1, 'calendar/sources/discover 应 200')
+  const calSync = await invoke('/api/dsh-mail/calendar/sync', { method: 'POST', body: '{}' })
+  check(calSync && calSync.status === 200 && JSON.parse(calSync.body).value.results.length === 1, 'calendar/sync 应 200')
+  const calResolve = await invoke('/api/dsh-mail/calendar/conflicts/resolve', {
+    method: 'POST',
+    body: JSON.stringify({ eventId: 'evt_1', strategy: 'keep_local' }),
+  })
+  check(calResolve && calResolve.status === 200 && JSON.parse(calResolve.body).value.resolved === true, 'calendar/conflicts/resolve 应 200')
+  const calEvents = await invoke('/api/dsh-mail/calendar/events', { method: 'POST', body: '{}' })
+  check(calEvents && calEvents.status === 200 && JSON.parse(calEvents.body).value.events.length === 1, 'calendar/events 应 200')
+  const calEvtGet = await invoke('/api/dsh-mail/calendar/event', { method: 'POST', body: JSON.stringify({ id: 'evt_1' }) })
+  check(calEvtGet && calEvtGet.status === 200 && JSON.parse(calEvtGet.body).value.event.id === 'evt_1', 'calendar/event 应 200')
+  const calEvtSave = await invoke('/api/dsh-mail/calendar/events/save', {
+    method: 'POST',
+    body: JSON.stringify({ title: '新会议', startAt: '2026-12-16T02:00:00Z' }),
+  })
+  check(calEvtSave && calEvtSave.status === 200 && JSON.parse(calEvtSave.body).value.event.id === 'evt_new', 'calendar/events/save 应 200')
+  const calEvtDel = await invoke('/api/dsh-mail/calendar/events/delete', { method: 'POST', body: JSON.stringify({ id: 'evt_1' }) })
+  check(calEvtDel && calEvtDel.status === 200 && JSON.parse(calEvtDel.body).value.deleted === true, 'calendar/events/delete 应 200')
+  const calConf = await invoke('/api/dsh-mail/calendar/conflicts', {
+    method: 'POST',
+    body: JSON.stringify({ startAt: '2026-12-15T02:00:00Z', endAt: '2026-12-15T03:00:00Z' }),
+  })
+  check(calConf && calConf.status === 200, 'calendar/conflicts 应 200')
+  const calFb = await invoke('/api/dsh-mail/calendar/freebusy', {
+    method: 'POST',
+    body: JSON.stringify({ start: '2026-12-15T00:00:00Z', end: '2026-12-15T12:00:00Z' }),
+  })
+  check(calFb && calFb.status === 200 && JSON.parse(calFb.body).value.freeSlots.length === 1, 'calendar/freebusy 应 200')
+  const calImp = await invoke('/api/dsh-mail/calendar/import-ics', {
+    method: 'POST',
+    body: JSON.stringify({ ics: 'BEGIN:VCALENDAR\r\nEND:VCALENDAR' }),
+  })
+  check(calImp && calImp.status === 200 && JSON.parse(calImp.body).value.imported === 1, 'calendar/import-ics 应 200')
+  const calExp = await invoke('/api/dsh-mail/calendar/export-ics', { method: 'POST', body: '{}' })
+  check(calExp && calExp.status === 200 && JSON.parse(calExp.body).value.count === 1, 'calendar/export-ics 应 200')
+  const calInvs = await invoke('/api/dsh-mail/calendar/invites', { method: 'POST', body: JSON.stringify({ messageId: 'msg_1' }) })
+  check(calInvs && calInvs.status === 200 && JSON.parse(calInvs.body).value.invites.length === 1, 'calendar/invites 应 200')
+  const calInvImp = await invoke('/api/dsh-mail/calendar/invites/import', { method: 'POST', body: JSON.stringify({ inviteId: 'inv_1' }) })
+  check(calInvImp && calInvImp.status === 200 && JSON.parse(calInvImp.body).value.event.id === 'evt_from_inv', 'calendar/invites/import 应 200')
+  const calSnooze = await invoke('/api/dsh-mail/calendar/reminders/snooze', { method: 'POST', body: JSON.stringify({ eventId: 'evt_1', minutes: 5 }) })
+  check(calSnooze && calSnooze.status === 200 && Boolean(JSON.parse(calSnooze.body).value.snoozedUntil), 'calendar/reminders/snooze 应 200')
+  const calCfg = await invoke('/api/dsh-mail/calendar/config', {
+    method: 'POST',
+    body: JSON.stringify({ caldavSyncIntervalMinutes: 10, remindersEnabled: true, desktopNotifications: true }),
+  })
+  check(calCfg && calCfg.status === 200 && JSON.parse(calCfg.body).value.desktopNotifications === true, 'calendar/config 应保存并返回最新配置')
+
+  // /calendar/invites/rsvp & /calendar/events/send-invite：必须校验 X-DSH-Mail-UI: 1
+  const rsvpNoHdr = await invoke('/api/dsh-mail/calendar/invites/rsvp', { method: 'POST', body: JSON.stringify({ inviteId: 'inv_1', status: 'accepted' }) })
+  check(rsvpNoHdr && rsvpNoHdr.status === 403, `calendar/invites/rsvp 缺 UI header 应 403，实际 ${rsvpNoHdr && rsvpNoHdr.status}`)
+  const rsvpOk = await invoke('/api/dsh-mail/calendar/invites/rsvp', {
+    method: 'POST',
+    extraHeaders: { 'x-dsh-mail-ui': '1' },
+    body: JSON.stringify({ inviteId: 'inv_1', status: 'accepted' }),
+  })
+  check(rsvpOk && rsvpOk.status === 200 && JSON.parse(rsvpOk.body).value.sent === true, 'calendar/invites/rsvp 合法 UI 请求应 200')
+
+  const sendInvNoHdr = await invoke('/api/dsh-mail/calendar/events/send-invite', { method: 'POST', body: JSON.stringify({ eventId: 'evt_1' }) })
+  check(sendInvNoHdr && sendInvNoHdr.status === 403, `calendar/events/send-invite 缺 UI header 应 403，实际 ${sendInvNoHdr && sendInvNoHdr.status}`)
+  const sendInvOk = await invoke('/api/dsh-mail/calendar/events/send-invite', {
+    method: 'POST',
+    extraHeaders: { 'x-dsh-mail-ui': '1' },
+    body: JSON.stringify({ eventId: 'evt_1', method: 'REQUEST' }),
+  })
+  check(sendInvOk && sendInvOk.status === 200 && JSON.parse(sendInvOk.body).value.sent === true, 'calendar/events/send-invite 合法 UI 请求应 200')
+
   check(
     schemaValidatedTools.size === tools.size,
     `应完成全部 ${tools.size} 个工具的严格 output.schema 校验，实际覆盖 ${schemaValidatedTools.size} 个`,
@@ -2162,7 +2414,7 @@ check(intervals[0] && intervals[0].ms === 60_000, `心跳间隔应被下限抬�
   const fullChars = schemaChars(tools)
   const compactChars = schemaChars(compactTools)
   check(
-    compactChars < 2800 && compactChars < fullChars * 0.3,
+    compactChars < 3200 && compactChars < fullChars * 0.3,
     `compact 模式 Schema 体积应显著小于 full（compact=${compactChars}, full=${fullChars}）`,
   )
 
@@ -2172,17 +2424,19 @@ check(intervals[0] && intervals[0].ms === 60_000, `心跳间隔应被下限抬�
   check(
     helpOverview.mode === 'compact' &&
       helpOverview.topic === 'overview' &&
-      helpOverview.actions.length === 23 &&
+      helpOverview.actions.length === 30 &&
       helpOverview.standaloneTools.includes('mail_send_draft'),
-    `mail_help 概览应列出 23 个动作与独立审批工具，实际 ${helpOverview.actions?.length}`,
+    `mail_help 概览应列出 30 个动作与独立审批工具，实际 ${helpOverview.actions?.length}`,
   )
   const helpOverviewBlocks = helpTool.output.render({}, helpOverview)
-  check(helpOverviewBlocks[0].text.includes('contact_save') && helpOverviewBlocks[0].text.includes('mail_send_draft'), 'mail_help 概览 render 应包含动作与审批提示')
+  check(helpOverviewBlocks[0].text.includes('contact_save') && helpOverviewBlocks[0].text.includes('calendar_save') && helpOverviewBlocks[0].text.includes('mail_send_draft'), 'mail_help 概览 render 应包含邮件/日历动作与审批提示')
 
   const helpSingle = await helpTool.execute({ topic: 'mail_contact_save' }, {})
   check(helpSingle.topic === 'contact_save' && helpSingle.actions.length === 1 && helpSingle.actions[0].parameters, 'mail_help 应支持 mail_* 别名并返回完整 parameters')
   const helpCat = await helpTool.execute({ topic: 'templates' }, {})
   check(helpCat.actions.length === 4, `mail_help(templates) 应返回 4 个模板动作，实际 ${helpCat.actions.length}`)
+  const helpCal = await helpTool.execute({ topic: 'calendar' }, {})
+  check(helpCal.actions.length === 7, `mail_help(calendar) 应返回 7 个日历动作，实际 ${helpCal.actions.length}`)
   const helpBad = await helpTool.execute({ topic: 'nonexistent' }, {})
   check(Boolean(helpBad.error) && helpBad.actions.length === 0, 'mail_help 未知主题应返回明确 error')
 
@@ -2199,6 +2453,12 @@ check(intervals[0] && intervals[0].ms === 60_000, `心跳间隔应被下限抬�
   const callTemplates = await callTool.execute({ action: 'templates' }, {})
   check(callTemplates.ok === true && Array.isArray(callTemplates.data?.templates), 'mail_call(templates) 应返回模板列表')
 
+  const callCalSave = await callTool.execute({ action: 'calendar_save', params: { title: 'Compact 日程', startAt: '2026-12-16T02:00:00Z' } }, {})
+  check(callCalSave.ok === true && callCalSave.action === 'calendar_save' && callCalSave.data?.event?.id === 'evt_new', 'mail_call(calendar_save) 应正常工作')
+
+  const callCalFb = await callTool.execute({ action: 'freebusy', params: { start: '2026-12-15T00:00:00Z', end: '2026-12-15T12:00:00Z' } }, {})
+  check(callCalFb.ok === true && callCalFb.action === 'calendar_freebusy' && callCalFb.data?.freeSlots?.length === 1, 'mail_call 应支持 freebusy 别名')
+
   const callMissing = await callTool.execute({ action: 'message', params: {} }, {})
   check(callMissing.ok === false && String(callMissing.error || '').includes('id'), 'mail_call 缺少必填参数应返回可自纠错提示')
 
@@ -2208,7 +2468,7 @@ check(intervals[0] && intervals[0].ms === 60_000, `心跳间隔应被下限抬�
   const callUnknown = await callTool.execute({ action: 'totally_unknown' }, {})
   check(callUnknown.ok === false && String(callUnknown.error || '').includes('Unknown'), 'mail_call 未知动作应返回清晰错误')
 
-  // compact 模式下的动态 systemPrompt.context 应提示使用 mail_call / mail_help
+  // compact 模式下的动态 systemPrompt.context 应提示使用 mail_call / mail_help（含日历上下文）
   const compactCtxRoute = compactRoutes.get('/api/dsh-mail/sessions/context')
   if (compactCtxRoute && compactSpProviders.length > 0) {
     const fakeRes = { statusCode: 200, headers: {}, body: '', writeHead(c, h) { this.statusCode = c; this.headers = h }, end(b) { this.body = b } }
@@ -2226,6 +2486,35 @@ check(intervals[0] && intervals[0].ms === 60_000, `心跳间隔应被下限抬�
     check(
       spText.includes('mail_call({ action: "contact_save"') && spText.includes('mail_help'),
       'compact 模式动态 systemPrompt 应指引使用 mail_call 与 mail_help',
+    )
+
+    const calReq = {
+      method: 'POST',
+      url: '/api/dsh-mail/sessions/context',
+      headers: { host: '127.0.0.1:18499', origin: 'http://127.0.0.1:18499', 'content-type': 'application/json' },
+      socket: { remoteAddress: '127.0.0.1' },
+      async *[Symbol.asyncIterator]() {
+        yield Buffer.from(
+          JSON.stringify({
+            sessionId: 'sess_cal_1',
+            kind: 'calendar',
+            calendarView: 'week',
+            rangeStart: '2026-12-14T00:00:00Z',
+            rangeEnd: '2026-12-20T23:59:59Z',
+            selectedEventId: 'evt_1',
+            selectedEventTitle: '产品周会',
+          }),
+        )
+      },
+    }
+    await compactCtxRoute.handler(calReq, fakeRes, { kind: 'local' })
+    const calSpText = compactSpProviders[0].text({ session: { id: 'sess_cal_1' } })
+    check(
+      calSpText.includes('[DSH Mail Active Calendar Context]') &&
+        calSpText.includes('产品周会') &&
+        calSpText.includes('calendar_prepare_invite_draft') &&
+        calSpText.includes('mail_send_draft'),
+      '日历动态 systemPrompt 应注入选中日程上下文并强调发邀请审批边界',
     )
   }
 

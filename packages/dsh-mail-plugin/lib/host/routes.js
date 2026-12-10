@@ -39,6 +39,8 @@ export function registerMailRoutes({
   setAccountWorkspaceId,
   defaultModelConfig,
   setDefaultModelConfig,
+  calendarConfig,
+  setCalendarConfig,
   setUiState,
   setSessionContext,
   log,
@@ -1217,6 +1219,342 @@ export function registerMailRoutes({
       const accountId = requireText(body.accountId, 'accountId')
       const folder = typeof body.folder === 'string' && body.folder.trim() ? body.folder.trim() : 'INBOX'
       return requireCoreResult(await callCore('sync.reset', { accountId, folder }, { timeoutMs: SYNC_TIMEOUT_MS }))
+    })
+
+    // ---- 日历与 CalDAV 双向同步 -------------------------------------------
+    const registerUiDirectPost = (subpath, handle) => {
+      disposers.push(
+        ctx.webServer.register({
+          kind: 'exact',
+          path: `${API_PREFIX}${subpath}`,
+          auth: 'required',
+          handler: async (req, res, peer) => {
+            if (!peer) return writeJson(res, 401, { ok: false, code: 'UNAUTHORIZED', message: 'authentication required' })
+            const denied = rejectReason(req)
+            if (denied) return writeJson(res, 403, { ok: false, code: 'FORBIDDEN', message: denied })
+            if (req.method !== 'POST') return writeJson(res, 405, { ok: false, code: 'METHOD', message: 'POST only' })
+            if (String(req.headers['x-dsh-mail-ui'] || '').trim() !== '1') {
+              return writeJson(res, 403, { ok: false, code: 'FORBIDDEN', message: 'direct send requires UI header' })
+            }
+            let body = {}
+            try {
+              body = await readJsonBody(req)
+            } catch (error) {
+              return writeJson(res, 400, {
+                ok: false,
+                code: 'BAD_BODY',
+                message: error instanceof Error ? error.message : String(error),
+              })
+            }
+            try {
+              const value = await handle(body)
+              return writeJson(res, 200, { ok: true, value })
+            } catch (error) {
+              const code = error?.code ?? 'BAD_REQUEST'
+              const status =
+                code === 'NOT_FOUND'
+                  ? 404
+                  : code === 'BAD_REQUEST'
+                    ? 400
+                    : code === 'FORBIDDEN'
+                      ? 403
+                      : code === 'CREDENTIAL_MISSING' || code === 'CALENDAR_CONFLICT'
+                        ? 409
+                        : 502
+              return writeJson(res, status, { ok: false, code, message: error?.message ?? String(error) })
+            }
+          },
+        }),
+      )
+    }
+
+    const triggerCaldavPushSoon = (sourceId) => {
+      if (!sourceId || sourceId === 'local_default') return
+      void callCore('calendar.sync', { sourceId }, { timeoutMs: 60_000 })
+        .then((res) => {
+          if (res?.available) {
+            broadcastSse?.('calendar', { event: 'calendar.synced', results: res.value?.results || [] })
+          }
+        })
+        .catch((err) => log(`caldav push skipped (${sourceId}): ${err?.message ?? err}`))
+    }
+
+    route('/calendar/sources', async () => requireCoreResult(await callCore('calendar.sources', {})))
+
+    route('/calendar/sources/save', async (body) => {
+      const name = requireText(body.name, 'name')
+      const params = {
+        name,
+        kind: typeof body.kind === 'string' && body.kind.trim() ? body.kind.trim() : 'local',
+        accountId: typeof body.accountId === 'string' ? body.accountId.trim() : '',
+        caldavUrl: typeof body.caldavUrl === 'string' ? body.caldavUrl.trim() : '',
+        calendarHomeUrl: typeof body.calendarHomeUrl === 'string' ? body.calendarHomeUrl.trim() : '',
+        calendarUrl: typeof body.calendarUrl === 'string' ? body.calendarUrl.trim() : '',
+        username: typeof body.username === 'string' ? body.username.trim() : '',
+        reuseAccountCredential: body.reuseAccountCredential === true,
+        color: typeof body.color === 'string' && body.color.trim() ? body.color.trim() : '#3b82f6',
+        readOnly: body.readOnly === true,
+        enabled: body.enabled !== false,
+      }
+      if (typeof body.id === 'string' && body.id.trim()) params.id = body.id.trim()
+      if (typeof body.password === 'string' && body.password.length > 0) params.password = body.password
+      if (body.clearPassword === true) {
+        params.password = ''
+        params.clearPassword = true
+      }
+      const value = requireCoreResult(await callCore('calendar.sourceSave', params))
+      broadcastSse?.('calendar', { event: 'calendar.source.saved', sourceId: value?.source?.id || '' })
+      return value
+    })
+
+    route('/calendar/sources/delete', async (body) => {
+      const id = requireText(body.id, 'id')
+      const value = requireCoreResult(await callCore('calendar.sourceDelete', { id }))
+      broadcastSse?.('calendar', { event: 'calendar.source.deleted', sourceId: id })
+      return value
+    })
+
+    route('/calendar/sources/discover', async (body) => {
+      const params = {
+        caldavUrl: typeof body.caldavUrl === 'string' ? body.caldavUrl.trim() : '',
+        username: typeof body.username === 'string' ? body.username.trim() : '',
+        accountId: typeof body.accountId === 'string' ? body.accountId.trim() : '',
+        reuseAccountCredential: body.reuseAccountCredential === true,
+      }
+      if (typeof body.sourceId === 'string' && body.sourceId.trim()) params.sourceId = body.sourceId.trim()
+      if (typeof body.password === 'string' && body.password.length > 0) params.password = body.password
+      return requireCoreResult(await callCore('calendar.discover', params, { timeoutMs: 45_000 }))
+    })
+
+    route('/calendar/sync', async (body) => {
+      const params = { force: body.force === true }
+      if (typeof body.sourceId === 'string' && body.sourceId.trim()) params.sourceId = body.sourceId.trim()
+      const value = requireCoreResult(await callCore('calendar.sync', params, { timeoutMs: 120_000 }))
+      broadcastSse?.('calendar', { event: 'calendar.synced', results: value?.results || [] })
+      return value
+    })
+
+    route('/calendar/conflicts/resolve', async (body) => {
+      const eventId = requireText(body.eventId, 'eventId')
+      const strategy = requireText(body.strategy, 'strategy')
+      const value = requireCoreResult(await callCore('calendar.resolveConflict', { eventId, strategy }, { timeoutMs: 45_000 }))
+      broadcastSse?.('calendar', { event: 'calendar.conflict.resolved', eventId, strategy })
+      return value
+    })
+
+    route('/calendar/events', async (body) => {
+      const params = {}
+      if (typeof body.start === 'string' && body.start.trim()) params.start = body.start.trim()
+      if (typeof body.end === 'string' && body.end.trim()) params.end = body.end.trim()
+      if (Array.isArray(body.sourceIds)) params.sourceIds = body.sourceIds.filter((s) => typeof s === 'string' && s.trim())
+      if (typeof body.accountId === 'string' && body.accountId.trim()) params.accountId = body.accountId.trim()
+      if (typeof body.query === 'string' && body.query.trim()) params.query = body.query.trim()
+      if (typeof body.expandRecurring === 'boolean') params.expandRecurring = body.expandRecurring
+      if (typeof body.includeCancelled === 'boolean') params.includeCancelled = body.includeCancelled
+      return requireCoreResult(await callCore('calendar.list', params))
+    })
+
+    route('/calendar/event', async (body) => {
+      const id = requireText(body.id, 'id')
+      return requireCoreResult(await callCore('calendar.get', { id }))
+    })
+
+    route('/calendar/events/save', async (body) => {
+      const title = requireText(body.title, 'title')
+      const startAt = requireText(body.startAt, 'startAt')
+      const params = {
+        title,
+        startAt,
+        endAt: typeof body.endAt === 'string' ? body.endAt.trim() : '',
+        description: typeof body.description === 'string' ? body.description : '',
+        location: typeof body.location === 'string' ? body.location : '',
+        meetingUrl: typeof body.meetingUrl === 'string' ? body.meetingUrl.trim() : '',
+        timezone: typeof body.timezone === 'string' && body.timezone.trim() ? body.timezone.trim() : 'Asia/Shanghai',
+        allDay: body.allDay === true,
+        rrule: typeof body.rrule === 'string' ? body.rrule.trim() : '',
+        status: typeof body.status === 'string' && body.status.trim() ? body.status.trim() : 'confirmed',
+        busyStatus: typeof body.busyStatus === 'string' && body.busyStatus.trim() ? body.busyStatus.trim() : 'busy',
+        color: typeof body.color === 'string' ? body.color.trim() : '',
+        organizerEmail: typeof body.organizerEmail === 'string' ? body.organizerEmail.trim() : '',
+        organizerName: typeof body.organizerName === 'string' ? body.organizerName.trim() : '',
+        attendees: Array.isArray(body.attendees) ? body.attendees : [],
+        sourceMessageId: typeof body.sourceMessageId === 'string' ? body.sourceMessageId.trim() : '',
+      }
+      if (typeof body.id === 'string' && body.id.trim()) params.id = body.id.trim()
+      if (typeof body.sourceId === 'string' && body.sourceId.trim()) params.sourceId = body.sourceId.trim()
+      if (typeof body.accountId === 'string' && body.accountId.trim()) params.accountId = body.accountId.trim()
+      if (typeof body.uid === 'string' && body.uid.trim()) params.uid = body.uid.trim()
+      if (Array.isArray(body.exdates)) params.exdates = body.exdates
+      if (typeof body.recurrenceId === 'string' && body.recurrenceId.trim()) params.recurrenceId = body.recurrenceId.trim()
+      if (body.reminderMinutes !== undefined && body.reminderMinutes !== null && body.reminderMinutes !== '') {
+        params.reminderMinutes = Number(body.reminderMinutes)
+      }
+      const value = requireCoreResult(await callCore('calendar.save', params))
+      broadcastSse?.('calendar', { event: 'calendar.event.saved', eventId: value?.event?.id || '' })
+      if (value?.event?.syncState === 'dirty' && value?.event?.sourceId) {
+        triggerCaldavPushSoon(value.event.sourceId)
+      }
+      return value
+    })
+
+    route('/calendar/events/delete', async (body) => {
+      const id = requireText(body.id, 'id')
+      const params = {
+        id,
+        scope: typeof body.scope === 'string' && body.scope.trim() ? body.scope.trim() : 'series',
+        occurrenceStartAt: typeof body.occurrenceStartAt === 'string' ? body.occurrenceStartAt.trim() : '',
+      }
+      const before = await callCore('calendar.get', { id })
+      const sourceId = before.available ? before.value?.event?.sourceId : ''
+      const value = requireCoreResult(await callCore('calendar.delete', params))
+      broadcastSse?.('calendar', { event: 'calendar.event.deleted', eventId: id })
+      if (sourceId && value?.mode && value.mode !== 'hard_delete') {
+        triggerCaldavPushSoon(sourceId)
+      }
+      return value
+    })
+
+    route('/calendar/conflicts', async (body) => {
+      const startAt = requireText(body.startAt, 'startAt')
+      const endAt = requireText(body.endAt, 'endAt')
+      const params = { startAt, endAt }
+      if (typeof body.excludeEventId === 'string' && body.excludeEventId.trim()) params.excludeEventId = body.excludeEventId.trim()
+      if (typeof body.excludeUid === 'string' && body.excludeUid.trim()) params.excludeUid = body.excludeUid.trim()
+      return requireCoreResult(await callCore('calendar.conflicts', params))
+    })
+
+    route('/calendar/freebusy', async (body) => {
+      const start = requireText(body.start, 'start')
+      const end = requireText(body.end, 'end')
+      const params = { start, end }
+      if (body.durationMinutes !== undefined) params.durationMinutes = Number(body.durationMinutes)
+      if (body.workStartHour !== undefined) params.workStartHour = Number(body.workStartHour)
+      if (body.workEndHour !== undefined) params.workEndHour = Number(body.workEndHour)
+      if (typeof body.timezone === 'string' && body.timezone.trim()) params.timezone = body.timezone.trim()
+      if (typeof body.includeWeekends === 'boolean') params.includeWeekends = body.includeWeekends
+      if (typeof body.accountId === 'string' && body.accountId.trim()) params.accountId = body.accountId.trim()
+      return requireCoreResult(await callCore('calendar.freeBusy', params))
+    })
+
+    route('/calendar/import-ics', async (body) => {
+      const ics = requireText(body.ics, 'ics')
+      const params = { ics }
+      if (typeof body.sourceId === 'string' && body.sourceId.trim()) params.sourceId = body.sourceId.trim()
+      if (typeof body.accountId === 'string' && body.accountId.trim()) params.accountId = body.accountId.trim()
+      const value = requireCoreResult(await callCore('calendar.importIcs', params))
+      broadcastSse?.('calendar', { event: 'calendar.imported', imported: value?.imported || 0 })
+      return value
+    })
+
+    route('/calendar/export-ics', async (body) => {
+      const params = {}
+      if (typeof body.eventId === 'string' && body.eventId.trim()) params.eventId = body.eventId.trim()
+      if (typeof body.sourceId === 'string' && body.sourceId.trim()) params.sourceId = body.sourceId.trim()
+      if (typeof body.start === 'string' && body.start.trim()) params.start = body.start.trim()
+      if (typeof body.end === 'string' && body.end.trim()) params.end = body.end.trim()
+      return requireCoreResult(await callCore('calendar.exportIcs', params))
+    })
+
+    route('/calendar/invites', async (body) => {
+      const messageId = requireText(body.messageId, 'messageId')
+      return requireCoreResult(
+        await callCore('calendar.invitesForMessage', { messageId, hydrate: body.hydrate === true }, { timeoutMs: 45_000 }),
+      )
+    })
+
+    route('/calendar/invites/import', async (body) => {
+      const inviteId = requireText(body.inviteId, 'inviteId')
+      const params = { inviteId }
+      if (typeof body.sourceId === 'string' && body.sourceId.trim()) params.sourceId = body.sourceId.trim()
+      const value = requireCoreResult(await callCore('calendar.importInvite', params))
+      broadcastSse?.('calendar', { event: 'calendar.invite.imported', eventId: value?.event?.id || '' })
+      return value
+    })
+
+    // 仅限人类在邮件会议邀请卡片点击接受/暂定/拒绝直接发送 RSVP（需 X-DSH-Mail-UI: 1）
+    registerUiDirectPost('/calendar/invites/rsvp', async (body) => {
+      const inviteId = requireText(body.inviteId, 'inviteId')
+      const status = requireText(body.status, 'status')
+      const params = {
+        inviteId,
+        status,
+        sendReply: body.sendReply !== false,
+        comment: typeof body.comment === 'string' ? body.comment : '',
+      }
+      if (typeof body.sourceId === 'string' && body.sourceId.trim()) params.sourceId = body.sourceId.trim()
+      const value = requireCoreResult(await callCore('calendar.rsvpDirect', params, { timeoutMs: 60_000 }))
+      broadcastSse?.('calendar', { event: 'calendar.invite.rsvp', inviteId, status, eventId: value?.event?.id || '' })
+      if (value?.sent) broadcastSse?.('mail', { event: 'mail.sent' })
+      return value
+    })
+
+    // 仅限人类在新建/编辑日程弹窗主动勾选「发送会议邀请」直发（需 X-DSH-Mail-UI: 1）
+    registerUiDirectPost('/calendar/events/send-invite', async (body) => {
+      const eventId = requireText(body.eventId, 'eventId')
+      const params = {
+        eventId,
+        method: typeof body.method === 'string' && body.method.trim() ? body.method.trim().toUpperCase() : 'REQUEST',
+      }
+      if (typeof body.accountId === 'string' && body.accountId.trim()) params.accountId = body.accountId.trim()
+      const value = requireCoreResult(await callCore('calendar.sendInviteDirect', params, { timeoutMs: 60_000 }))
+      if (value?.sent) broadcastSse?.('mail', { event: 'mail.sent', accountId: params.accountId || '' })
+      return value
+    })
+
+    route('/calendar/reminders/snooze', async (body) => {
+      const eventId = requireText(body.eventId, 'eventId')
+      const minutes = body.minutes !== undefined ? Number(body.minutes) : 5
+      return requireCoreResult(await callCore('calendar.snoozeReminder', { eventId, minutes }))
+    })
+
+    route('/calendar/config', async (body) => {
+      const hasWrite =
+        body.caldavSyncIntervalMinutes !== undefined ||
+        body.caldavSyncIntervalMs !== undefined ||
+        typeof body.remindersEnabled === 'boolean' ||
+        typeof body.desktopNotifications === 'boolean'
+      if (!hasWrite) {
+        const cur = typeof calendarConfig === 'function' ? calendarConfig() : {}
+        return {
+          ...cur,
+          caldavSyncIntervalMinutes: Math.round((Number(cur.caldavSyncIntervalMs) || 0) / 60_000),
+        }
+      }
+      const cur = typeof calendarConfig === 'function' ? calendarConfig() : {}
+      let caldavSyncIntervalMs = Number(cur.caldavSyncIntervalMs ?? 300_000)
+      if (body.caldavSyncIntervalMinutes !== undefined && body.caldavSyncIntervalMinutes !== '') {
+        const mins = Number(body.caldavSyncIntervalMinutes)
+        if (!Number.isInteger(mins) || mins < 0) {
+          throw Object.assign(new Error('caldavSyncIntervalMinutes must be a non-negative integer'), { code: 'BAD_REQUEST' })
+        }
+        caldavSyncIntervalMs = mins === 0 ? 0 : Math.max(MIN_INTERVAL_MS, mins * 60_000)
+      } else if (body.caldavSyncIntervalMs !== undefined && body.caldavSyncIntervalMs !== '') {
+        const ms = Number(body.caldavSyncIntervalMs)
+        if (!Number.isInteger(ms) || ms < 0) {
+          throw Object.assign(new Error('caldavSyncIntervalMs must be a non-negative integer'), { code: 'BAD_REQUEST' })
+        }
+        caldavSyncIntervalMs = ms === 0 ? 0 : Math.max(MIN_INTERVAL_MS, ms)
+      }
+      const remindersEnabled = typeof body.remindersEnabled === 'boolean' ? body.remindersEnabled : cur.remindersEnabled !== false
+      const desktopNotifications = typeof body.desktopNotifications === 'boolean' ? body.desktopNotifications : cur.desktopNotifications === true
+
+      const entry = findConfigEntry()
+      if (entry) {
+        await ctx.configEditor.edit(entry, (current) => ({
+          ...current,
+          caldavSyncIntervalMs,
+          calendarRemindersEnabled: remindersEnabled,
+          calendarDesktopNotifications: desktopNotifications,
+        }))
+      }
+      const saved =
+        typeof setCalendarConfig === 'function'
+          ? setCalendarConfig({ caldavSyncIntervalMs, remindersEnabled, desktopNotifications })
+          : { caldavSyncIntervalMs, remindersEnabled, desktopNotifications }
+      return {
+        ...saved,
+        caldavSyncIntervalMinutes: Math.round((Number(saved.caldavSyncIntervalMs) || 0) / 60_000),
+      }
     })
 
     return () => {
