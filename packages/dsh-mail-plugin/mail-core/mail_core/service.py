@@ -29,6 +29,7 @@ from . import (
     crypto,
     delete,
     drafts,
+    graph_client,
     ical,
     idle,
     imap_client,
@@ -46,10 +47,12 @@ from .protocol import (
     APPROVAL_EXPIRED,
     APPROVAL_NOT_APPROVED,
     APPROVAL_NOT_FOUND,
+    AUTH_EXPIRED,
     BAD_REQUEST,
     CALDAV_ERROR,
     CALENDAR_CONFLICT,
     CREDENTIAL_MISSING,
+    GRAPH_ERROR,
     HASH_MISMATCH,
     IMAP_ERROR,
     INTERNAL,
@@ -72,7 +75,7 @@ from .store import (
 )
 
 SECURITY_MODES = imap_client.SECURITY_MODES
-PROTOCOLS = ("imap", "pop3")
+PROTOCOLS = ("imap", "pop3", "graph")
 PROVIDERS = ("custom", "gmail", "microsoft")
 AUTH_TYPES = ("password", "oauth2")
 
@@ -83,6 +86,7 @@ GMAIL_SMTP_HOST = "smtp.gmail.com"
 PORT_DEFAULTS = {
     "imap": {"ssl": 993, "starttls": 143, "none": 143},
     "pop3": {"ssl": 995, "starttls": 110, "none": 110},
+    "graph": {"ssl": 443, "starttls": 443, "none": 443},
     "smtp": {"ssl": 465, "starttls": 587, "none": 25},
 }
 
@@ -269,6 +273,7 @@ class Service:
         self._calendar_sync_locks: dict[str, threading.Lock] = {}
         self._oauth_refresh_locks: dict[str, threading.Lock] = {}
         self._oauth_http_opener = None
+        self._graph_http_opener = None
         self._oauth_flows = oauth.OAuthFlowManager(http_opener=self._oauth_opener)
         # stdout is shared by responses and IDLE events; every line goes
         # through this lock so concurrent writes never interleave.
@@ -450,6 +455,47 @@ class Service:
         opener = self._oauth_http_opener or oauth.default_http_opener
         return opener(url, data, headers, timeout)
 
+    def _graph_token_refresher(self, account_id: str) -> Callable[[], str]:
+        def _refresh() -> str:
+            with self._lock:
+                account = self.store.get_account(account_id)
+            if account is None:
+                raise MailCoreError(NOT_FOUND, "account not found")
+            return oauth.ensure_fresh_access_token(
+                self.store,
+                account,
+                refresh_lock=self._oauth_refresh_lock(account_id),
+                db_lock=self._lock,
+                force_refresh=True,
+                http_opener=self._oauth_http_opener,
+            )
+
+        return _refresh
+
+    def _send_draft_for_account(
+        self,
+        account: dict,
+        password: str,
+        draft: dict,
+        *,
+        signature_images: Optional[list[dict]] = None,
+    ) -> str:
+        if (account.get("protocol") or "imap") == "graph":
+            return graph_client.send_draft(
+                account,
+                password,
+                draft,
+                signature_images=signature_images,
+                http_opener=self._graph_http_opener,
+                token_refresher=self._graph_token_refresher(str(account["id"])),
+            )
+        return sender.send_draft(
+            account,
+            password,
+            draft,
+            signature_images=signature_images,
+        )
+
     def close(self) -> None:
         self._oauth_flows.shutdown()
         self._stop_idle_workers(join=True)
@@ -530,27 +576,37 @@ class Service:
             raise bad_request("field oauthConfig must be an object")
 
         protocol = _optional_protocol(params)
-        if provider == "gmail":
-            imap_host = _optional_str(params, "imapHost", "").strip() or GMAIL_IMAP_HOST
-        else:
-            imap_host = _require_str(params, "imapHost")
-        imap_security = _optional_security(params, "imapSecurity", "ssl")
-        imap_port = _optional_port(
-            params, "imapPort", PORT_DEFAULTS[protocol][imap_security]
-        )
-        if provider == "gmail":
+        if protocol == "graph":
+            imap_host = _optional_str(params, "imapHost", "").strip()
+            imap_security = _optional_security(params, "imapSecurity", "ssl")
+            imap_port = 0
             username = _optional_str(params, "username", "").strip() or address
+            display_name = _optional_str(params, "displayName", "")
+            smtp_host = ""
+            smtp_security = _optional_security(params, "smtpSecurity", "ssl")
+            smtp_port = 0
         else:
-            username = _require_str(params, "username")
-        display_name = _optional_str(params, "displayName", "")
-        if provider == "gmail":
-            smtp_host = _optional_str(params, "smtpHost", "").strip() or GMAIL_SMTP_HOST
-        else:
-            smtp_host = _optional_str(params, "smtpHost", "")
-        smtp_security = _optional_security(params, "smtpSecurity", "ssl")
-        smtp_port = _optional_port(
-            params, "smtpPort", PORT_DEFAULTS["smtp"][smtp_security]
-        )
+            if provider == "gmail":
+                imap_host = _optional_str(params, "imapHost", "").strip() or GMAIL_IMAP_HOST
+            else:
+                imap_host = _require_str(params, "imapHost")
+            imap_security = _optional_security(params, "imapSecurity", "ssl")
+            imap_port = _optional_port(
+                params, "imapPort", PORT_DEFAULTS[protocol][imap_security]
+            )
+            if provider == "gmail":
+                username = _optional_str(params, "username", "").strip() or address
+            else:
+                username = _require_str(params, "username")
+            display_name = _optional_str(params, "displayName", "")
+            if provider == "gmail":
+                smtp_host = _optional_str(params, "smtpHost", "").strip() or GMAIL_SMTP_HOST
+            else:
+                smtp_host = _optional_str(params, "smtpHost", "")
+            smtp_security = _optional_security(params, "smtpSecurity", "ssl")
+            smtp_port = _optional_port(
+                params, "smtpPort", PORT_DEFAULTS["smtp"][smtp_security]
+            )
         enabled = _optional_bool(params, "enabled", True)
 
         password = params.get("password")
@@ -619,6 +675,14 @@ class Service:
             )
             self.store.replace_folders(account_id, folders)
             result = {"ok": True, "protocol": "imap", "folders": folders}
+        elif receive_protocol == "graph":
+            folders = graph_client.test_connection(
+                password,
+                http_opener=self._graph_http_opener,
+                token_refresher=self._graph_token_refresher(account_id),
+            )
+            self.store.replace_folders(account_id, folders)
+            result = {"ok": True, "protocol": "graph", "folders": folders}
         else:  # only reachable if a database row was edited by hand
             raise MailCoreError(
                 IMAP_ERROR, f"unsupported receive protocol: {receive_protocol!r}"
@@ -626,7 +690,7 @@ class Service:
 
         # SMTP is optional and never fails the overall test: a working
         # incoming-server probe is what ``ok: true`` means.
-        if account.get("smtpHost"):
+        if receive_protocol != "graph" and account.get("smtpHost"):
             result["smtp"] = smtp_client.check_connection(
                 account["smtpHost"],
                 account["smtpPort"],
@@ -1032,13 +1096,21 @@ class Service:
                 self.store.replace_folders(account_id, folders)
                 return {"accountId": account_id, "folders": self.store.list_folders(account_id)}
             account, password = self._account_credentials(account_id)
-        folders = imap_client.test_connection(
-            account["imapHost"],
-            int(account["imapPort"]),
-            account["imapSecurity"],
-            account["username"],
-            password,
-        )
+        if protocol == "graph":
+            folders = graph_client.list_folders(
+                password,
+                http_opener=self._graph_http_opener,
+                token_refresher=self._graph_token_refresher(account_id),
+            )
+        else:
+            folders = imap_client.test_connection(
+                account["imapHost"],
+                int(account["imapPort"]),
+                account["imapSecurity"],
+                account["username"],
+                password,
+                auth_type=str(account.get("authType") or "password"),
+            )
         with self._lock:
             self.store.replace_folders(account_id, folders)
             cached = self.store.list_folders(account_id)
@@ -1123,6 +1195,8 @@ class Service:
                     before,
                     limit,
                     db_lock=self._lock,
+                    graph_http_opener=self._graph_http_opener,
+                    token_refresher=self._graph_token_refresher(account_id),
                 )
 
         with self._account_sync_lock(account_id):
@@ -1135,6 +1209,8 @@ class Service:
                 folder.strip(),
                 limit,
                 db_lock=self._lock,
+                graph_http_opener=self._graph_http_opener,
+                token_refresher=self._graph_token_refresher(account_id),
             )
 
     def _sync_run_account(self, params: dict) -> dict:
@@ -1167,6 +1243,8 @@ class Service:
                 folders,
                 limit,
                 db_lock=self._lock,
+                graph_http_opener=self._graph_http_opener,
+                token_refresher=self._graph_token_refresher(account_id),
             )
 
     def _sync_reset(self, params: dict) -> dict:
@@ -1187,7 +1265,15 @@ class Service:
 
         folder = folder.strip()
         removed = self.store.delete_messages(account_id, folder)
-        self.store.set_sync_state(account_id, folder, uidvalidity=0, last_uid=0, status="idle", error="")
+        self.store.set_sync_state(
+            account_id,
+            folder,
+            uidvalidity=0,
+            last_uid=0,
+            delta_token="",
+            status="idle",
+            error="",
+        )
         return {"accountId": account_id, "folder": folder, "removed": removed}
 
     def _history_backfill(self, params: dict) -> dict:
@@ -1216,6 +1302,8 @@ class Service:
                 before,
                 limit,
                 db_lock=self._lock,
+                graph_http_opener=self._graph_http_opener,
+                token_refresher=self._graph_token_refresher(account_id),
             )
 
     # -- messages ----------------------------------------------------------
@@ -1273,7 +1361,13 @@ class Service:
             account, password = self._account_credentials(message["accountId"])
 
         return sync.hydrate_inline_images(
-            self.store, account, password, message, db_lock=self._lock
+            self.store,
+            account,
+            password,
+            message,
+            db_lock=self._lock,
+            graph_http_opener=self._graph_http_opener,
+            token_refresher=self._graph_token_refresher(message["accountId"]),
         )
 
     def _message_search(self, params: dict) -> dict:
@@ -1309,7 +1403,7 @@ class Service:
 
             self.store.mark_message_seen(message_id)
             account = self.store.get_account(message["accountId"])
-            if account is not None and (account.get("protocol") or "imap") == "imap":
+            if account is not None and (account.get("protocol") or "imap") in ("imap", "graph"):
                 try:
                     creds = self._account_credentials(message["accountId"])
                 except Exception as exc:
@@ -1322,13 +1416,25 @@ class Service:
         if creds is not None:
             account, password = creds
             try:
-                sync.mark_read_remote(
-                    account,
-                    password,
-                    str(message.get("folder") or sync.DEFAULT_FOLDER),
-                    int(message["uid"]),
-                )
-                remote = True
+                if (account.get("protocol") or "imap") == "graph":
+                    remote_id = str(message.get("remoteId") or "").strip()
+                    if remote_id:
+                        graph_client.mark_seen_remote(
+                            password,
+                            [remote_id],
+                            True,
+                            http_opener=self._graph_http_opener,
+                            token_refresher=self._graph_token_refresher(message["accountId"]),
+                        )
+                        remote = True
+                else:
+                    sync.mark_read_remote(
+                        account,
+                        password,
+                        str(message.get("folder") or sync.DEFAULT_FOLDER),
+                        int(message["uid"]),
+                    )
+                    remote = True
             except Exception as exc:
                 _log(
                     "message.markRead remote failed for "
@@ -1337,10 +1443,10 @@ class Service:
         return {"seen": True, "remote": remote}
 
     def _message_mark_seen(self, params: dict) -> dict:
-        """Batch-set the local read flag, then notify each IMAP server group.
+        """Batch-set the local read flag, then notify each IMAP/Graph server group.
 
         Unknown ids are counted as ``skipped``.  Local writes happen first and
-        the remote STORE is best-effort: a group that fails only logs and
+        the remote update is best-effort: a group that fails only logs and
         turns ``remote`` off, the call itself still succeeds.
         """
         ids = _require_id_array(params, "ids", maximum=500)
@@ -1350,7 +1456,8 @@ class Service:
 
         updated = 0
         skipped = 0
-        groups: dict[tuple[str, str], list[int]] = {}
+        imap_groups: dict[tuple[str, str], list[int]] = {}
+        graph_groups: dict[str, list[str]] = {}
         account_creds: dict[str, tuple[dict, str]] = {}
         with self._lock:
             for message_id in dict.fromkeys(ids):
@@ -1363,11 +1470,18 @@ class Service:
 
                 account_id = message["accountId"]
                 account = self.store.get_account(account_id)
-                if account is None or (account.get("protocol") or "imap") != "imap":
+                if account is None:
                     continue
-                key = (account_id, str(message.get("folder") or sync.DEFAULT_FOLDER))
-                groups.setdefault(key, []).append(int(message["uid"]))
-            for account_id in {aid for aid, _ in groups}:
+                acc_proto = account.get("protocol") or "imap"
+                if acc_proto == "imap":
+                    key = (account_id, str(message.get("folder") or sync.DEFAULT_FOLDER))
+                    imap_groups.setdefault(key, []).append(int(message["uid"]))
+                elif acc_proto == "graph":
+                    rid = str(message.get("remoteId") or "").strip()
+                    if rid:
+                        graph_groups.setdefault(account_id, []).append(rid)
+            all_aids = {aid for aid, _ in imap_groups} | set(graph_groups)
+            for account_id in all_aids:
                 try:
                     account_creds[account_id] = self._account_credentials(account_id)
                 except Exception as exc:
@@ -1377,7 +1491,7 @@ class Service:
                     )
 
         remote = False
-        for (account_id, folder), uids in groups.items():
+        for (account_id, folder), uids in imap_groups.items():
             creds = account_creds.get(account_id)
             if creds is None:
                 continue
@@ -1389,6 +1503,25 @@ class Service:
                 _log(
                     "message.markSeen remote failed for "
                     f"{account_id}/{folder}: {type(exc).__name__}"
+                )
+        for account_id, remote_ids in graph_groups.items():
+            creds = account_creds.get(account_id)
+            if creds is None:
+                continue
+            _account, password = creds
+            try:
+                graph_client.mark_seen_remote(
+                    password,
+                    remote_ids,
+                    seen,
+                    http_opener=self._graph_http_opener,
+                    token_refresher=self._graph_token_refresher(account_id),
+                )
+                remote = True
+            except Exception as exc:
+                _log(
+                    "message.markSeen remote failed for "
+                    f"{account_id}: {type(exc).__name__}"
                 )
         return {"updated": updated, "skipped": skipped, "remote": remote}
 
@@ -1410,7 +1543,9 @@ class Service:
                 )
             account_id = account_id.strip()
 
-        groups: dict[tuple[str, str], list[int]] = {}
+        imap_groups: dict[tuple[str, str], list[int]] = {}
+        graph_msg_ids: dict[str, list[str]] = {}
+        graph_groups: dict[str, list[str]] = {}
         account_creds: dict[str, tuple[dict, str]] = {}
         with self._lock:
             unread_rows = self.store.list_unread_messages(
@@ -1420,11 +1555,21 @@ class Service:
             for row in unread_rows:
                 aid = row["accountId"]
                 account = self.store.get_account(aid)
-                if account is None or (account.get("protocol") or "imap") != "imap":
+                if account is None:
                     continue
-                key = (aid, str(row.get("folder") or sync.DEFAULT_FOLDER))
-                groups.setdefault(key, []).append(int(row["uid"]))
-            for aid in {aid for aid, _ in groups}:
+                acc_proto = account.get("protocol") or "imap"
+                if acc_proto == "imap":
+                    key = (aid, str(row.get("folder") or sync.DEFAULT_FOLDER))
+                    imap_groups.setdefault(key, []).append(int(row["uid"]))
+                elif acc_proto == "graph":
+                    graph_msg_ids.setdefault(aid, []).append(str(row["id"]))
+            for aid, mids in graph_msg_ids.items():
+                rid_map = self.store.get_message_remote_ids(mids)
+                rids = [rid for rid in rid_map.values() if rid]
+                if rids:
+                    graph_groups[aid] = rids
+            all_aids = {aid for aid, _ in imap_groups} | set(graph_groups)
+            for aid in all_aids:
                 try:
                     account_creds[aid] = self._account_credentials(aid)
                 except Exception as exc:
@@ -1434,7 +1579,7 @@ class Service:
                     )
 
         remote = False
-        for (aid, fldr), uids in groups.items():
+        for (aid, fldr), uids in imap_groups.items():
             creds = account_creds.get(aid)
             if creds is None:
                 continue
@@ -1450,10 +1595,29 @@ class Service:
                     "message.markAllRead remote failed for "
                     f"{aid}/{fldr}: {type(exc).__name__}"
                 )
+        for aid, rids in graph_groups.items():
+            creds = account_creds.get(aid)
+            if creds is None:
+                continue
+            _account, password = creds
+            try:
+                graph_client.mark_seen_remote(
+                    password,
+                    rids,
+                    True,
+                    http_opener=self._graph_http_opener,
+                    token_refresher=self._graph_token_refresher(aid),
+                )
+                remote = True
+            except Exception as exc:
+                _log(
+                    "message.markAllRead remote failed for "
+                    f"{aid}: {type(exc).__name__}"
+                )
         return {"updated": updated, "remote": remote}
 
     def _message_move(self, params: dict) -> dict:
-        """Move messages to another folder (IMAP only, per-account groups).
+        """Move messages to another folder (IMAP / Graph, per-account groups).
 
         The local row is deleted only after the server-side move succeeded;
         the target folder will re-index the mail on its next sync.  POP3 mail
@@ -1471,7 +1635,7 @@ class Service:
                 continue
             account_id = message["accountId"]
             account = self.store.get_account(account_id)
-            if account is None or (account.get("protocol") or "imap") != "imap":
+            if account is None or (account.get("protocol") or "imap") not in ("imap", "graph"):
                 skipped += 1
                 continue
             key = (account_id, str(message.get("folder") or sync.DEFAULT_FOLDER))
@@ -1483,13 +1647,38 @@ class Service:
         for (account_id, source), items in groups.items():
             try:
                 account, password = self._account_credentials(account_id)
-                sync.move_messages_remote(
-                    account,
-                    password,
-                    source,
-                    target,
-                    [int(item["uid"]) for item in items],
-                )
+                if (account.get("protocol") or "imap") == "graph":
+                    dest_id = graph_client.resolve_folder_remote_id(
+                        self.store,
+                        account_id,
+                        target,
+                        password,
+                        db_lock=self._lock,
+                        http_opener=self._graph_http_opener,
+                        token_refresher=self._graph_token_refresher(account_id),
+                    )
+                    remote_ids = [
+                        str(item.get("remoteId") or "").strip()
+                        for item in items
+                        if str(item.get("remoteId") or "").strip()
+                    ]
+                    if len(remote_ids) != len(items):
+                        raise graph_client.GraphError("message missing Graph remoteId")
+                    graph_client.move_messages_remote(
+                        password,
+                        remote_ids,
+                        dest_id,
+                        http_opener=self._graph_http_opener,
+                        token_refresher=self._graph_token_refresher(account_id),
+                    )
+                else:
+                    sync.move_messages_remote(
+                        account,
+                        password,
+                        source,
+                        target,
+                        [int(item["uid"]) for item in items],
+                    )
             except Exception as exc:
                 failed += len(items)
                 errors.append(
@@ -1530,22 +1719,32 @@ class Service:
         account = self.store.get_account(message["accountId"])
         if account is None:  # unreachable: messages cascade with the account
             raise MailCoreError(NOT_FOUND, "account not found")
-        if (account.get("protocol") or "imap") == "pop3":
+        acc_proto = account.get("protocol") or "imap"
+        if acc_proto == "pop3":
             delete.delete_local(self.store, message)
             return {"deleted": True, "trashed": False, "localOnly": True}
 
         account, password = self._account_credentials(message["accountId"])
+        if acc_proto == "graph":
+            return delete.delete_graph(
+                self.store,
+                account,
+                password,
+                message,
+                permanent=permanent,
+                http_opener=self._graph_http_opener,
+                token_refresher=self._graph_token_refresher(message["accountId"]),
+            )
         return delete.delete_imap(
             self.store, account, password, message, permanent=permanent
         )
 
     def _message_restore(self, params: dict) -> dict:
-        """Copy a Trash message back to a real folder (see ``message.restore``).
+        """Copy/move a Trash message back to a real folder (see ``message.restore``).
 
-        Only local preconditions are checked here (IMAP account, source is a
-        Trash folder, explicit target exists in the cached ``folder.list``);
-        the send-side verification lives in :func:`delete.restore_imap` and
-        keeps the local row whenever the server copy did not actually happen.
+        Only local preconditions are checked here (IMAP/Graph account, source
+        is a Trash folder, explicit target exists in cached ``folder.list``);
+        verification lives in :func:`delete.restore_imap` / ``delete.restore_graph``.
         """
         message_id = _require_str(params, "id")
         message = self.store.get_message(message_id)
@@ -1556,11 +1755,13 @@ class Service:
         account = self.store.get_account(account_id)
         if account is None:  # unreachable: messages cascade with the account
             raise MailCoreError(NOT_FOUND, "account not found")
-        if (account.get("protocol") or "imap") == "pop3":
-            raise bad_request("message.restore only supports IMAP accounts")
+        acc_proto = account.get("protocol") or "imap"
+        if acc_proto == "pop3":
+            raise bad_request("message.restore only supports IMAP and Graph accounts")
 
         source = str(message.get("folder") or "")
-        if not delete.is_trash_folder(source):
+        cached_trash = delete.find_trash_folder(self.store.list_folders(account_id))
+        if not delete.is_trash_folder(source) and not (cached_trash and cached_trash == source):
             raise bad_request(
                 f"message is not in a trash folder (folder: {source!r})"
             )
@@ -1578,6 +1779,16 @@ class Service:
                 raise bad_request(f"folder not found: {target}")
 
         account, password = self._account_credentials(account_id)
+        if acc_proto == "graph":
+            return delete.restore_graph(
+                self.store,
+                account,
+                password,
+                message,
+                target,
+                http_opener=self._graph_http_opener,
+                token_refresher=self._graph_token_refresher(account_id),
+            )
         return delete.restore_imap(self.store, account, password, message, target)
 
     # -- follow-ups (todo) -------------------------------------------------
@@ -1869,6 +2080,8 @@ class Service:
             account,
             password,
             max_bytes=max_bytes,
+            graph_http_opener=self._graph_http_opener,
+            token_refresher=self._graph_token_refresher(attachment["accountId"]),
         )
 
     def _attachment_backfill(self, params: dict) -> dict:
@@ -2108,18 +2321,42 @@ class Service:
                 by_account.setdefault(str(msg["accountId"]), []).append(msg)
             for aid, items in by_account.items():
                 junk_folder = sync.resolve_junk_folder(self.store, aid)
-                # Best-effort IMAP move when account credentials exist.
+                # Best-effort IMAP/Graph move when account credentials exist.
                 account = self.store.get_account(aid)
-                if account and (account.get("protocol") or "imap") == "imap":
+                acc_proto = (account.get("protocol") or "imap") if account else ""
+                if account and acc_proto in ("imap", "graph"):
                     try:
                         acc, pwd = self._account_credentials(aid)
-                        sync.move_messages_remote(
-                            acc,
-                            pwd,
-                            "INBOX",
-                            junk_folder,
-                            [int(item["uid"]) for item in items],
-                        )
+                        if acc_proto == "graph":
+                            dest_id = graph_client.resolve_folder_remote_id(
+                                self.store,
+                                aid,
+                                junk_folder,
+                                pwd,
+                                db_lock=self._lock,
+                                http_opener=self._graph_http_opener,
+                                token_refresher=self._graph_token_refresher(aid),
+                            )
+                            rid_map = self.store.get_message_remote_ids(
+                                [str(item["id"]) for item in items]
+                            )
+                            rids = [rid for rid in rid_map.values() if rid]
+                            if rids:
+                                graph_client.move_messages_remote(
+                                    pwd,
+                                    rids,
+                                    dest_id,
+                                    http_opener=self._graph_http_opener,
+                                    token_refresher=self._graph_token_refresher(aid),
+                                )
+                        else:
+                            sync.move_messages_remote(
+                                acc,
+                                pwd,
+                                "INBOX",
+                                junk_folder,
+                                [int(item["uid"]) for item in items],
+                            )
                     except Exception as exc:
                         _log(
                             f"blocklist.add remote move to {junk_folder} skipped for {aid}: {type(exc).__name__}"
@@ -2371,7 +2608,7 @@ class Service:
             if account is None:
                 raise sender.SendError("account not found for this draft")
             password = self._send_password(account)
-            message_id = sender.send_draft(
+            message_id = self._send_draft_for_account(
                 account,
                 password,
                 draft,
@@ -2387,7 +2624,12 @@ class Service:
                 idempotency_key,
                 utc_now(),
             )
-            raise MailCoreError(SMTP_ERROR, error) from None
+            err_code = (
+                exc.code
+                if isinstance(exc, MailCoreError) and exc.code in (GRAPH_ERROR, AUTH_EXPIRED)
+                else SMTP_ERROR
+            )
+            raise MailCoreError(err_code, error) from None
 
         executed_at = utc_now()
         self.store.set_draft_status(draft["id"], "sent")
@@ -2545,7 +2787,7 @@ class Service:
             if account is None:
                 raise sender.SendError("account not found for this draft")
             password = self._send_password(account)
-            message_id = sender.send_draft(
+            message_id = self._send_draft_for_account(
                 account,
                 password,
                 draft,
@@ -2556,7 +2798,12 @@ class Service:
             self._record_action(
                 approval, draft, "failed", error, idempotency_key, utc_now()
             )
-            raise MailCoreError(SMTP_ERROR, error) from None
+            err_code = (
+                exc.code
+                if isinstance(exc, MailCoreError) and exc.code in (GRAPH_ERROR, AUTH_EXPIRED)
+                else SMTP_ERROR
+            )
+            raise MailCoreError(err_code, error) from None
 
         executed_at = utc_now()
         self.store.set_draft_status(draft["id"], "sent")
@@ -3402,7 +3649,7 @@ class Service:
                 "calendarMethod": "REPLY",
             }
             try:
-                sent_msg_id = sender.send_draft(
+                sent_msg_id = self._send_draft_for_account(
                     account, password, draft_obj, signature_images=sig_images
                 )
             except Exception as exc:
@@ -3416,7 +3663,12 @@ class Service:
                         idempotency_key,
                         utc_now(),
                     )
-                raise MailCoreError(SMTP_ERROR, err) from None
+                err_code = (
+                    exc.code
+                    if isinstance(exc, MailCoreError) and exc.code in (GRAPH_ERROR, AUTH_EXPIRED)
+                    else SMTP_ERROR
+                )
+                raise MailCoreError(err_code, err) from None
             with self._lock:
                 self._record_action(
                     {"id": "direct-user-send"},
@@ -3517,7 +3769,7 @@ class Service:
             "calendarMethod": method,
         }
         try:
-            sent_msg_id = sender.send_draft(
+            sent_msg_id = self._send_draft_for_account(
                 account, password, draft_obj, signature_images=sig_images
             )
         except Exception as exc:
@@ -3531,7 +3783,12 @@ class Service:
                     idempotency_key,
                     utc_now(),
                 )
-            raise MailCoreError(SMTP_ERROR, err) from None
+            err_code = (
+                exc.code
+                if isinstance(exc, MailCoreError) and exc.code in (GRAPH_ERROR, AUTH_EXPIRED)
+                else SMTP_ERROR
+            )
+            raise MailCoreError(err_code, err) from None
 
         executed_at = utc_now()
         with self._lock:

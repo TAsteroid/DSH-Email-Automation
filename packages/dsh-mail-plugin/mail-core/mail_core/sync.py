@@ -293,11 +293,26 @@ def run_sync(
     limit: int = DEFAULT_LIMIT,
     *,
     db_lock: Any = None,
+    graph_http_opener: Any = None,
+    token_refresher: Any = None,
 ) -> dict:
     """Sync one folder (or one POP3 mailbox) and return the protocol result."""
     receive_protocol = account.get("protocol") or "imap"
     if receive_protocol == "pop3":
         return _sync_pop3(store, account, password, folder, limit, db_lock=db_lock)
+    if receive_protocol == "graph":
+        from . import graph_client
+
+        return graph_client.sync_folder(
+            store,
+            account,
+            password,
+            folder,
+            limit,
+            db_lock=db_lock,
+            http_opener=graph_http_opener,
+            token_refresher=token_refresher,
+        )
     return _sync_imap(store, account, password, folder, limit, db_lock=db_lock)
 
 
@@ -309,6 +324,8 @@ def run_account_sync(
     limit: int = DEFAULT_LIMIT,
     *,
     db_lock: Any = None,
+    graph_http_opener: Any = None,
+    token_refresher: Any = None,
 ) -> dict:
     """Sync multiple folders of one account on a single warm IMAP connection.
 
@@ -332,6 +349,19 @@ def run_account_sync(
                 "accountId": account_id,
                 "results": [{"accountId": account_id, "folder": folder, "error": exc.message}],
             }
+    if receive_protocol == "graph":
+        from . import graph_client
+
+        return graph_client.sync_account(
+            store,
+            account,
+            password,
+            target_folders,
+            limit,
+            db_lock=db_lock,
+            http_opener=graph_http_opener,
+            token_refresher=token_refresher,
+        )
 
     return _sync_imap_account(
         store, account, password, target_folders, limit, db_lock=db_lock
@@ -1115,6 +1145,8 @@ def backfill_history(
     limit: int = DEFAULT_LIMIT,
     *,
     db_lock: Any = None,
+    graph_http_opener: Any = None,
+    token_refresher: Any = None,
 ) -> dict:
     """Fetch messages older than ``before`` that are not in the local index.
 
@@ -1126,6 +1158,20 @@ def backfill_history(
     if receive_protocol == "pop3":
         return _backfill_pop3(
             store, account, password, folder, before, limit, db_lock=db_lock
+        )
+    if receive_protocol == "graph":
+        from . import graph_client
+
+        return graph_client.backfill_history(
+            store,
+            account,
+            password,
+            folder,
+            before,
+            limit,
+            db_lock=db_lock,
+            http_opener=graph_http_opener,
+            token_refresher=token_refresher,
         )
     return _backfill_imap(
         store, account, password, folder, before, limit, db_lock=db_lock
@@ -1349,6 +1395,8 @@ def backfill_attachment_metadata(
         return _backfill_attachments_pop3(
             store, account, password, folder, limit
         )
+    if receive_protocol == "graph":
+        return _attachment_backfill_result(str(account["id"]), folder or "", 0, 0, 0, [])
     return _backfill_attachments_imap(store, account, password, folder, limit)
 
 
@@ -1827,18 +1875,33 @@ def hydrate_inline_images(
     message: dict,
     *,
     db_lock: Any = None,
+    graph_http_opener: Any = None,
+    token_refresher: Any = None,
 ) -> dict:
-    """Resolve ``cid:`` inline images for an already-cached IMAP message.
+    """Resolve ``cid:`` inline images for an already-cached IMAP or Graph message.
 
-    Fetches the raw RFC822 message once, converts embedded raster images into
-    ``data:`` URIs, persists the updated ``body_html`` back into SQLite, and
-    returns ``{"html": ..., "resolved": N}``.  POP3 or already-hydrated mail
-    is a fast no-op.
+    Fetches the raw RFC822 message (or Graph inline attachments), converts
+    embedded raster images into ``data:`` URIs, persists the updated
+    ``body_html`` back into SQLite, and returns ``{"html": ..., "resolved": N}``.
+    POP3 or already-hydrated mail is a fast no-op.
     """
     html = str(message.get("html") or "")
     if not html or not mime_parse.has_unresolved_inline_images(html):
         return {"html": html, "resolved": 0}
-    if (account.get("protocol") or "imap") != "imap":
+    receive_protocol = account.get("protocol") or "imap"
+    if receive_protocol == "graph":
+        from . import graph_client
+
+        return graph_client.hydrate_inline_images(
+            store,
+            account,
+            password,
+            message,
+            db_lock=db_lock,
+            http_opener=graph_http_opener,
+            token_refresher=token_refresher,
+        )
+    if receive_protocol != "imap":
         return {"html": html, "resolved": 0}
 
     import email as _email

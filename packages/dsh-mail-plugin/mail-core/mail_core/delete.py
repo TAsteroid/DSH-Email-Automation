@@ -388,3 +388,51 @@ def restore_imap(
 
     delete_local(store, message)
     return {"restored": True, "folder": folder}
+
+
+def delete_graph(
+    store: Store,
+    account: dict,
+    access_token: str,
+    message: dict,
+    *,
+    permanent: bool = False,
+    http_opener=None,
+    token_refresher=None,
+) -> dict:
+    """Delete one Microsoft Graph message (move to deleteditems unless permanent)."""
+    from . import graph_client
+
+    return graph_client.delete_graph(
+        store,
+        account,
+        access_token,
+        message,
+        permanent=permanent,
+        http_opener=http_opener,
+        token_refresher=token_refresher,
+    )
+
+
+def restore_graph(
+    store: Store,
+    account: dict,
+    access_token: str,
+    message: dict,
+    folder: str,
+    *,
+    http_opener=None,
+    token_refresher=None,
+) -> dict:
+    """Move a Microsoft Graph Trash message back to ``folder``."""
+    from . import graph_client
+
+    return graph_client.restore_graph(
+        store,
+        account,
+        access_token,
+        message,
+        folder,
+        http_opener=http_opener,
+        token_refresher=token_refresher,
+    )
