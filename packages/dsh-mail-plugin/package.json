@@ -8,7 +8,7 @@
   "homepage": "https://github.com/TAsteroid/DSH-Email-Plugin#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/TAsteroid/DSH-Email-Automation.git",
+    "url": "git+https://github.com/TAsteroid/DSH-Email-Plugin.git",
     "directory": "packages/dsh-mail-plugin"
   },
   "bugs": {
