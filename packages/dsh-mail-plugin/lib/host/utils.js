@@ -14,7 +14,7 @@ export const MAX_BODY_BYTES = 64 * 1024
 export const REBASE_MARKER = '.rebase-from'
 
 export const SECURITY_MODES = new Set(['ssl', 'starttls', 'none'])
-export const PROTOCOLS = new Set(['imap', 'pop3'])
+export const PROTOCOLS = new Set(['imap', 'pop3', 'graph'])
 export const PROVIDERS = new Set(['custom', 'gmail', 'microsoft'])
 export const AUTH_TYPES = new Set(['password', 'oauth2'])
 export const OAUTH_PROVIDERS = new Set(['google', 'gmail', 'microsoft', 'exchange', 'm365', 'outlook', 'office365'])
@@ -32,6 +32,7 @@ export const GMAIL_DEFAULTS = {
 export const PORT_DEFAULTS = {
   imap: { ssl: 993, starttls: 143, none: 143 },
   pop3: { ssl: 995, starttls: 110, none: 110 },
+  graph: { ssl: 443, starttls: 443, none: 443 },
   smtp: { ssl: 465, starttls: 587, none: 25 },
 }
 
@@ -183,7 +184,7 @@ export function normalizeSecurity(value, fallback) {
 export function normalizeProtocol(value, fallback = 'imap') {
   if (value === undefined || value === null || value === '') return fallback
   const protocol = String(value).toLowerCase()
-  if (!PROTOCOLS.has(protocol)) throw new Error('protocol must be imap or pop3')
+  if (!PROTOCOLS.has(protocol)) throw new Error('protocol must be imap, pop3 or graph')
   return protocol
 }
 

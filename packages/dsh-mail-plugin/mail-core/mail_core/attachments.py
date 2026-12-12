@@ -215,10 +215,26 @@ def download(
     password: str,
     *,
     max_bytes: int = DEFAULT_MAX_BYTES,
+    graph_http_opener=None,
+    token_refresher=None,
 ) -> dict:
     """Download one attachment and record it; returns the protocol result."""
-    if (account.get("protocol") or "imap") == "pop3":
+    receive_protocol = account.get("protocol") or "imap"
+    if receive_protocol == "pop3":
         raise bad_request("attachment download is not supported for POP3 accounts")
+    if receive_protocol == "graph":
+        from . import graph_client
+
+        return graph_client.download_attachment(
+            store,
+            data_dir,
+            attachment,
+            account,
+            password,
+            max_bytes=max_bytes,
+            http_opener=graph_http_opener,
+            token_refresher=token_refresher,
+        )
 
     existing = _already_downloaded(attachment)
     if existing is not None:
