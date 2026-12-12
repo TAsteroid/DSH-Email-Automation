@@ -14,7 +14,7 @@ Current version: **v0.5.3** (npm package `dsh-email-plugin`, database schema v17
 
 | Capability | Detail |
 |---|---|
-| Realtime sync & dynamic folders | IMAP **IDLE push** + reconnect INBOX catch-up + all-folder heartbeat sync + silent folder tab refresh; auto-discovers custom folders in a collapsible **Other folders** sidebar tree (hides `\All` / All Mail) |
+| Realtime sync & dynamic folders | Supports **IMAP / POP3**, **Gmail (App Password & OAuth 2.0 XOAUTH2)**, and **Microsoft 365 / Exchange Online / Outlook.com (OAuth 2.0 + Microsoft Graph API)**; IMAP **IDLE push** + Graph **Delta sync**; auto-discovers custom folders in a collapsible **Other folders** sidebar tree (hides `\All` / `\Noselect`) |
 | Unread & bulk actions | DB-backed All / Unread filter, one-click Mark all read, per-account & per-folder unread badges; multi-select mark read/unread, move to real server folders, delete, select all |
 | Reading & inline images | **HTML / plain-text** toggle in a strict-CSP sandboxed iframe with dark-theme adaptation and per-message remote image toggle; MIME `cid:` raster image inlining with on-demand backfill |
 | Rich composing & direct send | Rich text toolbar, HTML signature (CID inline images), HTML source toggle, save as draft; humans can **send directly** from the compose modal (audited as `direct-user-send`) |
@@ -67,17 +67,37 @@ The script creates the directory junction, writes the profile configuration and 
 
 ### First configuration
 
-Settings → Accounts → Add account: IMAP/SMTP host and port, address, password (enterprise mailboxes usually need an **app password**), then "Test connection" — you should see the folder count and `smtp ok`.
+Open **Settings → Accounts → Add account** and choose one of the three provider presets:
+
+1. **Custom IMAP / POP3**: Enter IMAP/SMTP host, port, address, and password (enterprise mailboxes usually require an **app password**), then click **Test connection** to verify folder count and `smtp ok`.
+2. **Gmail (Dual Mode)**:
+   - **App Password (Recommended · Zero setup)**:
+     1. Enable **2-Step Verification** on your Google Account;
+     2. Create a 16-character password under **Google Account → Security → App passwords**;
+     3. Select **Gmail → App Password** in the plugin, enter your Gmail address, and paste the 16-character password (`imap.gmail.com:993 (SSL)` and `smtp.gmail.com:465 (SSL)` are pre-filled and pasted spaces are stripped automatically).
+   - **OAuth 2.0 (Browser PKCE · XOAUTH2)**:
+     1. In [Google Cloud Console](https://console.cloud.google.com/), configure your OAuth consent screen (add your Gmail as a test user if in Testing mode);
+     2. Under **Credentials → Create Credentials → OAuth client ID**, choose **Desktop app** to obtain your `Client ID` and `Client Secret` (loopback `http://127.0.0.1` callback is handled automatically);
+     3. Select **Gmail → OAuth 2.0** in the plugin, enter `Client ID` (remembered locally for reuse) and `Client Secret`, then click **Sign in with Google**.
+3. **Microsoft 365 / Exchange Online & Outlook.com (OAuth 2.0 + Microsoft Graph API)**:
+   - Works even when tenant admins disable IMAP/SMTP AUTH — all folder discovery, Delta sync, attachments, and sending use Microsoft Graph REST API v1.0.
+   - Setup steps:
+     1. Open [Microsoft Entra admin center](https://entra.microsoft.com/) → **App registrations → New registration** (choose *"Accounts in any organizational directory and personal Microsoft accounts"* to support both M365 and Outlook.com);
+     2. Under **Authentication → Add a platform → Mobile and desktop applications**, add the redirect URI `http://localhost` (no Client Secret needed for public client PKCE);
+     3. Under **API permissions → Add a permission → Microsoft Graph → Delegated permissions**, add: `Mail.ReadWrite`, `Mail.Send`, `User.Read`, `offline_access`;
+     4. Copy the **Application (client) ID**, select **Microsoft 365 / Exchange** in the plugin, enter your `Entra ID Client ID` and `Tenant ID` (default `common`; use `organizations` or your tenant GUID/domain for single-tenant orgs), and click **Sign in with Microsoft** to authorize and trigger initial sync.
+
+> All secrets (passwords, app passwords, OAuth `accessToken` / `refreshToken` / optional `clientSecret`) are encrypted by Mail Core with Windows DPAPI before touching disk and never appear in plaintext configs or logs.
 
 ## How it works
 
 ```
 DSH host plugin (Node, native ESM modules)
- ├── 25 underlying agent tools (default Compact 4-tool mode saves ~80% tokens; switchable to Full 25; cooperative cancel)
- ├── 91 local HTTP routes (DSH auth: 'required' + same-origin guard)
+ ├── 32 underlying agent tools (default Compact 4-tool mode saves ~80% tokens; switchable to Full 32; cooperative cancel)
+ ├── 114 local HTTP routes (DSH auth: 'required' + same-origin guard)
  ├── SSE real-time event stream & opt-in DSH Schedule auto-triage source
  └── spawns and supervises the Python Core (stdio JSON-RPC, ThreadPoolExecutor non-blocking concurrency)
-        └── SQLite (WAL, schema v17, 19 tables) · DPAPI credentials · IMAP/POP3/SMTP · FTS5 · attachments · signature images
+        └── SQLite (WAL, schema v20, 22 tables) · DPAPI credentials · IMAP/POP3/SMTP/XOAUTH2 · Microsoft Graph v1.0 · CalDAV/iCalendar · FTS5 · attachments · signature images
 ```
 
 **Security model**: Agent sending can only be started by the standalone agent tool `mail_send_draft`, and only after the harness approval prompt is allowed by a human. There is no HTTP approve/execute endpoint (`/actions/execute` always returns `403`). Human-initiated sends from the Compose modal use a strictly guarded UI endpoint (`POST /api/dsh-mail/drafts/send`, requiring authenticated `peer` + same-origin + `X-DSH-Mail-UI: 1`) and are audited separately as `direct-user-send`.
@@ -89,13 +109,15 @@ DSH host plugin (Node, native ESM modules)
 | Plugin reconnaissance / concurrent Core / IMAP IDLE & all-folder sync | ✅ |
 | Dynamic Other Folders tree · parsing · inline images · cache · backup · backfill | ✅ |
 | Rich composing · human direct send · Agent approval send · HTML signature | ✅ |
+| Calendar 4-view UI · iMIP meeting invites · CalDAV two-way sync · reminders | ✅ |
+| Gmail dual auth (App Password & OAuth 2.0 XOAUTH2) · Microsoft 365 Graph API | ✅ |
 | Native embedded AI split-pane · Compact 4-tool mode · model switcher | ✅ |
 | Knowledge base explorer · Templates AI & export · Contact groups & blocklist | ✅ |
-| Collapsible Icon Rail · 5-category Settings · opt-in Schedule auto-triage | ✅ |
+| Collapsible Icon Rail · 6-category Settings · opt-in Schedule auto-triage | ✅ |
 | Install / upgrade / docs / automated GitHub Release / DSH Market | ✅ |
 | Reopen draft in editor / Cross-mail entity index | ⏳ planned |
 
-Database schema v17 (requires DSH `>=0.2.3-alpha.4`); **262 Python tests** plus two JS suites (fake host child process, real React 19.3.1 rendering).
+Database schema v20 (requires DSH `>=0.2.3-alpha.4`); **310 Python tests** plus two JS suites (fake host child process, real React 19.3.1 rendering).
 
 ## Documentation
 

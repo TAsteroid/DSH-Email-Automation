@@ -1998,6 +1998,83 @@ async function runRealReactPass() {
       '[真实渲染] Gmail 应用密码账户卡片应显示 Gmail · App Password 徽标并保留改密码按钮',
     )
 
+    const msFormMarkup = renderToStaticMarkup(h(views.AccountForm, { t, initialPreset: 'microsoft' }))
+    check(
+      msFormMarkup.includes('data-microsoft-oauth-panel="true"') &&
+        msFormMarkup.includes('t:mail.accountOAuthMsClientId') &&
+        msFormMarkup.includes('t:mail.accountOAuthMsTenantId') &&
+        msFormMarkup.includes('value="common"') &&
+        msFormMarkup.includes('t:mail.accountOAuthMsSignIn'),
+      '[真实渲染] AccountForm Microsoft 365 预设应显示 Entra ID Client ID、Tenant ID(common) 与 Microsoft 登录按钮',
+    )
+
+    const msGraphRowMarkup = renderToStaticMarkup(
+      h(views.AccountRow, {
+        t,
+        account: {
+          id: 'acc_ms_graph',
+          address: 'carol@contoso.com',
+          displayName: 'Carol M365',
+          protocol: 'graph',
+          provider: 'microsoft',
+          authType: 'oauth2',
+          oauthConfig: { provider: 'microsoft', clientId: 'ms-ui-cid-1', tenantId: 'common' },
+          imapHost: '',
+          imapPort: 0,
+          imapSecurity: 'ssl',
+          hasCredential: true,
+          signatureHtml: '',
+        },
+        onChanged: () => {},
+      }),
+    )
+    check(
+      msGraphRowMarkup.includes('t:mail.accountBadgeMicrosoftOAuth') &&
+        msGraphRowMarkup.includes('t:mail.accountGraphEndpoint') &&
+        msGraphRowMarkup.includes('data-account-endpoint="graph"') &&
+        !msGraphRowMarkup.includes(':0 ·') &&
+        msGraphRowMarkup.includes('t:mail.accountReauthorize') &&
+        !msGraphRowMarkup.includes('>t:mail.accountPassword<'),
+      '[真实渲染] Microsoft Graph 账户卡片应显示 Graph 端点与 Microsoft 365 徽标、不显示 :0 且展示重新授权按钮',
+    )
+
+    // Sidebar 对 protocol === 'graph' 账户应正常渲染动态文件夹树与刷新入口（与 IMAP 一致）
+    const graphPanelStatus = {
+      ...statusPayload,
+      accounts: [
+        {
+          id: 'acc_ms_graph',
+          address: 'carol@contoso.com',
+          displayName: 'Carol M365',
+          protocol: 'graph',
+          provider: 'microsoft',
+          authType: 'oauth2',
+          imapHost: '',
+          imapPort: 0,
+          imapSecurity: 'ssl',
+          hasCredential: true,
+        },
+      ],
+      foldersByAccount: {
+        acc_ms_graph: [
+          { name: 'INBOX', delimiter: '/', flags: [], remoteId: 'fid_inbox' },
+          { name: 'Sent Items', delimiter: '/', flags: ['\\Sent'], remoteId: 'fid_sent' },
+          { name: 'Deleted Items', delimiter: '/', flags: ['\\Trash'], remoteId: 'fid_trash' },
+          { name: 'Projects/2026', delimiter: '/', flags: [], remoteId: 'fid_proj' },
+        ],
+      },
+    }
+    const graphSidebarMarkup = renderToStaticMarkup(
+      h(views.LeftSidebar, { t, status: graphPanelStatus, tab: 'inbox', onRefreshFolders: () => {} }),
+    )
+    check(
+      graphSidebarMarkup.includes('data-mail-other-folders="true"') &&
+        graphSidebarMarkup.includes('Projects') &&
+        graphSidebarMarkup.includes('2026') &&
+        graphSidebarMarkup.includes('t:mail.refreshFolders'),
+      '[真实渲染] Sidebar 应对 Microsoft Graph 账户渲染自定义文件夹树与刷新入口',
+    )
+
     check(kbMarkup.includes('t:mail.kbViewByType') && kbMarkup.includes('t:mail.kbViewByFolder'), '[真实渲染] 知识库应显示按类型分类与文件夹视图并行切换器')
     check(kbMarkup.includes('t:mail.kbViewDetails') && kbMarkup.includes('t:mail.kbViewLarge') && kbMarkup.includes('t:mail.kbViewMedium') && kbMarkup.includes('t:mail.kbViewSmall'), '[真实渲染] 知识库右侧工具栏应支持详细信息与大/中/小图标 4 种视图切换')
     check(kbMarkup.includes('t:mail.kbAiCollab'), '[真实渲染] 知识库右侧工具栏应有 AI 协作按钮')
