@@ -425,9 +425,10 @@ def _parse_tzoffset(value: str) -> Optional[timezone]:
 
 
 def parse_ics(raw_ics: str) -> dict[str, Any]:
-    """Parse an iCalendar payload into ``{"method": str, "events": list[dict]}``."""
+    """Parse an iCalendar payload into ``{"method": str, "calendarName": str, "events": list[dict]}``."""
     lines = unfold_lines(raw_ics)
     method = ""
+    calendar_name = ""
     vtimezones: dict[str, timezone] = {}
     events: list[dict[str, Any]] = []
 
@@ -512,6 +513,8 @@ def parse_ics(raw_ics: str) -> dict[str, Any]:
         if current_comp == "VCALENDAR":
             if name == "METHOD":
                 method = value.strip().upper()
+            elif name in ("X-WR-CALNAME", "NAME") and not calendar_name:
+                calendar_name = unescape_text(value.strip())
             continue
 
         if current_comp == "VTIMEZONE":
@@ -598,7 +601,7 @@ def parse_ics(raw_ics: str) -> dict[str, Any]:
                         }
                     )
 
-    return {"method": method, "events": events}
+    return {"method": method, "calendarName": calendar_name, "events": events}
 
 
 def _finalize_parsed_event(

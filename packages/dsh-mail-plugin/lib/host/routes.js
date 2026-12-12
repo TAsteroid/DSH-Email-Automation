@@ -1401,7 +1401,9 @@ export function registerMailRoutes({
 
     route('/calendar/sources/discover', async (body) => {
       const params = {
+        kind: typeof body.kind === 'string' && body.kind.trim() ? body.kind.trim().toLowerCase() : 'caldav',
         caldavUrl: typeof body.caldavUrl === 'string' ? body.caldavUrl.trim() : '',
+        calendarUrl: typeof body.calendarUrl === 'string' ? body.calendarUrl.trim() : '',
         username: typeof body.username === 'string' ? body.username.trim() : '',
         accountId: typeof body.accountId === 'string' ? body.accountId.trim() : '',
         reuseAccountCredential: body.reuseAccountCredential === true,

@@ -44,6 +44,7 @@ OAUTH_PROVIDERS = ("google", "microsoft")
 
 GOOGLE_SCOPES = (
     "https://mail.google.com/",
+    "https://www.googleapis.com/auth/calendar",
     "openid",
     "email",
     "profile",
@@ -57,6 +58,7 @@ MICROSOFT_SCOPES = (
     "User.Read",
     "Mail.ReadWrite",
     "Mail.Send",
+    "Calendars.ReadWrite",
 )
 
 _EXPIRED_GRANT_CODES = frozenset(

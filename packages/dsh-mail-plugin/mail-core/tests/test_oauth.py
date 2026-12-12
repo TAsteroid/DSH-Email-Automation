@@ -44,6 +44,7 @@ class OAuthCoreTests(unittest.TestCase):
         self.assertEqual(g["provider"], "google")
         self.assertEqual(g["loopbackHost"], "127.0.0.1")
         self.assertIn("https://mail.google.com/", g["scopes"])
+        self.assertIn("https://www.googleapis.com/auth/calendar", g["scopes"])
 
         ms = oauth.provider_endpoints("microsoft", tenant_id="contoso.onmicrosoft.com")
         self.assertEqual(ms["provider"], "microsoft")
@@ -51,6 +52,7 @@ class OAuthCoreTests(unittest.TestCase):
         self.assertIn("contoso.onmicrosoft.com", ms["authUrl"])
         self.assertIn("Mail.ReadWrite", ms["scopes"])
         self.assertIn("Mail.Send", ms["scopes"])
+        self.assertIn("Calendars.ReadWrite", ms["scopes"])
 
         with self.assertRaises(MailCoreError):
             oauth.provider_endpoints("microsoft", tenant_id="bad/tenant")

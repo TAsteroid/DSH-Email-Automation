@@ -29,8 +29,11 @@ from . import (
     crypto,
     delete,
     drafts,
+    google_calendar,
+    graph_calendar,
     graph_client,
     ical,
+    ics_subscription,
     idle,
     imap_client,
     oauth,
@@ -67,6 +70,7 @@ from .store import (
     DECIDED_BY_VALUES,
     DECIDED_VIA_VALUES,
     DEFAULT_CALENDAR_SOURCE_ID,
+    REMOTE_SYNC_CALENDAR_KINDS,
     SUMMARY_CATEGORIES,
     TODO_STATES,
     Store,
@@ -274,6 +278,8 @@ class Service:
         self._oauth_refresh_locks: dict[str, threading.Lock] = {}
         self._oauth_http_opener = None
         self._graph_http_opener = None
+        self._google_cal_http_opener = None
+        self._ics_http_opener = None
         self._oauth_flows = oauth.OAuthFlowManager(http_opener=self._oauth_opener)
         # stdout is shared by responses and IDLE events; every line goes
         # through this lock so concurrent writes never interleave.
@@ -2999,6 +3005,41 @@ class Service:
         except crypto.CryptoError as exc:
             raise MailCoreError(protocol.DPAPI_ERROR, str(exc)) from None
 
+    def _resolve_oauth_calendar_token(
+        self, account_id: str, expected_kind: str
+    ) -> tuple[dict, str]:
+        """Resolve a fresh OAuth 2.0 Bearer access token for a Google or Graph calendar."""
+        aid = str(account_id or "").strip()
+        if not aid:
+            raise bad_request(f"accountId is required for {expected_kind} calendar")
+        with self._lock:
+            acc = self.store.get_account(aid)
+        if acc is None:
+            raise MailCoreError(NOT_FOUND, "linked email account not found")
+        auth_type = str(acc.get("authType") or "password").strip().lower()
+        provider = str(acc.get("provider") or "").strip().lower()
+        proto = str(acc.get("protocol") or "imap").strip().lower()
+        if expected_kind == "google":
+            if auth_type != "oauth2":
+                raise bad_request(
+                    "Google 日历双向同步需要 OAuth 2.0 授权的 Gmail 账号（应用专用密码账号请使用 .ics 订阅链接）"
+                )
+            if provider and provider not in ("gmail", "google"):
+                raise bad_request("selected account is not a Google/Gmail OAuth account")
+        elif expected_kind == "graph":
+            if auth_type != "oauth2" or (
+                proto != "graph" and provider not in ("microsoft", "exchange", "m365", "outlook")
+            ):
+                raise bad_request("selected account is not a Microsoft 365 / Exchange Graph account")
+        token = oauth.ensure_fresh_access_token(
+            self.store,
+            acc,
+            refresh_lock=self._oauth_refresh_lock(aid),
+            db_lock=self._lock,
+            http_opener=self._oauth_http_opener,
+        )
+        return acc, token
+
     def _calendar_sources(self, _params: dict) -> dict:
         self.store.ensure_default_calendar_source()
         return {
@@ -3034,7 +3075,30 @@ class Service:
 
         if kind == "caldav" and not caldav_url and not calendar_url:
             raise bad_request("caldavUrl or calendarUrl is required for CalDAV source")
-        if reuse_cred:
+        if kind in ("google", "graph"):
+            if not account_id:
+                raise bad_request(f"accountId is required for {kind} calendar source")
+            if not calendar_url:
+                raise bad_request(f"calendarUrl (remote calendar ID) is required for {kind} calendar source")
+            acc = self.store.get_account(account_id)
+            if acc is None:
+                raise MailCoreError(NOT_FOUND, "linked email account not found")
+            if str(acc.get("authType") or "password").strip().lower() != "oauth2":
+                raise bad_request(f"linked account for {kind} calendar must use OAuth 2.0")
+            if not username:
+                username = str(acc.get("address") or acc.get("username") or "")
+            reuse_cred = True
+        elif kind == "ics_url":
+            raw_sub = calendar_url or caldav_url
+            try:
+                norm_sub = ics_subscription.normalize_subscription_url(raw_sub)
+            except ValueError as exc:
+                raise bad_request(str(exc)) from None
+            calendar_url = norm_sub
+            caldav_url = norm_sub
+            read_only = True
+            reuse_cred = False
+        if reuse_cred and kind not in ("google", "graph"):
             if not account_id:
                 raise bad_request("accountId is required when reuseAccountCredential is true")
             acc = self.store.get_account(account_id)
@@ -3089,13 +3153,46 @@ class Service:
         return {"removed": True}
 
     def _calendar_discover(self, params: dict) -> dict:
-        """Test CalDAV credentials and discover remote VEVENT collections (concurrent)."""
+        """Discover remote calendars for CalDAV, Google Calendar, Microsoft Graph, or ICS URL."""
+        kind = _optional_str(params, "kind", "caldav").strip().lower() or "caldav"
         source_id = _optional_id(params, "sourceId")
         caldav_url = _optional_str(params, "caldavUrl", "").strip()
+        calendar_url = _optional_str(params, "calendarUrl", "").strip()
         username = _optional_str(params, "username", "").strip()
         password = _optional_str(params, "password", "")
         account_id = _optional_str(params, "accountId", "").strip()
         reuse_cred = _optional_bool(params, "reuseAccountCredential", False)
+
+        if kind == "google":
+            acc, token = self._resolve_oauth_calendar_token(account_id, "google")
+            calendars = google_calendar.discover_calendars(
+                token,
+                http_opener=self._google_cal_http_opener,
+                token_refresher=self._graph_token_refresher(str(acc["id"])),
+            )
+            return {"ok": True, "calendars": calendars}
+
+        if kind == "graph":
+            acc, token = self._resolve_oauth_calendar_token(account_id, "graph")
+            calendars = graph_calendar.discover_calendars(
+                token,
+                http_opener=self._graph_http_opener,
+                token_refresher=self._graph_token_refresher(str(acc["id"])),
+            )
+            return {"ok": True, "calendars": calendars}
+
+        if kind == "ics_url":
+            target_url = calendar_url or caldav_url
+            try:
+                probed = ics_subscription.probe_ics_url(
+                    target_url, http_opener=self._ics_http_opener
+                )
+            except ValueError as exc:
+                raise bad_request(str(exc)) from None
+            return {"ok": True, "calendars": [probed]}
+
+        if kind != "caldav":
+            raise bad_request(f"unsupported discovery kind: {kind!r}")
 
         if source_id:
             with self._lock:
@@ -3126,7 +3223,7 @@ class Service:
         return {"ok": True, "calendars": calendars}
 
     def _calendar_sync(self, params: dict) -> dict:
-        """Bidirectional CalDAV sync for one source or all enabled CalDAV sources (concurrent)."""
+        """Sync one calendar source or all enabled remote sources (CalDAV/Google/Graph/ICS)."""
         source_id = _optional_id(params, "sourceId")
         force = _optional_bool(params, "force", False)
 
@@ -3140,13 +3237,14 @@ class Service:
                 targets = [
                     s
                     for s in self.store.list_calendar_sources(enabled_only=True)
-                    if s["kind"] == "caldav"
+                    if s["kind"] in REMOTE_SYNC_CALENDAR_KINDS
                 ]
 
         results: list[dict] = []
         for src in targets:
             sid = src["id"]
-            if src["kind"] != "caldav":
+            skind = src["kind"]
+            if skind not in REMOTE_SYNC_CALENDAR_KINDS:
                 results.append(
                     {
                         "sourceId": sid,
@@ -3164,14 +3262,50 @@ class Service:
                         fresh = self.store.get_calendar_source(sid)
                         if fresh is None:
                             continue
-                        password = self._resolve_calendar_password(fresh)
-                    res = calendar_sync.sync_source(
-                        self.store,
-                        fresh,
-                        password,
-                        db_lock=self._lock,
-                        force=force,
-                    )
+                    if skind == "caldav":
+                        with self._lock:
+                            password = self._resolve_calendar_password(fresh)
+                        res = calendar_sync.sync_source(
+                            self.store,
+                            fresh,
+                            password,
+                            db_lock=self._lock,
+                            force=force,
+                        )
+                    elif skind == "google":
+                        acc, token = self._resolve_oauth_calendar_token(
+                            str(fresh.get("accountId") or ""), "google"
+                        )
+                        res = google_calendar.sync_source(
+                            self.store,
+                            fresh,
+                            token,
+                            db_lock=self._lock,
+                            force=force,
+                            http_opener=self._google_cal_http_opener,
+                            token_refresher=self._graph_token_refresher(str(acc["id"])),
+                        )
+                    elif skind == "graph":
+                        acc, token = self._resolve_oauth_calendar_token(
+                            str(fresh.get("accountId") or ""), "graph"
+                        )
+                        res = graph_calendar.sync_source(
+                            self.store,
+                            fresh,
+                            token,
+                            db_lock=self._lock,
+                            force=force,
+                            http_opener=self._graph_http_opener,
+                            token_refresher=self._graph_token_refresher(str(acc["id"])),
+                        )
+                    else:  # ics_url
+                        res = ics_subscription.sync_source(
+                            self.store,
+                            fresh,
+                            db_lock=self._lock,
+                            force=force,
+                            http_opener=self._ics_http_opener,
+                        )
                     results.append(res)
                 except MailCoreError as exc:
                     if source_id:
