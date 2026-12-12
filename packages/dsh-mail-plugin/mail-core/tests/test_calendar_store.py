@@ -7,11 +7,13 @@ import unittest
 from pathlib import Path
 
 from mail_core import drafts, protocol
+from mail_core.service import MailCoreError, Service
 from mail_core.store import (
     DEFAULT_CALENDAR_SOURCE_ID,
     MIGRATIONS,
     SCHEMA_VERSION,
     Store,
+    normalize_hex_color,
 )
 from tests.support import workspace_temporary_directory
 
@@ -325,6 +327,48 @@ class CalendarStoreTests(unittest.TestCase):
         )
         self.assertEqual(created["calendarIcs"], ics_v1)
         self.assertEqual(created["calendarMethod"], "REQUEST")
+
+    def test_calendar_source_color_update_and_validation(self):
+        self.assertEqual(normalize_hex_color("#ABC"), "#aabbcc")
+        self.assertEqual(normalize_hex_color("#10B981"), "#10b981")
+        with self.assertRaises(ValueError):
+            normalize_hex_color("not-a-color")
+
+        self.store.ensure_default_calendar_source()
+        updated_local = self.store.update_calendar_source_color(DEFAULT_CALENDAR_SOURCE_ID, "#ec4899")
+        self.assertIsNotNone(updated_local)
+        self.assertEqual(updated_local["color"], "#ec4899")
+        self.assertEqual(updated_local["name"], "本地日历")
+
+        dav = self.store.save_calendar_source(
+            name="企业日历",
+            kind="caldav",
+            caldav_url="https://dav.example.com/",
+            calendar_url="https://dav.example.com/u/work/",
+            username="me@example.com",
+            password_blob="ENCRYPTED_SECRET",
+            color="#3b82f6",
+        )
+        self.store.update_calendar_source_sync(dav["id"], ctag="ctag-1", sync_token="tok-1")
+
+        # Partial color-only RPC preserves credentials, sync metadata, and name
+        svc = Service(Path(self._tmp.name))
+        self.addCleanup(svc.close)
+        res = svc.dispatch("calendar.sourceSave", {"id": dav["id"], "color": "#F90"})
+        self.assertEqual(res["source"]["color"], "#ff9900")
+        self.assertEqual(res["source"]["name"], "企业日历")
+        self.assertEqual(res["source"]["ctag"], "ctag-1")
+        self.assertTrue(res["source"]["hasCredential"])
+        self.assertEqual(self.store.get_calendar_source_password_blob(dav["id"]), "ENCRYPTED_SECRET")
+
+        # Invalid hex and missing source ID raise MailCoreError
+        with self.assertRaises(MailCoreError) as bad_ctx:
+            svc.dispatch("calendar.sourceSave", {"id": dav["id"], "color": "rgb(1,2,3)"})
+        self.assertEqual(bad_ctx.exception.code, protocol.BAD_REQUEST)
+
+        with self.assertRaises(MailCoreError) as missing_ctx:
+            svc.dispatch("calendar.sourceSave", {"id": "csrc_missing", "color": "#10b981"})
+        self.assertEqual(missing_ctx.exception.code, protocol.NOT_FOUND)
 
 
 if __name__ == "__main__":

@@ -3009,6 +3009,17 @@ class Service:
 
     def _calendar_source_save(self, params: dict) -> dict:
         source_id = _optional_id(params, "id")
+        raw_name = _optional_str(params, "name", "").strip()
+        raw_color = _optional_str(params, "color", "").strip()
+        if source_id and not raw_name and raw_color:
+            try:
+                updated = self.store.update_calendar_source_color(source_id, raw_color)
+            except ValueError as exc:
+                raise bad_request(str(exc)) from None
+            if updated is None:
+                raise MailCoreError(NOT_FOUND, "calendar source not found")
+            return {"source": updated}
+
         name = _require_str(params, "name")
         kind = _optional_str(params, "kind", "local").strip().lower() or "local"
         account_id = _optional_str(params, "accountId", "").strip()
@@ -3017,7 +3028,7 @@ class Service:
         calendar_url = _optional_str(params, "calendarUrl", "").strip()
         username = _optional_str(params, "username", "").strip()
         reuse_cred = _optional_bool(params, "reuseAccountCredential", False)
-        color = _optional_str(params, "color", "#3b82f6").strip() or "#3b82f6"
+        color = raw_color or "#3b82f6"
         read_only = _optional_bool(params, "readOnly", False)
         enabled = _optional_bool(params, "enabled", True)
 

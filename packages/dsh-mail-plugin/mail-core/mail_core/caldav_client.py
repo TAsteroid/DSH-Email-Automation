@@ -523,7 +523,7 @@ class CalDavClient:
 
             color_el = prop.find(f"{{{APPLE_NS}}}calendar-color")
             raw_color = (color_el.text or "").strip() if color_el is not None else ""
-            color = raw_color[:7] if re.match(r"^#[0-9a-fA-F]{6}", raw_color) else "#3b82f6"
+            color = raw_color[:7].lower() if re.match(r"^#[0-9a-fA-F]{6}", raw_color) else ""
 
             read_only = False
             priv_set = prop.find(f"{{{DAV_NS}}}current-user-privilege-set")

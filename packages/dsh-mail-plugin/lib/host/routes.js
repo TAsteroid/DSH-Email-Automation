@@ -1358,6 +1358,15 @@ export function registerMailRoutes({
     route('/calendar/sources', async () => requireCoreResult(await callCore('calendar.sources', {})))
 
     route('/calendar/sources/save', async (body) => {
+      const hasId = typeof body.id === 'string' && body.id.trim().length > 0
+      const hasName = typeof body.name === 'string' && body.name.trim().length > 0
+      if (hasId && !hasName && typeof body.color === 'string' && body.color.trim()) {
+        const value = requireCoreResult(
+          await callCore('calendar.sourceSave', { id: body.id.trim(), color: body.color.trim() }),
+        )
+        broadcastSse?.('calendar', { event: 'calendar.source.saved', sourceId: value?.source?.id || body.id.trim() })
+        return value
+      }
       const name = requireText(body.name, 'name')
       const params = {
         name,
