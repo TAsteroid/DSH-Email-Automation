@@ -2120,6 +2120,11 @@ if (statuses && statuses.body) {
     body: JSON.stringify({ caldavUrl: 'https://dav.example.com/', username: 'me', password: 'secret' }),
   })
   check(calDisc && calDisc.status === 200 && JSON.parse(calDisc.body).value.calendars.length === 1, 'calendar/sources/discover 应 200')
+  const calDiscIcs = await invoke('/api/dsh-mail/calendar/sources/discover', {
+    method: 'POST',
+    body: JSON.stringify({ kind: 'ics_url', calendarUrl: 'https://calendar.google.com/basic.ics' }),
+  })
+  check(calDiscIcs && calDiscIcs.status === 200 && JSON.parse(calDiscIcs.body).value.ok === true, 'calendar/sources/discover (ics_url) 应 200 并透传 kind/calendarUrl')
   const calSync = await invoke('/api/dsh-mail/calendar/sync', { method: 'POST', body: '{}' })
   check(calSync && calSync.status === 200 && JSON.parse(calSync.body).value.results.length === 1, 'calendar/sync 应 200')
   const calResolve = await invoke('/api/dsh-mail/calendar/conflicts/resolve', {

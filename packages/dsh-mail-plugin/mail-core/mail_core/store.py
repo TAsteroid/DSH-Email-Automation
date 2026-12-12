@@ -826,7 +826,9 @@ MIGRATIONS: dict[int, Union[str, Callable[[sqlite3.Connection], None]]] = {
 }
 
 DEFAULT_CALENDAR_SOURCE_ID = "local_default"
-CALENDAR_SOURCE_KINDS = ("local", "caldav")
+CALENDAR_SOURCE_KINDS = ("local", "caldav", "google", "graph", "ics_url")
+REMOTE_SYNC_CALENDAR_KINDS = ("caldav", "google", "graph", "ics_url")
+REMOTE_WRITABLE_CALENDAR_KINDS = ("caldav", "google", "graph")
 CALENDAR_EVENT_STATUSES = ("confirmed", "tentative", "cancelled")
 CALENDAR_BUSY_STATUSES = ("busy", "free", "tentative")
 CALENDAR_SYNC_STATES = ("synced", "dirty", "deleted", "conflict")
@@ -4684,6 +4686,8 @@ class Store:
         source = self.get_calendar_source(effective_source_id)
         if source is None:
             raise LookupError(f"calendar source not found: {effective_source_id}")
+        if not from_sync and source["readOnly"]:
+            raise ValueError("cannot modify events in a read-only calendar source")
 
         clean_rec_id = str(recurrence_id or "").strip()
         existing = None
@@ -4698,7 +4702,9 @@ class Store:
             ).fetchone()
 
         now = utc_now()
-        is_caldav = source["kind"] == "caldav"
+        is_remote_writable = (
+            source["kind"] in REMOTE_WRITABLE_CALENDAR_KINDS and not source["readOnly"]
+        )
         clean_meeting_url = str(meeting_url or "").strip() or ical.extract_meeting_url(location, description)
         norm_attendees = [
             {
@@ -4718,7 +4724,7 @@ class Store:
         if existing is None:
             eid = str(event_id or "").strip() or f"evt_{uuid.uuid4().hex[:16]}"
             clean_uid = str(uid or "").strip() or f"{uuid.uuid4().hex}@dsh-mail.local"
-            sync_state = "synced" if (from_sync or not is_caldav) else "dirty"
+            sync_state = "synced" if (from_sync or not is_remote_writable) else "dirty"
             seq = int(ical_sequence) if ical_sequence is not None else 0
             eff_account = str(account_id or "").strip() or source["accountId"]
             with self._conn:
@@ -4806,8 +4812,9 @@ class Store:
             sync_state = "synced"
             conflict_remote = ""
         else:
-            sync_state = "dirty" if is_caldav else "synced"
+            sync_state = "dirty" if is_remote_writable else "synced"
             conflict_remote = existing["conflict_remote_ical"]
+        eff_color = str(color or "").strip() or (existing["color"] if from_sync else "")
 
         with self._conn:
             self._conn.execute(
@@ -4843,7 +4850,7 @@ class Store:
                     clean_rec_id,
                     clean_status,
                     clean_busy,
-                    str(color or "").strip(),
+                    eff_color,
                     str(organizer_email or "").strip(),
                     str(organizer_name or "").strip(),
                     json.dumps(norm_attendees, ensure_ascii=False),
@@ -4881,7 +4888,11 @@ class Store:
             return {"deleted": False, "mode": "not_found"}
 
         source = self.get_calendar_source(row["source_id"])
-        is_caldav = bool(source and source["kind"] == "caldav")
+        if not hard_delete and source and source["readOnly"]:
+            raise ValueError("cannot delete events in a read-only calendar source")
+        is_remote_writable = bool(
+            source and source["kind"] in REMOTE_WRITABLE_CALENDAR_KINDS and not source["readOnly"]
+        )
 
         if scope == "occurrence" and occurrence_start_at and row["rrule"]:
             occ_dt = ical.parse_iso_datetime(occurrence_start_at)
@@ -4900,14 +4911,14 @@ class Store:
                     """,
                     (
                         json.dumps(sorted(exdates), ensure_ascii=False),
-                        "dirty" if is_caldav else "synced",
+                        "dirty" if is_remote_writable else "synced",
                         utc_now(),
                         event_id,
                     ),
                 )
             return {"deleted": True, "mode": "excluded_occurrence", "occurrenceStartAt": occ_iso}
 
-        if is_caldav and row["href"] and not hard_delete:
+        if is_remote_writable and row["href"] and not hard_delete:
             with self._conn:
                 self._conn.execute(
                     "UPDATE calendar_events SET sync_state = 'deleted', updated_at = ? WHERE id = ?",
@@ -5047,17 +5058,28 @@ class Store:
         return [self._calendar_event_to_dict(row) for row in rows]
 
     def mark_calendar_event_synced(
-        self, event_id: str, *, etag: str, href: str, raw_ical: str = ""
+        self,
+        event_id: str,
+        *,
+        etag: str,
+        href: str,
+        raw_ical: str = "",
+        uid: str = "",
     ) -> Optional[dict]:
         with self._conn:
             cursor = self._conn.execute(
                 """
                 UPDATE calendar_events SET
-                    etag = ?, href = ?, raw_ical = CASE WHEN ? <> '' THEN ? ELSE raw_ical END,
-                    conflict_remote_ical = '', sync_state = 'synced', updated_at = ?
+                    etag = ?,
+                    href = ?,
+                    uid = CASE WHEN ? <> '' THEN ? ELSE uid END,
+                    raw_ical = CASE WHEN ? <> '' THEN ? ELSE raw_ical END,
+                    conflict_remote_ical = '',
+                    sync_state = 'synced',
+                    updated_at = ?
                 WHERE id = ?
                 """,
-                (etag, href, raw_ical, raw_ical, utc_now(), event_id),
+                (etag, href, uid, uid, raw_ical, raw_ical, utc_now(), event_id),
             )
         if cursor.rowcount <= 0:
             return None
