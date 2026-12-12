@@ -833,6 +833,21 @@ CALENDAR_SYNC_STATES = ("synced", "dirty", "deleted", "conflict")
 INVITE_METHODS = ("REQUEST", "CANCEL", "REPLY", "PUBLISH")
 INVITE_RSVP_STATUSES = ("none", "accepted", "tentative", "declined")
 
+_HEX_COLOR_RE = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
+
+
+def normalize_hex_color(value: Any, *, default: str = "") -> str:
+    """Validate and normalize a CSS hex color (#rgb or #rrggbb) to lowercase #rrggbb."""
+    raw = str(value or "").strip()
+    if not raw:
+        return default
+    if not _HEX_COLOR_RE.match(raw):
+        raise ValueError(f"invalid hex color: {value!r} (expected #rrggbb)")
+    if len(raw) == 4:
+        r, g, b = raw[1], raw[2], raw[3]
+        return f"#{r}{r}{g}{g}{b}{b}".lower()
+    return raw.lower()
+
 KB_ITEM_KINDS = ("attachment", "summary")
 
 UNCATEGORIZED_GROUP_ID = ""
@@ -4413,6 +4428,7 @@ class Store:
         clean_kind = str(kind or "local").strip().lower()
         if clean_kind not in CALENDAR_SOURCE_KINDS:
             raise ValueError(f"unsupported calendar source kind: {kind!r}")
+        clean_color = normalize_hex_color(color, default="#3b82f6")
         now = utc_now()
         sid = str(source_id or "").strip() or f"csrc_{uuid.uuid4().hex[:16]}"
         existing = self._conn.execute(
@@ -4439,7 +4455,7 @@ class Store:
                         str(username or "").strip(),
                         password_blob,
                         1 if reuse_account_credential else 0,
-                        str(color or "#3b82f6").strip(),
+                        clean_color,
                         1 if read_only else 0,
                         1 if enabled else 0,
                         now,
@@ -4472,7 +4488,7 @@ class Store:
                         str(username or "").strip(),
                         effective_blob,
                         1 if reuse_account_credential else 0,
-                        str(color or "#3b82f6").strip(),
+                        clean_color,
                         1 if read_only else 0,
                         1 if enabled else 0,
                         now,
@@ -4480,6 +4496,26 @@ class Store:
                     ),
                 )
         return self.get_calendar_source(sid) or {}
+
+    def update_calendar_source_color(self, source_id: str, color: str) -> Optional[dict]:
+        """Update only the custom base color of an existing calendar source."""
+        sid = str(source_id or "").strip()
+        if not sid:
+            raise ValueError("calendar source id is required")
+        clean_color = normalize_hex_color(color, default="")
+        if not clean_color:
+            raise ValueError("calendar source color is required")
+        existing = self._conn.execute(
+            "SELECT id FROM calendar_sources WHERE id = ?", (sid,)
+        ).fetchone()
+        if existing is None:
+            return None
+        with self._conn:
+            self._conn.execute(
+                "UPDATE calendar_sources SET color = ?, updated_at = ? WHERE id = ?",
+                (clean_color, utc_now(), sid),
+            )
+        return self.get_calendar_source(sid)
 
     def update_calendar_source_sync(
         self,

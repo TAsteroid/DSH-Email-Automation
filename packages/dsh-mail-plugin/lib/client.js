@@ -1012,6 +1012,15 @@ window.__ModuleLoader__.load({
         calFieldEnd: '结束时间',
         calFieldTimezone: '时区',
         calFieldColor: '颜色标记',
+        calFieldAccentColor: '颜色标记（强调竖条）',
+        calColorFollowCalendar: '跟随日历',
+        calCustomizeColor: '自定义日历底色',
+        calColorPresets: '预设底色',
+        calColorCustom: '自由调色',
+        calColorApply: '应用',
+        calColorPreview: '效果预览',
+        calColorPreviewSample: '10:00 产品评审会',
+        calColorInvalidHex: '请输入有效色值（如 #3b82f6）',
         calFieldDescription: '日程说明 / 议程',
         calFieldAttendeesPlaceholder: '输入参会人邮箱或姓名搜索通讯录，按回车添加',
         calRepeatNone: '不重复',
@@ -1780,6 +1789,15 @@ window.__ModuleLoader__.load({
         calFieldEnd: 'End',
         calFieldTimezone: 'Timezone',
         calFieldColor: 'Color',
+        calFieldAccentColor: 'Color tag (accent bar)',
+        calColorFollowCalendar: 'Follow calendar',
+        calCustomizeColor: 'Customize calendar color',
+        calColorPresets: 'Preset colors',
+        calColorCustom: 'Custom color',
+        calColorApply: 'Apply',
+        calColorPreview: 'Preview',
+        calColorPreviewSample: '10:00 Product Review',
+        calColorInvalidHex: 'Enter a valid hex color (e.g. #3b82f6)',
         calFieldDescription: 'Description / Agenda',
         calFieldAttendeesPlaceholder: 'Type email or name to search contacts, press Enter to add',
         calRepeatNone: 'Does not repeat',
@@ -3059,8 +3077,17 @@ window.__ModuleLoader__.load({
       '.dm-cal-shell{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0;overflow:hidden;background:var(--dsw-alias-bg-base);}',
       '.dm-cal-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 14px;border-bottom:0.5px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);flex:none;}',
       '.dm-cal-sources-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 14px;border-bottom:0.5px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base);flex:none;}',
-      '.dm-cal-source-chip{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;border:0.5px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);font-size:11px;font-weight:500;cursor:pointer;transition:opacity 140ms ease,border-color 140ms ease;}',
-      '.dm-cal-source-chip[aria-pressed="false"]{opacity:0.45;}',
+      '.dm-cal-source-chip{display:inline-flex;align-items:center;gap:2px;padding:2px 8px 2px 4px;border-radius:999px;border:0.5px solid color-mix(in srgb, var(--dm-src-color,var(--dsw-alias-state-business-primary)) 42%, var(--dsw-alias-border-l1));background:color-mix(in srgb, var(--dm-src-color,var(--dsw-alias-state-business-primary)) 10%, var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-secondary);font-size:11px;font-weight:500;transition:opacity 140ms ease,border-color 140ms ease,background 140ms ease;}',
+      '.dm-cal-source-chip[data-visible="false"]{opacity:0.45;}',
+      '.dm-cal-source-swatch{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;padding:0;border:none;border-radius:999px;background:transparent;cursor:pointer;flex:none;transition:transform 120ms ease,background 120ms ease;}',
+      '.dm-cal-source-swatch:hover{background:color-mix(in srgb, var(--dm-src-color,var(--dsw-alias-state-business-primary)) 22%, transparent);transform:scale(1.12);}',
+      '.dm-cal-source-swatch-dot{width:10px;height:10px;border-radius:999px;box-shadow:inset 0 0 0 1px rgba(255,255,255,0.28);}',
+      '.dm-cal-source-toggle{display:inline-flex;align-items:center;gap:4px;padding:1px 3px;border:none;background:transparent;color:inherit;font:inherit;cursor:pointer;}',
+      '.dm-cal-color-pop{position:fixed;z-index:160;width:256px;max-width:calc(100vw - 24px);border-radius:12px;border:0.5px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);box-shadow:var(--dsw-elevation-prominent,0 14px 36px rgba(0,0,0,0.34));padding:12px;display:flex;flex-direction:column;gap:10px;color:var(--dsw-alias-label-primary);}',
+      '.dm-cal-swatch-grid{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px;}',
+      '.dm-cal-swatch-btn{width:24px;height:24px;border-radius:999px;border:1.5px solid rgba(255,255,255,0.16);padding:0;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;transition:transform 120ms ease,box-shadow 120ms ease;}',
+      '.dm-cal-swatch-btn:hover{transform:scale(1.1);}',
+      '.dm-cal-swatch-btn[aria-pressed="true"]{box-shadow:0 0 0 2px var(--dsw-alias-bg-layer-1),0 0 0 3.5px var(--dsw-alias-label-primary);}',
       '.dm-cal-body{display:flex;flex:1;min-width:0;min-height:0;overflow:hidden;}',
       '.dm-cal-canvas{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden;}',
       '.dm-cal-detail-pane{width:316px;flex:none;border-left:0.5px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:12px;}',
@@ -3073,8 +3100,8 @@ window.__ModuleLoader__.load({
       '.dm-cal-day-today{background:color-mix(in srgb, var(--dsw-alias-state-business-primary) 7%, var(--dsw-alias-bg-base));}',
       '.dm-cal-day-num{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:999px;font-size:12px;font-weight:600;color:var(--dsw-alias-label-primary);font-variant-numeric:tabular-nums;}',
       '.dm-cal-day-num-today{background:var(--dsw-alias-state-business-primary);color:var(--dsw-alias-label-primary-inverted);}',
-      '.dm-cal-event-pill{display:flex;align-items:center;gap:4px;width:100%;padding:2px 6px;border-radius:5px;border:none;border-left:3px solid var(--dm-ev-color,var(--dsw-alias-state-business-primary));background:color-mix(in srgb, var(--dm-ev-color,var(--dsw-alias-state-business-primary)) 15%, var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary);font-size:11px;line-height:1.35;text-align:left;cursor:pointer;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}',
-      '.dm-cal-event-pill[aria-selected="true"]{box-shadow:0 0 0 1.5px var(--dm-ev-color,var(--dsw-alias-state-business-primary));}',
+      '.dm-cal-event-pill{display:flex;align-items:center;gap:4px;width:100%;padding:2px 6px;border-radius:5px;border:none;border-left:4px solid var(--dm-ev-accent,var(--dm-cal-bg,var(--dsw-alias-state-business-primary)));background:color-mix(in srgb, var(--dm-cal-bg,var(--dsw-alias-state-business-primary)) 28%, var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary);font-size:11px;line-height:1.35;text-align:left;cursor:pointer;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}',
+      '.dm-cal-event-pill[aria-selected="true"]{box-shadow:0 0 0 1.5px var(--dm-ev-accent,var(--dm-cal-bg,var(--dsw-alias-state-business-primary)));}',
       '.dm-cal-time-wrap{flex:1;min-height:0;overflow-y:auto;position:relative;}',
       '.dm-cal-time-header{display:grid;border-bottom:0.5px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);position:sticky;top:0;z-index:4;}',
       '.dm-cal-time-body{display:grid;position:relative;}',
@@ -3082,19 +3109,19 @@ window.__ModuleLoader__.load({
       '.dm-cal-time-col{position:relative;border-right:0.5px solid var(--dsw-alias-border-l1);min-width:0;}',
       '.dm-cal-time-col:last-child{border-right:none;}',
       '.dm-cal-hour-slot{height:48px;border-bottom:0.5px solid var(--dsw-alias-border-l1);box-sizing:border-box;cursor:pointer;}',
-      '.dm-cal-time-block{position:absolute;border-radius:6px;padding:3px 6px;border:none;border-left:3px solid var(--dm-ev-color,var(--dsw-alias-state-business-primary));background:color-mix(in srgb, var(--dm-ev-color,var(--dsw-alias-state-business-primary)) 18%, var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary);font-size:11px;text-align:left;overflow:hidden;cursor:pointer;z-index:2;box-sizing:border-box;}',
-      '.dm-cal-time-block[aria-selected="true"]{box-shadow:0 0 0 1.5px var(--dm-ev-color,var(--dsw-alias-state-business-primary));z-index:3;}',
+      '.dm-cal-time-block{position:absolute;border-radius:6px;padding:3px 6px;border:none;border-left:4px solid var(--dm-ev-accent,var(--dm-cal-bg,var(--dsw-alias-state-business-primary)));background:color-mix(in srgb, var(--dm-cal-bg,var(--dsw-alias-state-business-primary)) 28%, var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary);font-size:11px;text-align:left;overflow:hidden;cursor:pointer;z-index:2;box-sizing:border-box;}',
+      '.dm-cal-time-block[aria-selected="true"]{box-shadow:0 0 0 1.5px var(--dm-ev-accent,var(--dm-cal-bg,var(--dsw-alias-state-business-primary)));z-index:3;}',
       '.dm-cal-now-line{position:absolute;left:0;right:0;height:2px;background:var(--dsw-alias-state-error-primary);z-index:3;pointer-events:none;}',
       '.dm-cal-agenda{flex:1;min-height:0;overflow-y:auto;padding:14px 16px;display:flex;flex-direction:column;gap:14px;}',
-      '.dm-cal-agenda-card{display:flex;align-items:flex-start;gap:10px;width:100%;padding:10px 12px;border-radius:10px;border:0.5px solid var(--dsw-alias-border-l1);border-left:3px solid var(--dm-ev-color,var(--dsw-alias-state-business-primary));background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);text-align:left;cursor:pointer;transition:background 130ms ease,border-color 130ms ease;}',
-      '.dm-cal-agenda-card[aria-selected="true"]{border-color:color-mix(in srgb, var(--dm-ev-color,var(--dsw-alias-state-business-primary)) 65%, transparent);background:color-mix(in srgb, var(--dm-ev-color,var(--dsw-alias-state-business-primary)) 8%, var(--dsw-alias-bg-layer-1));}',
+      '.dm-cal-agenda-card{display:flex;align-items:flex-start;gap:10px;width:100%;padding:10px 12px;border-radius:10px;border:0.5px solid var(--dsw-alias-border-l1);border-left:4px solid var(--dm-ev-accent,var(--dm-cal-bg,var(--dsw-alias-state-business-primary)));background:color-mix(in srgb, var(--dm-cal-bg,var(--dsw-alias-state-business-primary)) 14%, var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary);text-align:left;cursor:pointer;transition:background 130ms ease,border-color 130ms ease;}',
+      '.dm-cal-agenda-card[aria-selected="true"]{border-color:color-mix(in srgb, var(--dm-ev-accent,var(--dm-cal-bg,var(--dsw-alias-state-business-primary))) 65%, transparent);background:color-mix(in srgb, var(--dm-cal-bg,var(--dsw-alias-state-business-primary)) 22%, var(--dsw-alias-bg-layer-1));}',
       '.dm-invite-card{border-radius:12px;border:0.5px solid color-mix(in srgb, var(--dsw-alias-state-business-primary) 38%, var(--dsw-alias-border-l2));background:color-mix(in srgb, var(--dsw-alias-state-business-primary) 7%, var(--dsw-alias-bg-layer-1));padding:12px 14px;margin-bottom:14px;display:flex;flex-direction:column;gap:8px;}',
       '.dm-cal-conflict-banner{border-radius:9px;border:0.5px solid color-mix(in srgb, var(--dsw-alias-state-warning-primary,var(--dsw-alias-state-business-primary)) 55%, transparent);background:color-mix(in srgb, var(--dsw-alias-state-warning-primary,var(--dsw-alias-state-business-primary)) 12%, var(--dsw-alias-bg-layer-1));padding:8px 10px;font-size:12px;color:var(--dsw-alias-label-primary);display:flex;flex-direction:column;gap:4px;}',
       '.dm-reminder-stack{position:fixed;right:18px;bottom:18px;z-index:140;display:flex;flex-direction:column;gap:10px;width:328px;max-width:calc(100vw - 32px);pointer-events:none;}',
       '.dm-reminder-toast{pointer-events:auto;border-radius:12px;border:0.5px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);box-shadow:var(--dsw-elevation-prominent,0 14px 36px rgba(0,0,0,0.32));padding:12px 14px;display:flex;flex-direction:column;gap:8px;color:var(--dsw-alias-label-primary);}',
       '@keyframes dm-spin{from{transform:rotate(0deg);}to{transform:rotate(360deg);}}',
       '.dm-spin{animation:dm-spin 900ms linear infinite;}',
-      '@media (hover: hover){.dm-nav-item:hover,.dm-sidebar-rail-btn:hover,.dm-settings-nav-item:hover,.dm-contact-card-trigger:hover,.dm-contact-card-act:hover:not(:disabled),.dm-cal-day-cell:hover,.dm-cal-hour-slot:hover,.dm-cal-agenda-card:hover{background:var(--dsw-alias-interactive-bg-hover);}.dm-nav-item[aria-selected="true"]:hover,.dm-sidebar-rail-btn[aria-selected="true"]:hover,.dm-settings-nav-item[aria-selected="true"]:hover{background:color-mix(in srgb, var(--dsw-alias-state-business-primary) 18%, transparent);}.dm-btn-primary:hover,.dm-sidebar-rail-compose:hover{opacity:0.92;}.dm-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);}.dm-ai-toggle[aria-expanded="true"]:hover{background:color-mix(in srgb, var(--dsw-alias-state-business-primary) 18%, transparent);}.dm-ai-bubble:hover:not(:disabled){transform:translateY(-1px);border-color:color-mix(in srgb, var(--dsw-alias-state-business-primary) 45%, var(--dsw-alias-border-l2));background:var(--dsw-alias-bg-layer-2);}.dm-msg-row:hover,.dm-kb-table tr:hover,.dm-kb-tile:hover{background:var(--dsw-alias-interactive-bg-hover);}}',
+      '@media (hover: hover){.dm-nav-item:hover,.dm-sidebar-rail-btn:hover,.dm-settings-nav-item:hover,.dm-contact-card-trigger:hover,.dm-contact-card-act:hover:not(:disabled),.dm-cal-day-cell:hover,.dm-cal-hour-slot:hover{background:var(--dsw-alias-interactive-bg-hover);}.dm-cal-agenda-card:hover{background:color-mix(in srgb, var(--dm-cal-bg,var(--dsw-alias-state-business-primary)) 18%, var(--dsw-alias-bg-layer-1));}.dm-nav-item[aria-selected="true"]:hover,.dm-sidebar-rail-btn[aria-selected="true"]:hover,.dm-settings-nav-item[aria-selected="true"]:hover{background:color-mix(in srgb, var(--dsw-alias-state-business-primary) 18%, transparent);}.dm-btn-primary:hover,.dm-sidebar-rail-compose:hover{opacity:0.92;}.dm-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);}.dm-ai-toggle[aria-expanded="true"]:hover{background:color-mix(in srgb, var(--dsw-alias-state-business-primary) 18%, transparent);}.dm-ai-bubble:hover:not(:disabled){transform:translateY(-1px);border-color:color-mix(in srgb, var(--dsw-alias-state-business-primary) 45%, var(--dsw-alias-border-l2));background:var(--dsw-alias-bg-layer-2);}.dm-msg-row:hover,.dm-kb-table tr:hover,.dm-kb-tile:hover{background:var(--dsw-alias-interactive-bg-hover);}}',
       '@media (max-width: 768px){.dm-mobile-menu{display:inline-flex;}.dm-desktop-sidebar-toggle{display:none;}.dm-sidebar{position:fixed;top:0;left:0;bottom:0;width:232px !important;padding:12px 10px !important;align-items:stretch !important;transform:translateX(-100%);transition:transform 200ms ease;box-shadow:var(--dsw-elevation-prominent,0 14px 40px rgba(0,0,0,0.3));border-right:0;}.dm-sidebar.dm-sidebar-open{transform:translateX(0);}.dm-sidebar-backdrop{position:fixed;inset:0;background:rgba(0,0,0,0.38);z-index:15;display:block;}.dm-agent-split{flex-direction:column;}.dm-agent-split-handle{display:none !important;}.dm-agent-split-side{width:100% !important;height:48%;border-left:none;border-top:0.5px solid var(--dsw-alias-border-l2);}.dm-settings-layout{flex-direction:column;}.dm-settings-nav{width:100%;flex-direction:row;overflow-x:auto;border-right:none;border-bottom:0.5px solid var(--dsw-alias-border-l1);}.dm-cal-body{flex-direction:column;}.dm-cal-detail-pane{width:100%;border-left:none;border-top:0.5px solid var(--dsw-alias-border-l1);max-height:42%;}}',
       '@media (prefers-reduced-motion: reduce){.dm-root *,.dm-spin{animation:none !important;transition:none !important;}}',
     ].join('')
@@ -9175,6 +9202,50 @@ window.__ModuleLoader__.load({
 
     // ---- 日历工具函数（周一起始、本地时区转换、RRULE 构造/解析、.ics 下载） ----
     const CAL_COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#06b6d4', '#64748b']
+    const CAL_SOURCE_PALETTE = [
+      '#3b82f6',
+      '#10b981',
+      '#ec4899',
+      '#f59e0b',
+      '#8b5cf6',
+      '#06b6d4',
+      '#f43f5e',
+      '#14b8a6',
+      '#6366f1',
+      '#f97316',
+      '#22c55e',
+      '#a855f7',
+      '#0ea5e9',
+      '#ef4444',
+      '#64748b',
+      '#78716c',
+    ]
+
+    function calNormalizeHexColor(raw, fallback = '') {
+      const text = String(raw || '').trim()
+      if (!text) return fallback
+      if (/^#[0-9a-fA-F]{6}$/.test(text)) return text.toLowerCase()
+      if (/^#[0-9a-fA-F]{3}$/.test(text)) {
+        return `#${text[1]}${text[1]}${text[2]}${text[2]}${text[3]}${text[3]}`.toLowerCase()
+      }
+      return fallback
+    }
+
+    function calPickDistinctSourceColor(existingSources = [], extraUsed = []) {
+      const used = new Set()
+      for (const s of Array.isArray(existingSources) ? existingSources : []) {
+        const c = calNormalizeHexColor(s && s.color, '')
+        if (c) used.add(c)
+      }
+      for (const raw of Array.isArray(extraUsed) ? extraUsed : []) {
+        const c = calNormalizeHexColor(raw, '')
+        if (c) used.add(c)
+      }
+      for (const candidate of CAL_SOURCE_PALETTE) {
+        if (!used.has(candidate)) return candidate
+      }
+      return CAL_SOURCE_PALETTE[used.size % CAL_SOURCE_PALETTE.length]
+    }
 
     function calPad2(n) {
       return String(Math.floor(Math.abs(Number(n) || 0))).padStart(2, '0')
@@ -17877,7 +17948,244 @@ window.__ModuleLoader__.load({
       )
     }
 
-    // ---- 日历日程管理：弹窗、详情、月/周/日/日程列表四视图、CalDAV 设置、提醒浮窗 ----
+    // ---- 日历日程管理：调色盘浮层、弹窗、详情、月/周/日/日程列表四视图、CalDAV 设置、提醒浮窗 ----
+    function CalendarColorPickerPopover({
+      t,
+      title = '',
+      color = '#3b82f6',
+      anchorRect = null,
+      saving = false,
+      onSelect,
+      onClose,
+    }) {
+      const normalizedCurrent = calNormalizeHexColor(color, '#3b82f6')
+      const [draftColor, setDraftColor] = React.useState(normalizedCurrent)
+      const [hexInput, setHexInput] = React.useState(normalizedCurrent)
+      const [hexErr, setHexErr] = React.useState('')
+      const popRef = React.useRef(null)
+
+      React.useEffect(() => {
+        const next = calNormalizeHexColor(color, '#3b82f6')
+        setDraftColor(next)
+        setHexInput(next)
+        setHexErr('')
+      }, [color])
+
+      React.useEffect(() => {
+        if (typeof document === 'undefined') return undefined
+        const onDocDown = (event) => {
+          if (popRef.current && typeof popRef.current.contains === 'function' && popRef.current.contains(event.target)) return
+          if (typeof onClose === 'function') onClose()
+        }
+        const onKey = (event) => {
+          if (event.key === 'Escape' && typeof onClose === 'function') onClose()
+        }
+        document.addEventListener('mousedown', onDocDown)
+        document.addEventListener('keydown', onKey)
+        return () => {
+          document.removeEventListener('mousedown', onDocDown)
+          document.removeEventListener('keydown', onKey)
+        }
+      }, [onClose])
+
+      const vw = typeof window !== 'undefined' ? window.innerWidth : 1024
+      const vh = typeof window !== 'undefined' ? window.innerHeight : 768
+      const rawLeft = anchorRect ? anchorRect.left : 80
+      const rawTop = anchorRect ? anchorRect.bottom + 8 : 80
+      const left = Math.max(12, Math.min(rawLeft, vw - 272))
+      const top = Math.max(12, Math.min(rawTop, vh - 268))
+
+      const previewColor = calNormalizeHexColor(draftColor, normalizedCurrent)
+      const previewAccent = previewColor === '#10b981' ? '#f59e0b' : '#10b981'
+
+      const handlePresetClick = (hex) => {
+        const norm = calNormalizeHexColor(hex, '#3b82f6')
+        setDraftColor(norm)
+        setHexInput(norm)
+        setHexErr('')
+        if (typeof onSelect === 'function') onSelect(norm)
+      }
+
+      const handleHexChange = (raw) => {
+        setHexInput(raw)
+        const withHash = raw.trim().startsWith('#') ? raw.trim() : `#${raw.trim()}`
+        const parsed = calNormalizeHexColor(withHash, '')
+        if (parsed) {
+          setDraftColor(parsed)
+          setHexErr('')
+        }
+      }
+
+      const handleApplyCustom = () => {
+        const raw = hexInput.trim()
+        const withHash = raw.startsWith('#') ? raw : `#${raw}`
+        const parsed = calNormalizeHexColor(withHash, '')
+        if (!parsed) {
+          setHexErr(t('calColorInvalidHex'))
+          return
+        }
+        setDraftColor(parsed)
+        setHexInput(parsed)
+        setHexErr('')
+        if (typeof onSelect === 'function') onSelect(parsed)
+      }
+
+      return h(
+        'div',
+        {
+          ref: popRef,
+          className: 'dm-cal-color-pop',
+          role: 'dialog',
+          'aria-label': title ? `${t('calCustomizeColor')}: ${title}` : t('calCustomizeColor'),
+          'data-cal-color-popover': 'true',
+          style: { top, left },
+          onClick: (e) => e.stopPropagation(),
+        },
+        h(
+          'div',
+          { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 } },
+          h(
+            'div',
+            { style: { minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 } },
+            h('span', { style: { fontSize: 12, fontWeight: 600 } }, t('calCustomizeColor')),
+            title
+              ? h(
+                  'span',
+                  {
+                    style: {
+                      fontSize: 11,
+                      color: 'var(--dsw-alias-label-tertiary)',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    },
+                  },
+                  title,
+                )
+              : null,
+          ),
+          h(
+            'button',
+            { type: 'button', className: 'dm-btn', style: styles.iconBtn, onClick: onClose, 'aria-label': t('close') },
+            h(SvgIcon, { name: 'close', size: 12 }),
+          ),
+        ),
+        // 预设色板
+        h(
+          'div',
+          { style: { display: 'flex', flexDirection: 'column', gap: 6 } },
+          h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' } }, t('calColorPresets')),
+          h(
+            'div',
+            { className: 'dm-cal-swatch-grid' },
+            CAL_SOURCE_PALETTE.map((hex) =>
+              h('button', {
+                key: hex,
+                type: 'button',
+                className: 'dm-cal-swatch-btn',
+                'data-cal-swatch': hex,
+                'aria-label': hex,
+                'aria-pressed': previewColor === hex,
+                disabled: saving,
+                style: { background: hex },
+                onClick: () => handlePresetClick(hex),
+              }),
+            ),
+          ),
+        ),
+        // 自定义调色盘 + Hex 输入
+        h(
+          'div',
+          { style: { display: 'flex', flexDirection: 'column', gap: 6 } },
+          h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' } }, t('calColorCustom')),
+          h(
+            'div',
+            { style: { display: 'flex', alignItems: 'center', gap: 6 } },
+            h('input', {
+              type: 'color',
+              value: previewColor,
+              'aria-label': t('calColorCustom'),
+              'data-cal-color-wheel': 'true',
+              disabled: saving,
+              onChange: (e) => {
+                const next = calNormalizeHexColor(e.target.value, previewColor)
+                setDraftColor(next)
+                setHexInput(next)
+                setHexErr('')
+              },
+              style: {
+                width: 30,
+                height: 28,
+                padding: 2,
+                borderRadius: 7,
+                border: '0.5px solid var(--dsw-alias-border-l2)',
+                background: 'var(--dsw-alias-bg-base)',
+                cursor: 'pointer',
+                flex: 'none',
+              },
+            }),
+            h('input', {
+              type: 'text',
+              value: hexInput,
+              maxLength: 7,
+              placeholder: '#3b82f6',
+              'aria-label': 'Hex color',
+              'data-cal-color-hex': 'true',
+              disabled: saving,
+              onChange: (e) => handleHexChange(e.target.value),
+              onKeyDown: (e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  handleApplyCustom()
+                }
+              },
+              style: {
+                ...styles.textInput,
+                flex: 1,
+                minWidth: 0,
+                padding: '4px 8px',
+                fontSize: 12,
+                fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+              },
+            }),
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'dm-btn-primary',
+                'data-cal-color-apply': 'true',
+                disabled: saving,
+                onClick: handleApplyCustom,
+                style: { ...styles.btnSmall, border: 'none', flex: 'none' },
+              },
+              t('calColorApply'),
+            ),
+          ),
+          hexErr ? h('span', { style: { ...styles.error, margin: 0, fontSize: 11 } }, hexErr) : null,
+        ),
+        // 实时预览条（日历底色 + 前方强调竖条）
+        h(
+          'div',
+          { style: { display: 'flex', flexDirection: 'column', gap: 4 } },
+          h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' } }, t('calColorPreview')),
+          h(
+            'div',
+            {
+              className: 'dm-cal-event-pill',
+              'data-cal-color-preview': 'true',
+              style: {
+                '--dm-cal-bg': previewColor,
+                '--dm-ev-accent': previewAccent,
+                cursor: 'default',
+                padding: '4px 8px',
+              },
+            },
+            h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis' } }, t('calColorPreviewSample')),
+          ),
+        ),
+      )
+    }
+
     function CalendarEventEditorModal({
       t,
       status,
@@ -18368,30 +18676,88 @@ window.__ModuleLoader__.load({
                 }),
               ),
             ),
-            // 颜色选择
-            h(
-              'div',
-              { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12 } },
-              h('span', { style: { color: 'var(--dsw-alias-label-secondary)', fontWeight: 500 } }, t('calFieldColor')),
-              CAL_COLORS.map((hex) =>
-                h('button', {
-                  key: hex,
-                  type: 'button',
-                  'aria-label': hex,
-                  'aria-pressed': color === hex,
-                  onClick: () => setColor(color === hex ? '' : hex),
-                  style: {
-                    width: 20,
-                    height: 20,
-                    borderRadius: 999,
-                    border: color === hex ? '2px solid var(--dsw-alias-label-primary)' : '1px solid var(--dsw-alias-border-l2)',
-                    background: hex,
-                    cursor: 'pointer',
-                    padding: 0,
+            // 颜色标记（日程前方强调竖条）
+            (() => {
+              const selectedSourceObj = allSources.find((s) => s && s.id === sourceId) || null
+              const selectedSourceColor = calNormalizeHexColor(selectedSourceObj && selectedSourceObj.color, '#3b82f6')
+              const activeAccentColor = calNormalizeHexColor(color, '')
+              const customAccentInputVal = activeAccentColor || selectedSourceColor
+              return h(
+                'div',
+                { style: { display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12 } },
+                h(
+                  'div',
+                  { style: { display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' } },
+                  h('span', { style: { color: 'var(--dsw-alias-label-secondary)', fontWeight: 500 } }, t('calFieldAccentColor')),
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'dm-btn',
+                      'data-cal-accent-default': 'true',
+                      'aria-pressed': !activeAccentColor,
+                      onClick: () => setColor(''),
+                      style: {
+                        ...styles.btnSmall,
+                        padding: '2px 8px',
+                        fontSize: 11,
+                        borderColor: !activeAccentColor ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-border-l2)',
+                        fontWeight: !activeAccentColor ? 600 : 400,
+                      },
+                    },
+                    t('calColorFollowCalendar'),
+                  ),
+                  CAL_COLORS.map((hex) =>
+                    h('button', {
+                      key: hex,
+                      type: 'button',
+                      'aria-label': hex,
+                      'aria-pressed': activeAccentColor === hex,
+                      onClick: () => setColor(activeAccentColor === hex ? '' : hex),
+                      style: {
+                        width: 20,
+                        height: 20,
+                        borderRadius: 999,
+                        border: activeAccentColor === hex ? '2px solid var(--dsw-alias-label-primary)' : '1px solid var(--dsw-alias-border-l2)',
+                        background: hex,
+                        cursor: 'pointer',
+                        padding: 0,
+                      },
+                    }),
+                  ),
+                  h('input', {
+                    type: 'color',
+                    value: customAccentInputVal,
+                    'aria-label': t('calColorCustom'),
+                    'data-cal-accent-custom': 'true',
+                    onChange: (e) => setColor(calNormalizeHexColor(e.target.value, '')),
+                    style: {
+                      width: 24,
+                      height: 22,
+                      padding: 1,
+                      borderRadius: 6,
+                      border: '0.5px solid var(--dsw-alias-border-l2)',
+                      background: 'var(--dsw-alias-bg-base)',
+                      cursor: 'pointer',
+                    },
+                  }),
+                ),
+                h(
+                  'div',
+                  {
+                    className: 'dm-cal-event-pill',
+                    'data-cal-editor-color-preview': 'true',
+                    style: {
+                      '--dm-cal-bg': selectedSourceColor,
+                      '--dm-ev-accent': activeAccentColor || selectedSourceColor,
+                      cursor: 'default',
+                      padding: '4px 8px',
+                    },
                   },
-                }),
-              ),
-            ),
+                  h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis' } }, title.trim() || t('calFieldTitlePlaceholder')),
+                ),
+              )
+            })(),
             // 参会人（复用通讯录联想）
             h(
               'div',
@@ -18546,7 +18912,8 @@ window.__ModuleLoader__.load({
       }
 
       const src = sourcesById[event.sourceId] || null
-      const accentColor = event.color || (src && src.color) || 'var(--dsw-alias-state-business-primary)'
+      const sourceColor = calNormalizeHexColor(src && src.color, '') || 'var(--dsw-alias-state-business-primary)'
+      const accentColor = calNormalizeHexColor(event.color, '') || sourceColor
       const attendees = Array.isArray(event.attendees) ? event.attendees : []
       const hasConflict = Boolean(event.hasConflict || event.syncState === 'conflict')
 
@@ -18595,7 +18962,8 @@ window.__ModuleLoader__.load({
           'div',
           { style: { display: 'flex', alignItems: 'flex-start', gap: 8 } },
           h('span', {
-            style: { width: 10, height: 10, borderRadius: 999, background: accentColor, marginTop: 5, flex: 'none' },
+            'data-cal-detail-accent': accentColor,
+            style: { width: 4, height: 16, borderRadius: 2, background: accentColor, marginTop: 3, flex: 'none' },
           }),
           h('h3', { style: { margin: 0, fontSize: 15, fontWeight: 600, flex: 1, lineHeight: 1.35 } }, event.title || t('noSubject')),
           onClose
@@ -18610,7 +18978,17 @@ window.__ModuleLoader__.load({
           'div',
           { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)', display: 'flex', flexDirection: 'column', gap: 6 } },
           h('div', { style: { fontWeight: 500, color: 'var(--dsw-alias-label-primary)' } }, calFormatEventRange(event, t)),
-          src ? h('div', null, `${t('calCalendarSource')}: ${src.name}`) : null,
+          src
+            ? h(
+                'div',
+                { style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },
+                h('span', {
+                  'data-cal-detail-source-color': sourceColor,
+                  style: { width: 8, height: 8, borderRadius: 999, background: sourceColor, flex: 'none' },
+                }),
+                h('span', null, `${t('calCalendarSource')}: ${src.name}`),
+              )
+            : null,
           event.rrule ? h('div', null, `${t('calRecurrence')}: ${event.rrule}`) : null,
           event.location ? h('div', null, `${t('calLocation')}: ${event.location}`) : null,
           event.organizerEmail
@@ -18814,12 +19192,44 @@ window.__ModuleLoader__.load({
       initialEvents = null,
     }) {
       const calState = (status && status.calendar) || {}
-      const sources = Array.isArray(calState.sources) ? calState.sources : []
+      const rawSources = Array.isArray(calState.sources) ? calState.sources : []
+      const [optimisticColors, setOptimisticColors] = React.useState({})
+      const [colorPicker, setColorPicker] = React.useState(null)
+      const [colorSaving, setColorSaving] = React.useState(false)
+
+      React.useEffect(() => {
+        setOptimisticColors((prev) => {
+          const keys = Object.keys(prev)
+          if (keys.length === 0) return prev
+          let changed = false
+          const next = { ...prev }
+          for (const k of keys) {
+            const match = rawSources.find((s) => s && s.id === k)
+            if (match && calNormalizeHexColor(match.color, '') === prev[k]) {
+              delete next[k]
+              changed = true
+            }
+          }
+          return changed ? next : prev
+        })
+      }, [rawSources])
+
+      const sources = React.useMemo(
+        () =>
+          rawSources.map((s) =>
+            s && s.id && optimisticColors[s.id] ? { ...s, color: optimisticColors[s.id] } : s,
+          ),
+        [rawSources, optimisticColors],
+      )
       const sourcesById = React.useMemo(() => {
         const map = {}
         for (const s of sources) if (s && s.id) map[s.id] = s
         return map
       }, [sources])
+      const effectiveStatus = React.useMemo(
+        () => (status ? { ...status, calendar: { ...calState, sources } } : status),
+        [status, calState, sources],
+      )
 
       const [view, setView] = React.useState(initialView || 'month')
       const [anchorDate, setAnchorDate] = React.useState(() => calStartOfDay(new Date()))
@@ -18959,6 +19369,29 @@ window.__ModuleLoader__.load({
         setHiddenSourceIds((prev) => ({ ...prev, [id]: !prev[id] }))
       }
 
+      const handleUpdateSourceColor = async (sourceId, nextColor) => {
+        const normalized = calNormalizeHexColor(nextColor, '')
+        if (!sourceId || !normalized) return
+        const prevColor = optimisticColors[sourceId]
+        setOptimisticColors((prev) => ({ ...prev, [sourceId]: normalized }))
+        setColorSaving(true)
+        setErrText('')
+        try {
+          await call('/calendar/sources/save', { id: sourceId, color: normalized })
+          if (typeof onRefresh === 'function') onRefresh()
+        } catch (err) {
+          setOptimisticColors((prev) => {
+            const next = { ...prev }
+            if (prevColor) next[sourceId] = prevColor
+            else delete next[sourceId]
+            return next
+          })
+          setErrText(err && err.message ? err.message : String(err))
+        } finally {
+          setColorSaving(false)
+        }
+      }
+
       const handleSyncCaldav = async () => {
         if (syncing) return
         setSyncing(true)
@@ -19045,10 +19478,13 @@ window.__ModuleLoader__.load({
         return map
       }, [events])
 
-      const eventColor = (ev) => {
-        if (ev && ev.color) return ev.color
+      const calendarBgColor = (ev) => {
         const src = ev && ev.sourceId ? sourcesById[ev.sourceId] : null
-        return (src && src.color) || 'var(--dsw-alias-state-business-primary)'
+        return calNormalizeHexColor(src && src.color, '') || 'var(--dsw-alias-state-business-primary)'
+      }
+
+      const eventAccentColor = (ev) => {
+        return calNormalizeHexColor(ev && ev.color, '') || calendarBgColor(ev)
       }
 
       // 动态传给 DSH 原生 AI 面板的日历上下文
@@ -19137,7 +19573,7 @@ window.__ModuleLoader__.load({
                       type: 'button',
                       className: 'dm-cal-event-pill',
                       'aria-selected': isSel,
-                      style: { '--dm-ev-color': eventColor(ev) },
+                      style: { '--dm-cal-bg': calendarBgColor(ev), '--dm-ev-accent': eventAccentColor(ev) },
                       title: `${timePrefix}${ev.title || ''}`,
                       onClick: (e) => {
                         e.stopPropagation()
@@ -19231,7 +19667,7 @@ window.__ModuleLoader__.load({
                         type: 'button',
                         className: 'dm-cal-event-pill',
                         'aria-selected': Boolean(selectedEvent && selectedEvent.id === ev.id),
-                        style: { '--dm-ev-color': eventColor(ev) },
+                        style: { '--dm-cal-bg': calendarBgColor(ev), '--dm-ev-accent': eventAccentColor(ev) },
                         onClick: () => selectEvent(ev),
                       },
                       ev.title || t('noSubject'),
@@ -19282,7 +19718,8 @@ window.__ModuleLoader__.load({
                         className: 'dm-cal-time-block',
                         'aria-selected': Boolean(selectedEvent && selectedEvent.id === ev.id),
                         style: {
-                          '--dm-ev-color': eventColor(ev),
+                          '--dm-cal-bg': calendarBgColor(ev),
+                          '--dm-ev-accent': eventAccentColor(ev),
                           top: `${topPx}px`,
                           height: `${Math.max(22, heightPx - 2)}px`,
                           left: `calc(${leftPct}% + 2px)`,
@@ -19341,7 +19778,7 @@ window.__ModuleLoader__.load({
                         type: 'button',
                         className: 'dm-cal-agenda-card',
                         'aria-selected': Boolean(selectedEvent && selectedEvent.id === ev.id),
-                        style: { '--dm-ev-color': eventColor(ev) },
+                        style: { '--dm-cal-bg': calendarBgColor(ev), '--dm-ev-accent': eventAccentColor(ev) },
                         onClick: () => selectEvent(ev),
                       },
                       h(
@@ -19452,24 +19889,58 @@ window.__ModuleLoader__.load({
             running: agentStatus.running,
           }),
         ),
-        // 日历源筛选条
+        // 日历源筛选条（点击左侧色点弹出调色盘自定义底色，点击名称切换显隐）
         sources.length > 0
           ? h(
               'div',
               { className: 'dm-cal-sources-bar' },
               sources.map((src) => {
                 const visible = !hiddenSourceIds[src.id]
+                const srcColor = calNormalizeHexColor(src.color, '#3b82f6')
+                const pickerOpen = Boolean(colorPicker && colorPicker.sourceId === src.id)
                 return h(
-                  'button',
+                  'div',
                   {
                     key: src.id,
-                    type: 'button',
                     className: 'dm-cal-source-chip',
-                    'aria-pressed': visible,
-                    onClick: () => toggleSource(src.id),
+                    'data-cal-source-chip': src.id,
+                    'data-visible': visible ? 'true' : 'false',
+                    style: { '--dm-src-color': srcColor },
                   },
-                  h('span', { style: { width: 8, height: 8, borderRadius: 999, background: src.color || '#3b82f6' } }),
-                  h('span', null, src.name || src.id),
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'dm-cal-source-swatch',
+                      'data-cal-source-color-btn': src.id,
+                      'aria-label': `${t('calCustomizeColor')}: ${src.name || src.id}`,
+                      'aria-expanded': pickerOpen,
+                      title: t('calCustomizeColor'),
+                      onClick: (e) => {
+                        e.stopPropagation()
+                        if (pickerOpen) {
+                          setColorPicker(null)
+                          return
+                        }
+                        const rect =
+                          e.currentTarget && typeof e.currentTarget.getBoundingClientRect === 'function'
+                            ? e.currentTarget.getBoundingClientRect()
+                            : null
+                        setColorPicker({ sourceId: src.id, anchorRect: rect })
+                      },
+                    },
+                    h('span', { className: 'dm-cal-source-swatch-dot', style: { background: srcColor } }),
+                  ),
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'dm-cal-source-toggle',
+                      'aria-pressed': visible,
+                      onClick: () => toggleSource(src.id),
+                    },
+                    h('span', null, src.name || src.id),
+                  ),
                 )
               }),
               loading ? h('span', { style: { ...styles.muted, margin: 0 } }, t('loading')) : null,
@@ -19527,7 +19998,7 @@ window.__ModuleLoader__.load({
         editorInitial
           ? h(CalendarEventEditorModal, {
               t,
-              status,
+              status: effectiveStatus,
               initial: editorInitial,
               accountId,
               onSaved: (savedEv, info) => {
@@ -19547,13 +20018,52 @@ window.__ModuleLoader__.load({
               onClose: () => setEditorInitial(null),
             })
           : null,
+        colorPicker && sourcesById[colorPicker.sourceId]
+          ? h(CalendarColorPickerPopover, {
+              t,
+              title: sourcesById[colorPicker.sourceId].name || colorPicker.sourceId,
+              color: sourcesById[colorPicker.sourceId].color || '#3b82f6',
+              anchorRect: colorPicker.anchorRect,
+              saving: colorSaving,
+              onSelect: (hex) => void handleUpdateSourceColor(colorPicker.sourceId, hex),
+              onClose: () => setColorPicker(null),
+            })
+          : null,
       )
     }
 
     /** 设置页「日历与同步」分区：提醒偏好 + CalDAV 同步间隔 + 日历源管理 + 服务商预设与自动发现向导。 */
     function CalendarSettingsSection({ t, status, onRefresh }) {
       const calState = (status && status.calendar) || {}
-      const sources = Array.isArray(calState.sources) ? calState.sources : []
+      const rawSources = Array.isArray(calState.sources) ? calState.sources : []
+      const [optimisticColors, setOptimisticColors] = React.useState({})
+      const [colorPicker, setColorPicker] = React.useState(null)
+      const [colorSaving, setColorSaving] = React.useState(false)
+
+      React.useEffect(() => {
+        setOptimisticColors((prev) => {
+          const keys = Object.keys(prev)
+          if (keys.length === 0) return prev
+          let changed = false
+          const next = { ...prev }
+          for (const k of keys) {
+            const match = rawSources.find((s) => s && s.id === k)
+            if (match && calNormalizeHexColor(match.color, '') === prev[k]) {
+              delete next[k]
+              changed = true
+            }
+          }
+          return changed ? next : prev
+        })
+      }, [rawSources])
+
+      const sources = React.useMemo(
+        () =>
+          rawSources.map((s) =>
+            s && s.id && optimisticColors[s.id] ? { ...s, color: optimisticColors[s.id] } : s,
+          ),
+        [rawSources, optimisticColors],
+      )
       const presets = Array.isArray(calState.presets) ? calState.presets : []
       const cfg = calState.config || {}
       const accounts = (status && status.accounts) || []
@@ -19642,6 +20152,29 @@ window.__ModuleLoader__.load({
         }
       }
 
+      const handleUpdateSourceColor = async (sourceId, nextColor) => {
+        const normalized = calNormalizeHexColor(nextColor, '')
+        if (!sourceId || !normalized) return
+        const prevColor = optimisticColors[sourceId]
+        setOptimisticColors((prev) => ({ ...prev, [sourceId]: normalized }))
+        setColorSaving(true)
+        setSourceErr('')
+        try {
+          await call('/calendar/sources/save', { id: sourceId, color: normalized })
+          if (typeof onRefresh === 'function') onRefresh()
+        } catch (err) {
+          setOptimisticColors((prev) => {
+            const next = { ...prev }
+            if (prevColor) next[sourceId] = prevColor
+            else delete next[sourceId]
+            return next
+          })
+          setSourceErr(err && err.message ? err.message : String(err))
+        } finally {
+          setColorSaving(false)
+        }
+      }
+
       const handleImportDiscovered = async () => {
         const chosen = discovered.filter((c) => c && c.calendarUrl && selectedUrls[c.calendarUrl])
         if (chosen.length === 0) return
@@ -19649,8 +20182,12 @@ window.__ModuleLoader__.load({
         setSourceErr('')
         setSourceNote('')
         try {
+          const assignedInBatch = []
           for (let i = 0; i < chosen.length; i += 1) {
             const c = chosen[i]
+            const resolvedColor =
+              calNormalizeHexColor(c.color, '') || calPickDistinctSourceColor(sources, assignedInBatch)
+            assignedInBatch.push(resolvedColor)
             await call('/calendar/sources/save', {
               name: c.name || 'CalDAV',
               kind: 'caldav',
@@ -19661,7 +20198,7 @@ window.__ModuleLoader__.load({
               username: username.trim(),
               password: reuseAccount ? '' : password,
               reuseAccountCredential: reuseAccount,
-              color: c.color || CAL_COLORS[i % CAL_COLORS.length],
+              color: resolvedColor,
               readOnly: Boolean(c.readOnly),
               enabled: true,
             })
@@ -19779,8 +20316,10 @@ window.__ModuleLoader__.load({
           h(
             'div',
             { style: { display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 14 } },
-            sources.map((src) =>
-              h(
+            sources.map((src) => {
+              const srcColor = calNormalizeHexColor(src.color, '#3b82f6')
+              const pickerOpen = Boolean(colorPicker && colorPicker.sourceId === src.id)
+              return h(
                 'div',
                 {
                   key: src.id,
@@ -19795,7 +20334,31 @@ window.__ModuleLoader__.load({
                     flexWrap: 'wrap',
                   },
                 },
-                h('span', { style: { width: 10, height: 10, borderRadius: 999, background: src.color || '#3b82f6', flex: 'none' } }),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'dm-cal-source-swatch',
+                    'data-cal-source-color-btn': src.id,
+                    'aria-label': `${t('calCustomizeColor')}: ${src.name || src.id}`,
+                    'aria-expanded': pickerOpen,
+                    title: t('calCustomizeColor'),
+                    style: { '--dm-src-color': srcColor, width: 22, height: 22 },
+                    onClick: (e) => {
+                      e.stopPropagation()
+                      if (pickerOpen) {
+                        setColorPicker(null)
+                        return
+                      }
+                      const rect =
+                        e.currentTarget && typeof e.currentTarget.getBoundingClientRect === 'function'
+                          ? e.currentTarget.getBoundingClientRect()
+                          : null
+                      setColorPicker({ sourceId: src.id, anchorRect: rect })
+                    },
+                  },
+                  h('span', { className: 'dm-cal-source-swatch-dot', style: { width: 12, height: 12, background: srcColor } }),
+                ),
                 h(
                   'div',
                   { style: { flex: '1 1 180px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 } },
@@ -19844,8 +20407,8 @@ window.__ModuleLoader__.load({
                       t('calSettingsDeleteSource'),
                     )
                   : null,
-              ),
-            ),
+              )
+            }),
           ),
           // 添加 CalDAV 表单
           h('p', { style: styles.sectionHead }, t('calSettingsAddCaldav')),
@@ -19967,19 +20530,25 @@ window.__ModuleLoader__.load({
                     },
                   },
                   h('strong', { style: { fontSize: 12 } }, t('calSettingsDiscoveredTitle')),
-                  discovered.map((c) =>
-                    h(
-                      'label',
-                      { key: c.calendarUrl, style: { display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, cursor: 'pointer' } },
-                      h('input', {
-                        type: 'checkbox',
-                        checked: Boolean(selectedUrls[c.calendarUrl]),
-                        onChange: (e) => setSelectedUrls((prev) => ({ ...prev, [c.calendarUrl]: e.target.checked })),
-                      }),
-                      h('span', { style: { width: 8, height: 8, borderRadius: 999, background: c.color || '#3b82f6' } }),
-                      h('span', { style: { fontWeight: 500 } }, c.name || c.calendarUrl),
-                    ),
-                  ),
+                  (() => {
+                    const previewAssigned = []
+                    return discovered.map((c) => {
+                      const previewColor =
+                        calNormalizeHexColor(c.color, '') || calPickDistinctSourceColor(sources, previewAssigned)
+                      previewAssigned.push(previewColor)
+                      return h(
+                        'label',
+                        { key: c.calendarUrl, style: { display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, cursor: 'pointer' } },
+                        h('input', {
+                          type: 'checkbox',
+                          checked: Boolean(selectedUrls[c.calendarUrl]),
+                          onChange: (e) => setSelectedUrls((prev) => ({ ...prev, [c.calendarUrl]: e.target.checked })),
+                        }),
+                        h('span', { style: { width: 8, height: 8, borderRadius: 999, background: previewColor } }),
+                        h('span', { style: { fontWeight: 500 } }, c.name || c.calendarUrl),
+                      )
+                    })
+                  })(),
                   h(
                     'button',
                     {
@@ -19995,6 +20564,19 @@ window.__ModuleLoader__.load({
               : null,
           ),
         ),
+        (() => {
+          const activeSrc = colorPicker ? sources.find((s) => s && s.id === colorPicker.sourceId) : null
+          if (!activeSrc) return null
+          return h(CalendarColorPickerPopover, {
+            t,
+            title: activeSrc.name || activeSrc.id,
+            color: activeSrc.color || '#3b82f6',
+            anchorRect: colorPicker.anchorRect,
+            saving: colorSaving,
+            onSelect: (hex) => void handleUpdateSourceColor(activeSrc.id, hex),
+            onClose: () => setColorPicker(null),
+          })
+        })(),
       )
     }
 
@@ -22042,11 +22624,15 @@ window.__ModuleLoader__.load({
         ApprovalsRail,
         KnowledgeView,
         CalendarView,
+        CalendarColorPickerPopover,
         CalendarEventEditorModal,
         CalendarEventDetailCard,
         MeetingInviteCard,
         CalendarSettingsSection,
         CalendarReminderToast,
+        CAL_SOURCE_PALETTE,
+        calNormalizeHexColor,
+        calPickDistinctSourceColor,
         calMonthGridRange,
         calBuildRrule,
         calParseRrule,

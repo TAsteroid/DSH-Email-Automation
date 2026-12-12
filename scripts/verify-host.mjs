@@ -2104,6 +2104,17 @@ if (statuses && statuses.body) {
     body: JSON.stringify({ name: '工作日历', kind: 'caldav', caldavUrl: 'https://dav.example.com/', password: 'secret' }),
   })
   check(calSrcSave && calSrcSave.status === 200 && JSON.parse(calSrcSave.body).value.source.hasCredential === true, 'calendar/sources/save 应 200')
+  const calSrcColorSave = await invoke('/api/dsh-mail/calendar/sources/save', {
+    method: 'POST',
+    body: JSON.stringify({ id: 'local_default', color: '#ec4899' }),
+  })
+  check(
+    calSrcColorSave &&
+      calSrcColorSave.status === 200 &&
+      JSON.parse(calSrcColorSave.body).value.source.id === 'local_default' &&
+      JSON.parse(calSrcColorSave.body).value.source.color === '#ec4899',
+    'calendar/sources/save 仅更新日历底色应 200 并透传 color',
+  )
   const calDisc = await invoke('/api/dsh-mail/calendar/sources/discover', {
     method: 'POST',
     body: JSON.stringify({ caldavUrl: 'https://dav.example.com/', username: 'me', password: 'secret' }),

@@ -2602,13 +2602,18 @@ async function runRealReactPass() {
           ],
         },
       }
+      const todayDate = new Date()
+      const todayY = todayDate.getFullYear()
+      const todayM = String(todayDate.getMonth() + 1).padStart(2, '0')
+      const todayD = String(todayDate.getDate()).padStart(2, '0')
       const sampleEvents = [
         {
           id: 'ev_1',
           sourceId: 'local_default',
           title: 'Q4 架构评审',
-          startAt: '2026-12-10T02:00:00Z',
-          endAt: '2026-12-10T03:00:00Z',
+          startAt: `${todayY}-${todayM}-${todayD}T02:00:00Z`,
+          endAt: `${todayY}-${todayM}-${todayD}T03:00:00Z`,
+          color: '#f59e0b',
           location: '3F 会议室',
           meetingUrl: 'https://meeting.example.com/123',
           attendees: [{ email: 'alice@example.com', name: 'Alice', status: 'accepted' }],
@@ -2621,8 +2626,8 @@ async function runRealReactPass() {
           id: 'ev_2',
           sourceId: 'src_dav',
           title: '全天发布会',
-          startAt: '2026-12-10T00:00:00Z',
-          endAt: '2026-12-10T23:59:59Z',
+          startAt: `${todayY}-${todayM}-${todayD}T00:00:00Z`,
+          endAt: `${todayY}-${todayM}-${todayD}T23:59:59Z`,
           allDay: true,
         },
       ]
@@ -2633,7 +2638,7 @@ async function runRealReactPass() {
       const sidebarColCal = renderToStaticMarkup(h(views.LeftSidebar, { t, status: calStatus, tab: 'calendar', collapsed: true }))
       check(sidebarColCal.includes('aria-label="t:mail.calendar"') && sidebarColCal.includes('>3<'), '[日历侧栏] 折叠侧栏应显示日历图标与角标 3')
 
-      // 4) CalendarView 四视图（月/周/日/日程列表）+ 右侧 AI 协作区
+      // 4) CalendarView 四视图（月/周/日/日程列表）+ 右侧 AI 协作区 + 双层颜色与调色盘入口
       for (const mode of ['month', 'week', 'day', 'agenda']) {
         const html = renderToStaticMarkup(
           h(views.CalendarView, { t, status: calStatus, initialView: mode, initialEvents: sampleEvents }),
@@ -2641,7 +2646,46 @@ async function runRealReactPass() {
         check(html.includes(`data-cal-view="${mode}"`), `[日历视图] 应正常渲染 ${mode} 视图`)
         check(html.includes('data-cal-toolbar="true"') && html.includes('t:mail.calNewEvent'), `[日历视图] ${mode} 视图应包含工具栏与新建按钮`)
         check(html.includes('t:mail.calImportIcs') && html.includes('t:mail.calExportIcs') && html.includes('t:mail.calSync'), `[日历视图] ${mode} 视图应包含导入/导出/同步按钮`)
+        check(
+          html.includes('data-cal-source-color-btn="local_default"') &&
+            html.includes('data-cal-source-color-btn="src_dav"'),
+          `[日历视图] ${mode} 视图筛选条应为每个日历渲染调色盘色块按钮`,
+        )
+        check(
+          html.includes('--dm-cal-bg:#3b82f6') &&
+            html.includes('--dm-ev-accent:#f59e0b') &&
+            html.includes('--dm-cal-bg:#10b981') &&
+            html.includes('--dm-ev-accent:#10b981'),
+          `[日历视图] ${mode} 视图应将日历底色(--dm-cal-bg)与日程强调竖条(--dm-ev-accent)分离渲染`,
+        )
       }
+
+      // 4b) CalendarColorPickerPopover 调色盘浮层与色值工具函数
+      check(
+        views.calNormalizeHexColor('#F0A', '') === '#ff00aa' &&
+          views.calNormalizeHexColor('invalid', '#3b82f6') === '#3b82f6' &&
+          views.calPickDistinctSourceColor(calStatus.calendar.sources) === '#ec4899',
+        '[日历调色工具] 应正确归一化色值并跳过已用颜色分配区分色',
+      )
+      const colorPopHtml = renderToStaticMarkup(
+        h(views.CalendarColorPickerPopover, {
+          t,
+          title: '公司日历',
+          color: '#10b981',
+          anchorRect: { left: 120, bottom: 100 },
+          onSelect: () => {},
+          onClose: () => {},
+        }),
+      )
+      check(
+        colorPopHtml.includes('data-cal-color-popover="true"') &&
+          colorPopHtml.includes('data-cal-color-wheel="true"') &&
+          colorPopHtml.includes('data-cal-color-hex="true"') &&
+          colorPopHtml.includes('data-cal-color-apply="true"') &&
+          colorPopHtml.includes('data-cal-color-preview="true"') &&
+          colorPopHtml.includes('data-cal-swatch="#ec4899"'),
+        '[日历调色盘] 应渲染预设色板、自定义选色器、Hex 输入、应用按钮与实时预览条',
+      )
 
       // 5) CalendarEventEditorModal（新建与重复日程编辑）
       const editorHtml = renderToStaticMarkup(
@@ -2652,8 +2696,13 @@ async function runRealReactPass() {
           editorHtml.includes('Q4 架构评审') &&
           editorHtml.includes('t:mail.calDeleteOccurrence') &&
           editorHtml.includes('t:mail.calDeleteSeries') &&
-          editorHtml.includes('t:mail.calSendInviteCheck'),
-        '[日历编辑弹窗] 应渲染标题、重复删除选项与发送会议邀请勾选框',
+          editorHtml.includes('t:mail.calSendInviteCheck') &&
+          editorHtml.includes('data-cal-accent-default="true"') &&
+          editorHtml.includes('data-cal-accent-custom="true"') &&
+          editorHtml.includes('data-cal-editor-color-preview="true"') &&
+          editorHtml.includes('--dm-cal-bg:#3b82f6') &&
+          editorHtml.includes('--dm-ev-accent:#f59e0b'),
+        '[日历编辑弹窗] 应渲染标题、重复删除选项、发送会议邀请勾选框及强调竖条实时预览',
       )
 
       // 6) CalendarEventDetailCard（详情、会议链接、来源邮件、412 冲突解决）
@@ -2677,8 +2726,10 @@ async function runRealReactPass() {
           detailCalHtml.includes('t:mail.calOpenSourceEmail') &&
           detailCalHtml.includes('data-cal-sync-conflict="true"') &&
           detailCalHtml.includes('t:mail.calKeepLocal') &&
-          detailCalHtml.includes('t:mail.calKeepRemote'),
-        '[日历详情卡] 应渲染加入会议、查看来源邮件及 412 同步冲突解决按钮',
+          detailCalHtml.includes('t:mail.calKeepRemote') &&
+          detailCalHtml.includes('data-cal-detail-accent="#f59e0b"') &&
+          detailCalHtml.includes('data-cal-detail-source-color="#3b82f6"'),
+        '[日历详情卡] 应渲染加入会议、查看来源邮件、412 冲突解决及强调竖条/日历底色标记',
       )
 
       // 7) MessageDetail「转为日程」按钮 + MeetingInviteCard
@@ -2735,10 +2786,12 @@ async function runRealReactPass() {
         settingsCalHtml.includes('t:mail.settingsCatCalendar') &&
           settingsCalHtml.includes('data-cal-settings-prefs="true"') &&
           settingsCalHtml.includes('data-cal-settings-sources="true"') &&
+          settingsCalHtml.includes('data-cal-source-color-btn="local_default"') &&
+          settingsCalHtml.includes('data-cal-source-color-btn="src_dav"') &&
           settingsCalHtml.includes('阿里邮箱') &&
           settingsCalHtml.includes('QQ 邮箱') &&
           settingsCalHtml.includes('t:mail.calSettingsReuseAccount'),
-        '[日历设置] 应渲染提醒偏好、日历源列表、CalDAV 预设与凭据复用开关',
+        '[日历设置] 应渲染提醒偏好、日历源列表（含调色盘入口）、CalDAV 预设与凭据复用开关',
       )
 
       // 9) CalendarReminderToast 浮窗
