@@ -11,8 +11,9 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from mail_core import oauth
-from mail_core.protocol import AUTH_EXPIRED, MailCoreError
+from mail_core import crypto, oauth
+from mail_core.protocol import AUTH_EXPIRED, NOT_FOUND, MailCoreError
+from mail_core.service import Service
 from mail_core.store import SCHEMA_VERSION, Store
 from tests.support import install_test_crypto, workspace_temporary_directory
 
@@ -319,6 +320,204 @@ class OAuthCoreTests(unittest.TestCase):
         self.assertEqual(
             oauth.compute_code_challenge(verifier_sent), auth_qs["code_challenge"][0]
         )
+
+
+class ServiceOAuthRpcTests(unittest.TestCase):
+    def setUp(self):
+        install_test_crypto(self)
+        self._tmp = workspace_temporary_directory()
+        self.addCleanup(self._tmp.cleanup)
+        self.service = Service(Path(self._tmp.name) / "data")
+        self.addCleanup(self.service.close)
+
+    def test_gmail_app_password_preset_defaults_and_space_stripping(self):
+        added = self.service.dispatch(
+            "account.add",
+            {
+                "address": "alice@gmail.com",
+                "displayName": "Alice",
+                "provider": "gmail",
+                "authType": "password",
+                "password": "abcd efgh ijkl mnop",
+            },
+        )
+        acc_id = added["id"]
+        account = self.service.store.get_account(acc_id)
+        self.assertIsNotNone(account)
+        self.assertEqual(account["provider"], "gmail")
+        self.assertEqual(account["authType"], "password")
+        self.assertEqual(account["protocol"], "imap")
+        self.assertEqual(account["imapHost"], "imap.gmail.com")
+        self.assertEqual(account["imapPort"], 993)
+        self.assertEqual(account["smtpHost"], "smtp.gmail.com")
+        self.assertEqual(account["smtpPort"], 465)
+        self.assertEqual(account["username"], "alice@gmail.com")
+
+        blob = self.service.store.get_credential(acc_id)
+        self.assertEqual(crypto.decrypt_password(blob), "abcdefghijklmnop")
+
+        # Updating credential on Gmail password account also strips spaces.
+        self.service.dispatch(
+            "account.updateCredential",
+            {"id": acc_id, "password": "qrst uvwx yz12 3456"},
+        )
+        blob2 = self.service.store.get_credential(acc_id)
+        self.assertEqual(crypto.decrypt_password(blob2), "qrstuvwxyz123456")
+
+    def test_oauth_start_complete_reauthorize_and_cancel_rpcs(self):
+        token_calls = []
+
+        def fake_opener(url, data, headers, timeout):
+            if "oauth2.googleapis.com/token" in url:
+                form = urllib.parse.parse_qs((data or b"").decode("utf-8"))
+                token_calls.append(form)
+                if len(token_calls) == 1:
+                    return (
+                        200,
+                        json.dumps(
+                            {
+                                "access_token": "ya29.first_tok",
+                                "refresh_token": "1//first_refresh",
+                                "expires_in": 3600,
+                                "token_type": "Bearer",
+                            }
+                        ).encode("utf-8"),
+                    )
+                # Second call (re-auth) omits refresh_token; service must preserve original.
+                return (
+                    200,
+                    json.dumps(
+                        {
+                            "access_token": "ya29.second_tok",
+                            "expires_in": 3600,
+                            "token_type": "Bearer",
+                        }
+                    ).encode("utf-8"),
+                )
+            if "openidconnect.googleapis.com" in url:
+                return (
+                    200,
+                    json.dumps({"email": "bob@gmail.com", "name": "Bob Gmail"}).encode("utf-8"),
+                )
+            if "login.microsoftonline.com" in url:
+                return (
+                    200,
+                    json.dumps(
+                        {
+                            "access_token": "eyJ.ms_tok",
+                            "refresh_token": "0.ms_refresh",
+                            "expires_in": 3600,
+                            "token_type": "Bearer",
+                        }
+                    ).encode("utf-8"),
+                )
+            if "graph.microsoft.com/v1.0/me" in url:
+                return (
+                    200,
+                    json.dumps({"mail": "carol@contoso.com", "displayName": "Carol M365"}).encode("utf-8"),
+                )
+            return 404, b"{}"
+
+        self.service._oauth_http_opener = fake_opener
+
+        # 1) Start Google OAuth flow and complete via loopback callback.
+        flow = self.service.dispatch(
+            "oauth.start",
+            {
+                "provider": "google",
+                "clientId": "gid-rpc-1",
+                "clientSecret": "gsec-rpc-secret",
+                "timeoutSeconds": 30,
+            },
+        )
+        self.assertEqual(flow["status"], "pending")
+        auth_qs = urllib.parse.parse_qs(urllib.parse.urlsplit(flow["authUrl"]).query)
+        callback_url = (
+            f"{flow['redirectUri']}?code=code_google_1"
+            f"&state={urllib.parse.quote(auth_qs['state'][0])}"
+        )
+        with urllib.request.urlopen(callback_url, timeout=5) as resp:
+            self.assertEqual(resp.status, 200)
+
+        done = self.service.dispatch("oauth.status", {"flowId": flow["flowId"]})
+        self.assertEqual(done["status"], "completed")
+        self.assertFalse(done["result"]["reauthorized"])
+        acc_id = done["result"]["accountId"]
+
+        accounts = self.service.dispatch("account.list", {})["accounts"]
+        self.assertEqual(len(accounts), 1)
+        g_acc = accounts[0]
+        self.assertEqual(g_acc["id"], acc_id)
+        self.assertEqual(g_acc["address"], "bob@gmail.com")
+        self.assertEqual(g_acc["displayName"], "Bob Gmail")
+        self.assertEqual(g_acc["provider"], "gmail")
+        self.assertEqual(g_acc["protocol"], "imap")
+        self.assertEqual(g_acc["authType"], "oauth2")
+        self.assertEqual(g_acc["imapHost"], "imap.gmail.com")
+        self.assertEqual(g_acc["smtpHost"], "smtp.gmail.com")
+        self.assertEqual(g_acc["oauthConfig"]["clientId"], "gid-rpc-1")
+        self.assertNotIn("gsec-rpc-secret", json.dumps(g_acc))
+        self.assertNotIn("ya29.first_tok", json.dumps(done))
+
+        # 2) Re-authorize existing account without resupplying clientId/clientSecret.
+        reauth_flow = self.service.dispatch(
+            "oauth.start",
+            {"accountId": acc_id, "timeoutSeconds": 30},
+        )
+        reauth_qs = urllib.parse.parse_qs(urllib.parse.urlsplit(reauth_flow["authUrl"]).query)
+        self.assertEqual(reauth_qs["client_id"][0], "gid-rpc-1")
+        self.assertEqual(reauth_qs["login_hint"][0], "bob@gmail.com")
+        reauth_cb = (
+            f"{reauth_flow['redirectUri']}?code=code_google_2"
+            f"&state={urllib.parse.quote(reauth_qs['state'][0])}"
+        )
+        with urllib.request.urlopen(reauth_cb, timeout=5) as resp:
+            self.assertEqual(resp.status, 200)
+
+        reauth_done = self.service.dispatch("oauth.status", {"flowId": reauth_flow["flowId"]})
+        self.assertEqual(reauth_done["status"], "completed")
+        self.assertTrue(reauth_done["result"]["reauthorized"])
+        self.assertEqual(reauth_done["result"]["accountId"], acc_id)
+        self.assertEqual(token_calls[1]["client_secret"][0], "gsec-rpc-secret")
+        bundle = oauth.decrypt_token_bundle(self.service.store.get_credential(acc_id))
+        self.assertEqual(bundle["accessToken"], "ya29.second_tok")
+        self.assertEqual(bundle["refreshToken"], "1//first_refresh")
+
+        # 3) Microsoft OAuth flow creates a graph account ready for PR 3/4.
+        ms_flow = self.service.dispatch(
+            "oauth.start",
+            {"provider": "microsoft", "clientId": "ms-client-1", "timeoutSeconds": 30},
+        )
+        ms_qs = urllib.parse.parse_qs(urllib.parse.urlsplit(ms_flow["authUrl"]).query)
+        ms_cb = (
+            f"{ms_flow['redirectUri']}?code=code_ms_1"
+            f"&state={urllib.parse.quote(ms_qs['state'][0])}"
+        )
+        with urllib.request.urlopen(ms_cb, timeout=5) as resp:
+            self.assertEqual(resp.status, 200)
+        ms_done = self.service.dispatch("oauth.status", {"flowId": ms_flow["flowId"]})
+        self.assertEqual(ms_done["status"], "completed")
+        self.assertEqual(ms_done["result"]["protocol"], "graph")
+        self.assertEqual(ms_done["result"]["provider"], "microsoft")
+        ms_acc = self.service.store.get_account(ms_done["result"]["accountId"])
+        self.assertEqual(ms_acc["protocol"], "graph")
+        self.assertEqual(ms_acc["provider"], "microsoft")
+        self.assertEqual(ms_acc["address"], "carol@contoso.com")
+
+        # 4) Cancel pending flow & unknown flowId error.
+        cancel_flow = self.service.dispatch(
+            "oauth.start",
+            {"provider": "google", "clientId": "gid-cancel", "timeoutSeconds": 30},
+        )
+        cancelled = self.service.dispatch("oauth.cancel", {"flowId": cancel_flow["flowId"]})
+        self.assertTrue(cancelled["cancelled"])
+        self.assertEqual(
+            self.service.dispatch("oauth.status", {"flowId": cancel_flow["flowId"]})["status"],
+            "cancelled",
+        )
+        with self.assertRaises(MailCoreError) as not_found_ctx:
+            self.service.dispatch("oauth.status", {"flowId": "oauth_missing"})
+        self.assertEqual(not_found_ctx.exception.code, NOT_FOUND)
 
 
 if __name__ == "__main__":

@@ -15,6 +15,18 @@ export const REBASE_MARKER = '.rebase-from'
 
 export const SECURITY_MODES = new Set(['ssl', 'starttls', 'none'])
 export const PROTOCOLS = new Set(['imap', 'pop3'])
+export const PROVIDERS = new Set(['custom', 'gmail', 'microsoft'])
+export const AUTH_TYPES = new Set(['password', 'oauth2'])
+export const OAUTH_PROVIDERS = new Set(['google', 'gmail', 'microsoft', 'exchange', 'm365', 'outlook', 'office365'])
+
+export const GMAIL_DEFAULTS = {
+  imapHost: 'imap.gmail.com',
+  imapPort: 993,
+  imapSecurity: 'ssl',
+  smtpHost: 'smtp.gmail.com',
+  smtpPort: 465,
+  smtpSecurity: 'ssl',
+}
 
 /** 端口按「协议 × 加密方式」推断，与 Core 侧保持一致。 */
 export const PORT_DEFAULTS = {
@@ -173,6 +185,27 @@ export function normalizeProtocol(value, fallback = 'imap') {
   const protocol = String(value).toLowerCase()
   if (!PROTOCOLS.has(protocol)) throw new Error('protocol must be imap or pop3')
   return protocol
+}
+
+export function normalizeProvider(value, fallback = 'custom') {
+  if (value === undefined || value === null || value === '') return fallback
+  const provider = String(value).trim().toLowerCase()
+  if (!PROVIDERS.has(provider)) throw new Error('provider must be custom, gmail or microsoft')
+  return provider
+}
+
+export function normalizeAuthType(value, fallback = 'password') {
+  if (value === undefined || value === null || value === '') return fallback
+  const authType = String(value).trim().toLowerCase()
+  if (!AUTH_TYPES.has(authType)) throw new Error('authType must be password or oauth2')
+  return authType
+}
+
+export function normalizeOAuthProvider(value) {
+  const provider = String(value ?? '').trim().toLowerCase()
+  if (!provider) throw new Error('provider is required')
+  if (!OAUTH_PROVIDERS.has(provider)) throw new Error('provider must be google or microsoft')
+  return provider === 'gmail' || provider === 'google' ? 'google' : 'microsoft'
 }
 
 /** 审批记录只带 draftId，界面需要主题与收件人，这里按草稿补上。 */
