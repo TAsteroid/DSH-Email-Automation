@@ -1923,6 +1923,80 @@ async function runRealReactPass() {
     const formMarkup = renderToStaticMarkup(h(views.AccountForm, { t }))
     check(formMarkup.includes('t:mail.accountPasswordField'), '[真实渲染] 新增账户的密码字段应标为「密码」')
     check(!formMarkup.includes('t:mail.accountPassword\b'), '[真实渲染] 新增账户不应显示「改密码」')
+    check(
+      formMarkup.includes('t:mail.accountPresetCustom') &&
+        formMarkup.includes('t:mail.accountPresetGmail') &&
+        formMarkup.includes('t:mail.accountPresetMicrosoft'),
+      '[真实渲染] AccountForm 应展示自定义/Gmail/Microsoft 三个服务商预设页签',
+    )
+
+    const gmailAppMarkup = renderToStaticMarkup(
+      h(views.AccountForm, { t, initialPreset: 'gmail', initialGmailAuthMode: 'app_password' }),
+    )
+    check(
+      gmailAppMarkup.includes('t:mail.accountGmailAppPasswordLabel') &&
+        gmailAppMarkup.includes('t:mail.accountGmailServerPresetSummary') &&
+        gmailAppMarkup.includes('t:mail.accountShowAdvancedServer'),
+      '[真实渲染] AccountForm Gmail 应用密码预设应显示 16 位密码指引与折叠高级服务器入口',
+    )
+
+    const gmailOAuthMarkup = renderToStaticMarkup(
+      h(views.AccountForm, { t, initialPreset: 'gmail', initialGmailAuthMode: 'oauth2' }),
+    )
+    check(
+      gmailOAuthMarkup.includes('t:mail.accountOAuthClientId') &&
+        gmailOAuthMarkup.includes('t:mail.accountOAuthClientSecret') &&
+        gmailOAuthMarkup.includes('t:mail.accountOAuthGoogleSignIn'),
+      '[真实渲染] AccountForm Gmail OAuth 模式应显示 Client ID/Secret 与 Google 登录按钮',
+    )
+
+    const gmailOAuthRowMarkup = renderToStaticMarkup(
+      h(views.AccountRow, {
+        t,
+        account: {
+          id: 'acc_g_oauth',
+          address: 'alice@gmail.com',
+          provider: 'gmail',
+          authType: 'oauth2',
+          oauthConfig: { provider: 'google', clientId: 'gid-ui-1' },
+          imapHost: 'imap.gmail.com',
+          imapPort: 993,
+          imapSecurity: 'ssl',
+          hasCredential: true,
+          signatureHtml: '',
+        },
+        onChanged: () => {},
+      }),
+    )
+    check(
+      gmailOAuthRowMarkup.includes('t:mail.accountBadgeGmailOAuth') &&
+        gmailOAuthRowMarkup.includes('t:mail.accountReauthorize') &&
+        !gmailOAuthRowMarkup.includes('>t:mail.accountPassword<'),
+      '[真实渲染] OAuth2 账户卡片应显示 Gmail · OAuth 2.0 徽标并将改密码替换为重新授权按钮',
+    )
+
+    const gmailAppRowMarkup = renderToStaticMarkup(
+      h(views.AccountRow, {
+        t,
+        account: {
+          id: 'acc_g_app',
+          address: 'bob@gmail.com',
+          provider: 'gmail',
+          authType: 'password',
+          imapHost: 'imap.gmail.com',
+          imapPort: 993,
+          imapSecurity: 'ssl',
+          hasCredential: true,
+          signatureHtml: '',
+        },
+        onChanged: () => {},
+      }),
+    )
+    check(
+      gmailAppRowMarkup.includes('t:mail.accountBadgeGmailAppPassword') &&
+        gmailAppRowMarkup.includes('t:mail.accountPassword'),
+      '[真实渲染] Gmail 应用密码账户卡片应显示 Gmail · App Password 徽标并保留改密码按钮',
+    )
 
     check(kbMarkup.includes('t:mail.kbViewByType') && kbMarkup.includes('t:mail.kbViewByFolder'), '[真实渲染] 知识库应显示按类型分类与文件夹视图并行切换器')
     check(kbMarkup.includes('t:mail.kbViewDetails') && kbMarkup.includes('t:mail.kbViewLarge') && kbMarkup.includes('t:mail.kbViewMedium') && kbMarkup.includes('t:mail.kbViewSmall'), '[真实渲染] 知识库右侧工具栏应支持详细信息与大/中/小图标 4 种视图切换')
@@ -2258,12 +2332,14 @@ async function runRealReactPass() {
       )
       const customNames = classified.customFolders.map((f) => f.name)
       check(
-        !customNames.includes('[Gmail]/All Mail') &&
+        !customNames.includes('[Gmail]') &&
+          !customNames.includes('EmptyContainer') &&
+          !customNames.includes('[Gmail]/All Mail') &&
           !customNames.includes('所有邮件') &&
           !customNames.includes('发件箱') &&
           customNames.includes('Archive') &&
           customNames.includes('客户/华东'),
-        `[动态文件夹] 应过滤 \\All 与 5 大系统目录并保留自定义文件夹，实际 ${JSON.stringify(customNames)}`,
+        `[动态文件夹] 应过滤 \\Noselect、\\All 与 5 大系统目录并保留自定义文件夹，实际 ${JSON.stringify(customNames)}`,
       )
       const tree = views.buildMailboxFolderTree(classified.customFolders)
       const gmailNode = tree.find((n) => n.label === '[Gmail]')

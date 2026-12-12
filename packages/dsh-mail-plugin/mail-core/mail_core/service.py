@@ -73,6 +73,11 @@ from .store import (
 
 SECURITY_MODES = imap_client.SECURITY_MODES
 PROTOCOLS = ("imap", "pop3")
+PROVIDERS = ("custom", "gmail", "microsoft")
+AUTH_TYPES = ("password", "oauth2")
+
+GMAIL_IMAP_HOST = "imap.gmail.com"
+GMAIL_SMTP_HOST = "smtp.gmail.com"
 
 # Default ports per protocol and security mode: ssl / starttls / none.
 PORT_DEFAULTS = {
@@ -178,6 +183,30 @@ def _optional_protocol(params: dict, key: str = "protocol", default: str = "imap
     return value
 
 
+def _optional_provider(params: dict, key: str = "provider", default: str = "custom") -> str:
+    value = params.get(key, default)
+    if value is None or value == "":
+        return default
+    if not isinstance(value, str):
+        raise bad_request(f"field {key} must be a string")
+    cleaned = value.strip().lower()
+    if cleaned not in PROVIDERS:
+        raise bad_request(f"field {key} must be one of: {', '.join(PROVIDERS)}")
+    return cleaned
+
+
+def _optional_auth_type(params: dict, key: str = "authType", default: str = "password") -> str:
+    value = params.get(key, default)
+    if value is None or value == "":
+        return default
+    if not isinstance(value, str):
+        raise bad_request(f"field {key} must be a string")
+    cleaned = value.strip().lower()
+    if cleaned not in AUTH_TYPES:
+        raise bad_request(f"field {key} must be one of: {', '.join(AUTH_TYPES)}")
+    return cleaned
+
+
 def _optional_id(params: dict, key: str) -> Optional[str]:
     """An id parameter that may be absent but must be a non-empty string."""
     value = params.get(key)
@@ -240,6 +269,7 @@ class Service:
         self._calendar_sync_locks: dict[str, threading.Lock] = {}
         self._oauth_refresh_locks: dict[str, threading.Lock] = {}
         self._oauth_http_opener = None
+        self._oauth_flows = oauth.OAuthFlowManager(http_opener=self._oauth_opener)
         # stdout is shared by responses and IDLE events; every line goes
         # through this lock so concurrent writes never interleave.
         self._write_lock = threading.Lock()
@@ -259,6 +289,9 @@ class Service:
             "account.listSignatureImages": self._account_list_signature_images,
             "account.getSignatureImage": self._account_get_signature_image,
             "account.deleteSignatureImage": self._account_delete_signature_image,
+            "oauth.start": self._oauth_start,
+            "oauth.status": self._oauth_status,
+            "oauth.cancel": self._oauth_cancel,
             "folder.list": self._folder_list,
             "folder.listAll": self._folder_list_all,
             "folder.refresh": self._folder_refresh,
@@ -407,7 +440,18 @@ class Service:
                 self._oauth_refresh_locks[account_id] = lock
             return lock
 
+    def _oauth_opener(
+        self,
+        url: str,
+        data: Optional[bytes],
+        headers: dict[str, str],
+        timeout: float = oauth.DEFAULT_HTTP_TIMEOUT,
+    ) -> tuple[int, bytes]:
+        opener = self._oauth_http_opener or oauth.default_http_opener
+        return opener(url, data, headers, timeout)
+
     def close(self) -> None:
+        self._oauth_flows.shutdown()
         self._stop_idle_workers(join=True)
         self.store.close()
 
@@ -479,15 +523,30 @@ class Service:
 
     def _account_add(self, params: dict) -> dict:
         address = _require_str(params, "address")
-        imap_host = _require_str(params, "imapHost")
+        provider = _optional_provider(params)
+        auth_type = _optional_auth_type(params)
+        oauth_config = params.get("oauthConfig")
+        if oauth_config is not None and not isinstance(oauth_config, dict):
+            raise bad_request("field oauthConfig must be an object")
+
         protocol = _optional_protocol(params)
+        if provider == "gmail":
+            imap_host = _optional_str(params, "imapHost", "").strip() or GMAIL_IMAP_HOST
+        else:
+            imap_host = _require_str(params, "imapHost")
         imap_security = _optional_security(params, "imapSecurity", "ssl")
         imap_port = _optional_port(
             params, "imapPort", PORT_DEFAULTS[protocol][imap_security]
         )
-        username = _require_str(params, "username")
+        if provider == "gmail":
+            username = _optional_str(params, "username", "").strip() or address
+        else:
+            username = _require_str(params, "username")
         display_name = _optional_str(params, "displayName", "")
-        smtp_host = _optional_str(params, "smtpHost", "")
+        if provider == "gmail":
+            smtp_host = _optional_str(params, "smtpHost", "").strip() or GMAIL_SMTP_HOST
+        else:
+            smtp_host = _optional_str(params, "smtpHost", "")
         smtp_security = _optional_security(params, "smtpSecurity", "ssl")
         smtp_port = _optional_port(
             params, "smtpPort", PORT_DEFAULTS["smtp"][smtp_security]
@@ -497,6 +556,9 @@ class Service:
         password = params.get("password")
         if password is not None and not isinstance(password, str):
             raise bad_request("field password must be a string")
+        if password is not None and provider == "gmail" and auth_type == "password":
+            # Google displays 16-character App Passwords in four space-separated groups.
+            password = re.sub(r"\s+", "", password)
         if password == "":
             password = None
 
@@ -514,6 +576,9 @@ class Service:
             imap_port=imap_port,
             imap_security=imap_security,
             protocol=protocol,
+            provider=provider,
+            auth_type=auth_type,
+            oauth_config=oauth_config,
             smtp_host=smtp_host,
             smtp_port=smtp_port,
             smtp_security=smtp_security,
@@ -580,14 +645,200 @@ class Service:
         password = params.get("password")
         if not isinstance(password, str) or not password.strip():
             raise bad_request("field password must be a non-empty string")
-        if self.store.get_account(account_id) is None:
+        existing = self.store.get_account(account_id)
+        if existing is None:
             raise MailCoreError(NOT_FOUND, "account not found")
+        if existing.get("provider") == "gmail" and (existing.get("authType") or "password") == "password":
+            password = re.sub(r"\s+", "", password)
+            if not password:
+                raise bad_request("field password must be a non-empty string")
 
         password_blob = crypto.encrypt_password(password)
         updated_at = self.store.set_credential(account_id, password_blob)
         if updated_at is None:
             raise MailCoreError(NOT_FOUND, "account not found")
         return {"id": account_id, "updatedAt": updated_at}
+
+    # -- OAuth 2.0 loopback PKCE flows -------------------------------------
+
+    def _oauth_start(self, params: dict) -> dict:
+        account_id = _optional_id(params, "accountId")
+        raw_provider = _optional_str(params, "provider", "").strip()
+        client_id = _optional_str(params, "clientId", "").strip()
+        client_secret = _optional_str(params, "clientSecret", "").strip()
+        tenant_id = _optional_str(params, "tenantId", "").strip()
+        login_hint = _optional_str(params, "loginHint", "").strip()
+        display_name = _optional_str(params, "displayName", "").strip()
+        timeout_seconds = _optional_int(
+            params,
+            "timeoutSeconds",
+            int(oauth.DEFAULT_FLOW_TIMEOUT),
+            minimum=10,
+            maximum=900,
+        )
+
+        if account_id is not None:
+            existing = self.store.get_account(account_id)
+            if existing is None:
+                raise MailCoreError(NOT_FOUND, "account not found")
+            existing_cfg = dict(existing.get("oauthConfig") or {})
+            if not raw_provider:
+                raw_provider = str(
+                    existing_cfg.get("provider") or existing.get("provider") or ""
+                ).strip()
+            if not client_id:
+                client_id = str(existing_cfg.get("clientId") or "").strip()
+            if not tenant_id:
+                tenant_id = str(existing_cfg.get("tenantId") or "common").strip() or "common"
+            if not login_hint:
+                login_hint = str(existing.get("address") or "").strip()
+            if not client_secret and (existing.get("authType") or "password") == "oauth2":
+                old_blob = self.store.get_credential(account_id)
+                if old_blob:
+                    try:
+                        old_bundle = oauth.decrypt_token_bundle(old_blob)
+                        client_secret = str(old_bundle.get("clientSecret") or "").strip()
+                    except Exception:
+                        pass
+
+        if not raw_provider:
+            raise bad_request("missing field: provider")
+        if not client_id:
+            raise bad_request("missing field: clientId")
+
+        canonical_provider = oauth.normalize_provider(raw_provider)
+        eff_tenant_id = tenant_id or "common"
+
+        def _on_complete(completed: dict) -> dict:
+            tokens = dict(completed.get("tokens") or {})
+            oauth_cfg = dict(completed.get("oauthConfig") or {})
+            email = str(completed.get("email") or "").strip()
+            profile_name = str(completed.get("displayName") or "").strip()
+            target_account_id = completed.get("accountId")
+
+            if target_account_id:
+                with self._lock:
+                    existing_acc = self.store.get_account(target_account_id)
+                    if existing_acc is None:
+                        raise MailCoreError(NOT_FOUND, "account not found")
+                    if not tokens.get("refreshToken"):
+                        old_blob = self.store.get_credential(target_account_id)
+                        if old_blob:
+                            try:
+                                old_bundle = oauth.decrypt_token_bundle(old_blob)
+                                if old_bundle.get("refreshToken"):
+                                    tokens["refreshToken"] = old_bundle["refreshToken"]
+                            except Exception:
+                                pass
+                    password_blob = oauth.encrypt_token_bundle(tokens)
+                    updated_at = self.store.update_account_auth(
+                        target_account_id,
+                        auth_type="oauth2",
+                        oauth_config=oauth_cfg,
+                        password_blob=password_blob,
+                    )
+                    if updated_at is None:
+                        raise MailCoreError(NOT_FOUND, "account not found")
+                    if (existing_acc.get("protocol") or "imap") == "imap":
+                        worker = self._idle_workers.pop(target_account_id, None)
+                        if worker is not None:
+                            worker.stop(join=False)
+                            try:
+                                self._idle_start({"accountId": target_account_id})
+                            except Exception as exc:
+                                _log(
+                                    f"oauth reauth idle restart failed for {target_account_id}: "
+                                    f"{type(exc).__name__}"
+                                )
+                    return {
+                        "accountId": target_account_id,
+                        "address": existing_acc["address"],
+                        "displayName": existing_acc.get("displayName") or profile_name,
+                        "provider": existing_acc.get("provider")
+                        or ("gmail" if canonical_provider == "google" else "microsoft"),
+                        "protocol": existing_acc.get("protocol") or "imap",
+                        "authType": "oauth2",
+                        "reauthorized": True,
+                    }
+
+            if not email:
+                raise oauth.OAuthError("OAuth profile did not return an email address")
+
+            final_display_name = display_name or profile_name
+            new_account_id = f"acc_{uuid.uuid4().hex}"
+            password_blob = oauth.encrypt_token_bundle(tokens)
+
+            if canonical_provider == "google":
+                acc_protocol = "imap"
+                acc_provider = "gmail"
+                imap_host = GMAIL_IMAP_HOST
+                imap_port = 993
+                imap_security = "ssl"
+                smtp_host = GMAIL_SMTP_HOST
+                smtp_port = 465
+                smtp_security = "ssl"
+            else:
+                acc_protocol = "graph"
+                acc_provider = "microsoft"
+                imap_host = ""
+                imap_port = 0
+                imap_security = "ssl"
+                smtp_host = ""
+                smtp_port = 0
+                smtp_security = "ssl"
+
+            with self._lock:
+                self.store.add_account(
+                    account_id=new_account_id,
+                    address=email,
+                    display_name=final_display_name,
+                    protocol=acc_protocol,
+                    provider=acc_provider,
+                    auth_type="oauth2",
+                    oauth_config=oauth_cfg,
+                    imap_host=imap_host,
+                    imap_port=imap_port,
+                    imap_security=imap_security,
+                    smtp_host=smtp_host,
+                    smtp_port=smtp_port,
+                    smtp_security=smtp_security,
+                    username=email,
+                    password_blob=password_blob,
+                    enabled=True,
+                )
+            return {
+                "accountId": new_account_id,
+                "address": email,
+                "displayName": final_display_name,
+                "provider": acc_provider,
+                "protocol": acc_protocol,
+                "authType": "oauth2",
+                "reauthorized": False,
+            }
+
+        return self._oauth_flows.start_flow(
+            canonical_provider,
+            client_id=client_id,
+            client_secret=client_secret,
+            tenant_id=eff_tenant_id,
+            account_id=account_id,
+            login_hint=login_hint,
+            timeout_seconds=float(timeout_seconds),
+            on_complete=_on_complete,
+        )
+
+    def _oauth_status(self, params: dict) -> dict:
+        flow_id = _require_str(params, "flowId")
+        status = self._oauth_flows.get_status(flow_id)
+        if status is None:
+            raise MailCoreError(NOT_FOUND, "oauth flow not found")
+        return status
+
+    def _oauth_cancel(self, params: dict) -> dict:
+        flow_id = _require_str(params, "flowId")
+        if not self._oauth_flows.cancel_flow(flow_id):
+            raise MailCoreError(NOT_FOUND, "oauth flow not found")
+        return {"flowId": flow_id, "cancelled": True}
 
     def _account_set_signature(self, params: dict) -> dict:
         """Store a sanitised HTML signature (empty string clears it)."""
@@ -3398,5 +3649,6 @@ class Service:
     def _shutdown(self, _params: dict) -> dict:
         self.shutdown_requested = True
         # Do not join here: this runs under the RPC lock.  ``close()`` joins.
+        self._oauth_flows.shutdown()
         self._stop_idle_workers(join=False)
         return {"ok": True}

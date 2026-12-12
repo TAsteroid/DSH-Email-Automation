@@ -103,6 +103,46 @@ function handleMethod(method, params) {
   if (method === 'account.list') return { accounts: fakeAccounts }
   if (method === 'account.add') return { id: 'acc_new' }
   if (method === 'account.remove') return { removed: true }
+  if (method === 'oauth.start') {
+    return {
+      flowId: 'oauth_fake_1',
+      provider: params.provider || 'google',
+      status: 'pending',
+      authUrl: 'https://accounts.google.com/o/oauth2/v2/auth?state=fake',
+      redirectUri: 'http://127.0.0.1:43210/oauth/callback',
+      expiresAt: '2026-12-12T12:00:00Z',
+    }
+  }
+  if (method === 'oauth.status') {
+    if (params.flowId === 'oauth_done_1') {
+      return {
+        flowId: 'oauth_done_1',
+        provider: 'google',
+        status: 'completed',
+        authUrl: 'https://accounts.google.com/o/oauth2/v2/auth?state=done',
+        redirectUri: 'http://127.0.0.1:43210/oauth/callback',
+        expiresAt: '2026-12-12T12:00:00Z',
+        result: {
+          accountId: 'acc_gmail_oauth',
+          address: 'alice@gmail.com',
+          displayName: 'Alice Gmail',
+          provider: 'gmail',
+          protocol: 'imap',
+          authType: 'oauth2',
+          reauthorized: false,
+        },
+      }
+    }
+    return {
+      flowId: params.flowId,
+      provider: 'google',
+      status: 'pending',
+      authUrl: 'https://accounts.google.com/o/oauth2/v2/auth?state=fake',
+      redirectUri: 'http://127.0.0.1:43210/oauth/callback',
+      expiresAt: '2026-12-12T12:00:00Z',
+    }
+  }
+  if (method === 'oauth.cancel') return { flowId: params.flowId, cancelled: true }
   if (method === 'account.test') {
     if (params && params.id === 'acc_broken') {
       const error = new Error('connect failed: getaddrinfo failed')
@@ -787,7 +827,15 @@ async function invoke(path, options = {}) {
   return res.captured
 }
 
-for (const path of ['/api/dsh-mail/ping', '/api/dsh-mail/status', '/api/dsh-mail/accounts/add', '/api/dsh-mail/accounts/test']) {
+for (const path of [
+  '/api/dsh-mail/ping',
+  '/api/dsh-mail/status',
+  '/api/dsh-mail/accounts/add',
+  '/api/dsh-mail/accounts/test',
+  '/api/dsh-mail/oauth/start',
+  '/api/dsh-mail/oauth/status',
+  '/api/dsh-mail/oauth/cancel',
+]) {
   check(routes.has(path), `没有注册路由 ${path}`)
   check(routes.get(path)?.auth === 'required', `路由 ${path} 应声明 auth: 'required'`)
 }
@@ -902,6 +950,69 @@ const badProtocol = await invoke('/api/dsh-mail/accounts/add', {
   }),
 })
 check(badProtocol && badProtocol.status === 400, `非法协议应 400，实际 ${badProtocol && badProtocol.status}`)
+
+// Gmail App Password 预设：可省略服务器地址，自动补齐 imap/smtp.gmail.com 并去除粘贴空格
+const gmailAdd = await invoke('/api/dsh-mail/accounts/add', {
+  method: 'POST',
+  body: JSON.stringify({
+    address: 'alice@gmail.com',
+    provider: 'gmail',
+    authType: 'password',
+    password: 'abcd efgh ijkl mnop',
+  }),
+})
+check(gmailAdd && gmailAdd.status === 200, `Gmail 预设添加应 200，实际 ${gmailAdd && gmailAdd.status}`)
+const gmailRequest = received.filter((request) => request.method === 'account.add').at(-1)
+check(
+  gmailRequest &&
+    gmailRequest.params.provider === 'gmail' &&
+    gmailRequest.params.authType === 'password' &&
+    gmailRequest.params.imapHost === 'imap.gmail.com' &&
+    gmailRequest.params.smtpHost === 'smtp.gmail.com' &&
+    gmailRequest.params.password === 'abcdefghijklmnop',
+  `Gmail 预设应自动补齐服务器并去除应用密码空格，实际 ${JSON.stringify(gmailRequest && gmailRequest.params)}`,
+)
+
+// OAuth 2.0 路由校验：缺 clientId 拒绝；合法启动 / 完成触发一次 idle.start / 取消
+const badOAuth = await invoke('/api/dsh-mail/oauth/start', {
+  method: 'POST',
+  body: JSON.stringify({ provider: 'google' }),
+})
+check(badOAuth && badOAuth.status === 400, `OAuth 缺 clientId 应 400，实际 ${badOAuth && badOAuth.status}`)
+
+const okOAuthStart = await invoke('/api/dsh-mail/oauth/start', {
+  method: 'POST',
+  body: JSON.stringify({ provider: 'gmail', clientId: 'gid-host-1', clientSecret: 'gsec-host-1' }),
+})
+check(okOAuthStart && okOAuthStart.status === 200, `oauth/start 应 200，实际 ${okOAuthStart && okOAuthStart.status}`)
+const oauthStartReq = received.filter((request) => request.method === 'oauth.start').at(-1)
+check(
+  oauthStartReq && oauthStartReq.params.provider === 'google' && oauthStartReq.params.clientId === 'gid-host-1',
+  `oauth.start 应归一化 provider=google 并透传 clientId，实际 ${JSON.stringify(oauthStartReq && oauthStartReq.params)}`,
+)
+
+const idleStartsBeforeOAuth = received.filter((request) => request.method === 'idle.start').length
+const oauthDone1 = await invoke('/api/dsh-mail/oauth/status', {
+  method: 'POST',
+  body: JSON.stringify({ flowId: 'oauth_done_1' }),
+})
+const oauthDone2 = await invoke('/api/dsh-mail/oauth/status', {
+  method: 'POST',
+  body: JSON.stringify({ flowId: 'oauth_done_1' }),
+})
+check(oauthDone1 && oauthDone1.status === 200 && oauthDone2 && oauthDone2.status === 200, 'oauth/status 完成态应 200')
+const idleStartsAfterOAuth = received.filter((request) => request.method === 'idle.start')
+check(
+  idleStartsAfterOAuth.length === idleStartsBeforeOAuth + 1 &&
+    idleStartsAfterOAuth.at(-1)?.params?.accountId === 'acc_gmail_oauth',
+  `oauth/status 首次完成应只触发 1 次 idle.start，实际增量 ${idleStartsAfterOAuth.length - idleStartsBeforeOAuth}`,
+)
+
+const okOAuthCancel = await invoke('/api/dsh-mail/oauth/cancel', {
+  method: 'POST',
+  body: JSON.stringify({ flowId: 'oauth_fake_1' }),
+})
+check(okOAuthCancel && okOAuthCancel.status === 200, `oauth/cancel 应 200，实际 ${okOAuthCancel && okOAuthCancel.status}`)
 
 // Core 活着但调用失败时，错误码必须原样透出（不能一律说成 CORE_DOWN）
 const imapFailure = await invoke('/api/dsh-mail/accounts/test', {

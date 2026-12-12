@@ -6,11 +6,15 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, unlinkSync, 
 import { isAbsolute, join, resolve, sep } from 'node:path'
 import {
   API_PREFIX,
+  GMAIL_DEFAULTS,
   MIN_INTERVAL_MS,
   PORT_DEFAULTS,
   REBASE_MARKER,
   SYNC_TIMEOUT_MS,
+  normalizeAuthType,
+  normalizeOAuthProvider,
   normalizeProtocol,
+  normalizeProvider,
   normalizeSecurity,
   readJsonBody,
   rejectReason,
@@ -47,6 +51,7 @@ export function registerMailRoutes({
   markNotReady,
 }) {
   const { syncTrashFolders, syncSentFolders, syncFolderByName, syncAllAccounts } = syncHelpers
+  const finalizedOAuthFlows = new Set()
 
   /** 将邮箱地址清洗为合法目录名（保留 @ 与 .，仅替换跨平台非法路径字符）。 */
   const sanitizeWorkspaceFolderName = (address, fallbackId = '') => {
@@ -177,7 +182,7 @@ export function registerMailRoutes({
                   ? 404
                   : code === 'BAD_REQUEST'
                     ? 400
-                    : code === 'CREDENTIAL_MISSING'
+                    : code === 'CREDENTIAL_MISSING' || code === 'AUTH_EXPIRED'
                       ? 409
                       : code === 'FORBIDDEN'
                         ? 403
@@ -369,32 +374,103 @@ export function registerMailRoutes({
     route('/accounts', async () => ({ accounts: requireCoreResult(await callCore('account.list'))?.accounts ?? [] }))
 
     route('/accounts/add', async (body) => {
-      const password = requireText(body.password, 'password')
+      const provider = normalizeProvider(body.provider, 'custom')
+      const authType = normalizeAuthType(body.authType, 'password')
+      let password = requireText(body.password, 'password')
+      if (provider === 'gmail' && authType === 'password') {
+        password = password.replace(/\s+/g, '')
+        if (!password) throw new Error('password is required')
+      }
       const address = requireText(body.address, 'address')
       // 用户名默认与邮箱地址相同；服务器要求别的登录名时才单独给
       const username =
         typeof body.username === 'string' && body.username.trim().length > 0 ? body.username.trim() : address
       const protocol = normalizeProtocol(body.protocol)
-      const imapSecurity = normalizeSecurity(body.imapSecurity, 'ssl')
-      const smtpSecurity = normalizeSecurity(body.smtpSecurity, 'ssl')
+      const imapSecurity = normalizeSecurity(body.imapSecurity, provider === 'gmail' ? GMAIL_DEFAULTS.imapSecurity : 'ssl')
+      const smtpSecurity = normalizeSecurity(body.smtpSecurity, provider === 'gmail' ? GMAIL_DEFAULTS.smtpSecurity : 'ssl')
+      const rawImapHost = typeof body.imapHost === 'string' ? body.imapHost.trim() : ''
+      const imapHost = rawImapHost || (provider === 'gmail' ? GMAIL_DEFAULTS.imapHost : requireText(body.imapHost, 'imapHost'))
+      const rawSmtpHost = typeof body.smtpHost === 'string' ? body.smtpHost.trim() : ''
+      const smtpHost = rawSmtpHost || (provider === 'gmail' ? GMAIL_DEFAULTS.smtpHost : '')
       const params = {
         address,
         displayName: typeof body.displayName === 'string' ? body.displayName.trim() : '',
         protocol,
-        imapHost: requireText(body.imapHost, 'imapHost'),
+        provider,
+        authType,
+        imapHost,
         imapPort: requirePort(body.imapPort, 'imapPort', PORT_DEFAULTS[protocol][imapSecurity]),
         imapSecurity,
         username,
         password,
-        smtpHost: typeof body.smtpHost === 'string' ? body.smtpHost.trim() : '',
+        smtpHost,
         smtpPort: requirePort(body.smtpPort, 'smtpPort', PORT_DEFAULTS.smtp[smtpSecurity]),
         smtpSecurity,
+      }
+      if (body.oauthConfig !== undefined && body.oauthConfig !== null) {
+        if (typeof body.oauthConfig !== 'object' || Array.isArray(body.oauthConfig)) {
+          throw new Error('oauthConfig must be an object')
+        }
+        params.oauthConfig = body.oauthConfig
       }
       const result = await callCore('account.add', params)
       const created = requireCoreResult(result)
       const folderName = sanitizeWorkspaceFolderName(address, created?.id || '')
       ensureDirSafe(join(mailWorkspacePath(), folderName))
       return created
+    })
+
+    // ---- OAuth 2.0 浏览器 PKCE 授权（Gmail / Microsoft）--------------------
+    route('/oauth/start', async (body) => {
+      const accountId = typeof body.accountId === 'string' ? body.accountId.trim() : ''
+      const rawProvider = typeof body.provider === 'string' ? body.provider.trim() : ''
+      const clientId = typeof body.clientId === 'string' ? body.clientId.trim() : ''
+      if (!accountId && !rawProvider) throw new Error('provider is required')
+      if (!accountId && !clientId) throw new Error('clientId is required')
+      const params = {}
+      if (rawProvider) params.provider = normalizeOAuthProvider(rawProvider)
+      if (clientId) params.clientId = clientId
+      if (typeof body.clientSecret === 'string' && body.clientSecret.trim()) params.clientSecret = body.clientSecret.trim()
+      if (typeof body.tenantId === 'string' && body.tenantId.trim()) params.tenantId = body.tenantId.trim()
+      if (accountId) params.accountId = accountId
+      if (typeof body.loginHint === 'string' && body.loginHint.trim()) params.loginHint = body.loginHint.trim()
+      if (typeof body.displayName === 'string' && body.displayName.trim()) params.displayName = body.displayName.trim()
+      if (body.timeoutSeconds !== undefined && body.timeoutSeconds !== null && body.timeoutSeconds !== '') {
+        const timeoutSeconds = Number(body.timeoutSeconds)
+        if (!Number.isInteger(timeoutSeconds) || timeoutSeconds < 10 || timeoutSeconds > 900) {
+          throw new Error('timeoutSeconds must be an integer between 10 and 900')
+        }
+        params.timeoutSeconds = timeoutSeconds
+      }
+      return requireCoreResult(await callCore('oauth.start', params))
+    })
+
+    route('/oauth/status', async (body) => {
+      const flowId = requireText(body.flowId, 'flowId')
+      const status = requireCoreResult(await callCore('oauth.status', { flowId }))
+      if (status?.status === 'completed' && status?.result?.accountId && !finalizedOAuthFlows.has(flowId)) {
+        finalizedOAuthFlows.add(flowId)
+        const folderName = sanitizeWorkspaceFolderName(status.result.address || '', status.result.accountId)
+        ensureDirSafe(join(mailWorkspacePath(), folderName))
+        if (!status.result.protocol || status.result.protocol === 'imap') {
+          try {
+            await callCore('idle.start', { accountId: status.result.accountId })
+          } catch (error) {
+            log(`oauth idle start skipped: ${error?.message ?? error}`)
+          }
+        }
+        broadcastSse?.('mail', {
+          event: 'account.oauth.completed',
+          accountId: status.result.accountId,
+          reauthorized: Boolean(status.result.reauthorized),
+        })
+      }
+      return status
+    })
+
+    route('/oauth/cancel', async (body) => {
+      const flowId = requireText(body.flowId, 'flowId')
+      return requireCoreResult(await callCore('oauth.cancel', { flowId }))
     })
 
     route('/accounts/remove', async (body) => {

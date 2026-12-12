@@ -701,6 +701,46 @@ window.__ModuleLoader__.load({
         accountTestOk: '连接成功，文件夹数',
         accountTestFailed: '连接失败',
         accountNoCredential: '无凭据',
+        accountPresetLabel: '服务商预设',
+        accountPresetCustom: '自定义 IMAP / POP3',
+        accountPresetGmail: 'Gmail',
+        accountPresetMicrosoft: 'Microsoft 365 / Exchange',
+        accountGmailAuthModeLabel: 'Gmail 登录方式',
+        accountGmailModeAppPassword: '应用专用密码（推荐·免配置）',
+        accountGmailModeOAuth: 'OAuth 2.0（浏览器授权）',
+        accountGmailAppPasswordLabel: '16 位应用专用密码',
+        accountGmailAppPasswordPlaceholder: 'xxxx xxxx xxxx xxxx（自动去除空格）',
+        accountGmailAppPasswordGuide: '开启 Google 两步验证后，在 Google 账号「安全性 → 应用专用密码」中生成 16 位密码并粘贴即可，空格会自动去除。',
+        accountGmailServerPresetSummary: '已自动填入 Gmail 服务器：imap.gmail.com:993 (SSL) · smtp.gmail.com:465 (SSL)',
+        accountShowAdvancedServer: '展开高级服务器设置',
+        accountHideAdvancedServer: '收起高级服务器设置',
+        accountOAuthClientId: 'Google Client ID',
+        accountOAuthClientIdPlaceholder: '例如 1234567890-xxxx.apps.googleusercontent.com',
+        accountOAuthClientSecret: 'Google Client Secret（桌面应用必填）',
+        accountOAuthClientSecretPlaceholder: 'GOCSPX-...',
+        accountOAuthClientSecretReusePlaceholder: '留空则复用已保存的 Client Secret',
+        accountOAuthLoginHint: 'Gmail 地址（可选，用于预填登录页）',
+        accountOAuthGoogleGuide: '在 Google Cloud Console 创建「桌面应用（Desktop app）」OAuth 客户端后填入 Client ID 与 Client Secret。Client ID 会记住在本机浏览器中以便复用，密钥由 Mail Core 用 DPAPI 加密存储。',
+        accountOAuthGoogleSignIn: '使用 Google 登录',
+        accountOAuthStarting: '正在启动授权…',
+        accountOAuthWaiting: '请在浏览器中完成 Google 授权，完成后此处会自动保存账号…',
+        accountOAuthOpenPage: '打开授权页',
+        accountOAuthCopyLink: '复制链接',
+        accountOAuthCopied: '授权链接已复制',
+        accountOAuthCancel: '取消授权',
+        accountOAuthCancelled: '已取消授权',
+        accountOAuthCompleted: 'OAuth 授权成功，账号已保存',
+        accountOAuthReauthCompleted: '重新授权成功，连接已刷新',
+        accountOAuthClientIdRequired: '请先填写 Google Client ID',
+        accountReauthorize: '重新授权',
+        accountReauthorizeStart: '打开浏览器重新授权',
+        accountReauthorizeHint: '将通过浏览器重新完成 OAuth 2.0 授权并刷新本地加密令牌；Client Secret 留空时默认复用上次保存的值。',
+        accountBadgeGmailOAuth: 'Gmail · OAuth 2.0',
+        accountBadgeGmailAppPassword: 'Gmail · 应用专用密码',
+        accountBadgeMicrosoftOAuth: 'Microsoft 365 · OAuth 2.0',
+        accountBadgeOAuth: 'OAuth 2.0',
+        accountMicrosoftComingSoonTitle: 'Microsoft 365 / Exchange Online（即将开放）',
+        accountMicrosoftComingSoonBody: 'Microsoft Graph OAuth 2.0 后端与收发同步将在后续更新中上线，届时支持填写 Entra ID Client ID 一键登录工作/个人 Outlook 邮箱。',
         securitySsl: 'SSL',
         securityStarttls: 'STARTTLS',
         securityNone: '不加密',
@@ -1418,6 +1458,46 @@ window.__ModuleLoader__.load({
         accountTestOk: 'Connected, folders',
         accountTestFailed: 'Connection failed',
         accountNoCredential: 'no credential',
+        accountPresetLabel: 'Provider preset',
+        accountPresetCustom: 'Custom IMAP / POP3',
+        accountPresetGmail: 'Gmail',
+        accountPresetMicrosoft: 'Microsoft 365 / Exchange',
+        accountGmailAuthModeLabel: 'Gmail sign-in method',
+        accountGmailModeAppPassword: 'App Password (Recommended · Zero setup)',
+        accountGmailModeOAuth: 'OAuth 2.0 (Browser sign-in)',
+        accountGmailAppPasswordLabel: '16-character App Password',
+        accountGmailAppPasswordPlaceholder: 'xxxx xxxx xxxx xxxx (spaces stripped automatically)',
+        accountGmailAppPasswordGuide: 'Enable 2-Step Verification in your Google Account, then generate a 16-character password under Security -> App passwords. Pasted spaces are stripped automatically.',
+        accountGmailServerPresetSummary: 'Gmail servers pre-filled: imap.gmail.com:993 (SSL) · smtp.gmail.com:465 (SSL)',
+        accountShowAdvancedServer: 'Show advanced server settings',
+        accountHideAdvancedServer: 'Hide advanced server settings',
+        accountOAuthClientId: 'Google Client ID',
+        accountOAuthClientIdPlaceholder: 'e.g. 1234567890-xxxx.apps.googleusercontent.com',
+        accountOAuthClientSecret: 'Google Client Secret (required for Desktop app)',
+        accountOAuthClientSecretPlaceholder: 'GOCSPX-...',
+        accountOAuthClientSecretReusePlaceholder: 'Leave blank to reuse saved Client Secret',
+        accountOAuthLoginHint: 'Gmail address (optional login hint)',
+        accountOAuthGoogleGuide: 'Create a Desktop app OAuth client in Google Cloud Console and paste your Client ID and Client Secret. Client ID is remembered locally for convenience; tokens and secret are DPAPI-encrypted by Mail Core.',
+        accountOAuthGoogleSignIn: 'Sign in with Google',
+        accountOAuthStarting: 'Starting authorization…',
+        accountOAuthWaiting: 'Finish signing in with Google in your browser. This account will be saved automatically once approved…',
+        accountOAuthOpenPage: 'Open sign-in page',
+        accountOAuthCopyLink: 'Copy link',
+        accountOAuthCopied: 'Authorization link copied',
+        accountOAuthCancel: 'Cancel authorization',
+        accountOAuthCancelled: 'Authorization cancelled',
+        accountOAuthCompleted: 'OAuth authorization complete; account saved',
+        accountOAuthReauthCompleted: 'Re-authorization complete; connection refreshed',
+        accountOAuthClientIdRequired: 'Please enter a Google Client ID first',
+        accountReauthorize: 'Re-authorize',
+        accountReauthorizeStart: 'Open browser to re-authorize',
+        accountReauthorizeHint: 'Complete OAuth 2.0 sign-in in your browser to refresh the encrypted token bundle. Leave Client Secret blank to reuse the stored secret.',
+        accountBadgeGmailOAuth: 'Gmail · OAuth 2.0',
+        accountBadgeGmailAppPassword: 'Gmail · App Password',
+        accountBadgeMicrosoftOAuth: 'Microsoft 365 · OAuth 2.0',
+        accountBadgeOAuth: 'OAuth 2.0',
+        accountMicrosoftComingSoonTitle: 'Microsoft 365 / Exchange Online (Coming soon)',
+        accountMicrosoftComingSoonBody: 'Microsoft Graph OAuth 2.0 sync and sending are arriving in the next update, supporting Entra ID Client ID sign-in for Microsoft 365 and Outlook.com.',
         securitySsl: 'SSL',
         securityStarttls: 'STARTTLS',
         securityNone: 'None',
@@ -2411,6 +2491,51 @@ window.__ModuleLoader__.load({
         borderTop: '0.5px dashed var(--dsw-alias-border-l2)',
       },
       accountNote: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)' },
+      providerTabs: {
+        display: 'flex',
+        flexWrap: 'wrap',
+        gap: 6,
+      },
+      providerTab: {
+        padding: '6px 12px',
+        borderRadius: 999,
+        border: '0.5px solid var(--dsw-alias-border-l2)',
+        background: 'var(--dsw-alias-bg-base)',
+        color: 'var(--dsw-alias-label-secondary)',
+        fontSize: 12,
+        fontWeight: 500,
+        cursor: 'pointer',
+      },
+      providerTabActive: {
+        padding: '6px 12px',
+        borderRadius: 999,
+        border: '0.5px solid var(--dsw-alias-state-info-primary)',
+        background: 'var(--dsw-alias-state-info-secondary)',
+        color: 'var(--dsw-alias-state-info-primary)',
+        fontSize: 12,
+        fontWeight: 600,
+        cursor: 'pointer',
+      },
+      providerBadge: {
+        display: 'inline-flex',
+        alignItems: 'center',
+        padding: '1px 7px',
+        borderRadius: 999,
+        fontSize: 11,
+        fontWeight: 500,
+        border: '0.5px solid var(--dsw-alias-border-l2)',
+        background: 'var(--dsw-alias-bg-layer-2)',
+        color: 'var(--dsw-alias-label-secondary)',
+      },
+      oauthBox: {
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 8,
+        padding: '10px 12px',
+        borderRadius: 10,
+        border: '0.5px solid var(--dsw-alias-border-l2)',
+        background: 'var(--dsw-alias-bg-layer-2)',
+      },
       signaturePreview: {
         width: '100%',
         height: 170,
@@ -8441,6 +8566,7 @@ window.__ModuleLoader__.load({
 
       const customFolders = normalized.filter((folder) => {
         if (systemNames.has(folder.name)) return false
+        if (folderHasFlag(folder, '\\noselect')) return false
         if (folderHasFlag(folder, '\\all') || ALL_MAIL_FOLDER_RE.test(folder.name)) return false
         return true
       })
@@ -15813,17 +15939,127 @@ window.__ModuleLoader__.load({
     }
 
     // ---- 设置 --------------------------------------------------------------
+    const OAUTH_GOOGLE_CLIENT_ID_KEY = 'dsh-mail:oauthGoogleClientId'
+
+    function readStoredOAuthValue(key) {
+      try {
+        if (typeof localStorage !== 'undefined' && typeof localStorage.getItem === 'function') {
+          return String(localStorage.getItem(key) || '').trim()
+        }
+      } catch {
+        // SSR 或受限环境下忽略
+      }
+      return ''
+    }
+
+    function writeStoredOAuthValue(key, value) {
+      try {
+        if (typeof localStorage !== 'undefined' && typeof localStorage.setItem === 'function') {
+          const cleaned = String(value || '').trim()
+          if (cleaned) localStorage.setItem(key, cleaned)
+        }
+      } catch {
+        // 写不进去不影响流程
+      }
+    }
+
+    function openExternalAuthUrl(url) {
+      try {
+        if (typeof window !== 'undefined' && typeof window.open === 'function') {
+          window.open(url, '_blank', 'noopener,noreferrer')
+        }
+      } catch {
+        // 弹窗被拦截时用户可点击手动链接
+      }
+    }
+
+    async function copyTextSafe(text) {
+      try {
+        if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          await navigator.clipboard.writeText(String(text || ''))
+          return true
+        }
+      } catch {
+        // 忽略剪贴板权限错误
+      }
+      return false
+    }
+
+    function accountProviderBadge(account, t) {
+      const provider = String((account && account.provider) || 'custom').toLowerCase()
+      const authType = String((account && account.authType) || 'password').toLowerCase()
+      if (provider === 'gmail') {
+        return authType === 'oauth2' ? t('accountBadgeGmailOAuth') : t('accountBadgeGmailAppPassword')
+      }
+      if (provider === 'microsoft') {
+        return t('accountBadgeMicrosoftOAuth')
+      }
+      if (authType === 'oauth2') {
+        return t('accountBadgeOAuth')
+      }
+      return ''
+    }
+
     function AccountRow({ t, account, onChanged }) {
+      const isOAuth = String(account.authType || 'password').toLowerCase() === 'oauth2'
+      const isGmail = String(account.provider || 'custom').toLowerCase() === 'gmail'
+      const oauthCfg = (account.oauthConfig && typeof account.oauthConfig === 'object') ? account.oauthConfig : {}
+      const oauthProvider = String(oauthCfg.provider || (isGmail ? 'google' : account.provider || 'google')).toLowerCase()
+      const badgeText = accountProviderBadge(account, t)
+
       const [busy, setBusy] = React.useState(null)
       const [note, setNote] = React.useState(null)
       const [editing, setEditing] = React.useState(false)
       const [password, setPassword] = React.useState('')
+      const [reauthOpen, setReauthOpen] = React.useState(false)
+      const [reauthClientId, setReauthClientId] = React.useState(
+        () => String(oauthCfg.clientId || '') || (oauthProvider === 'google' ? readStoredOAuthValue(OAUTH_GOOGLE_CLIENT_ID_KEY) : ''),
+      )
+      const [reauthClientSecret, setReauthClientSecret] = React.useState('')
+      const [reauthFlow, setReauthFlow] = React.useState(null)
+      const [reauthCopied, setReauthCopied] = React.useState(false)
       const [signing, setSigning] = React.useState(false)
       const [signature, setSignature] = React.useState(account.signatureHtml || '')
       const [preview, setPreview] = React.useState(false)
       const [previewImages, setPreviewImages] = React.useState({})
       const [imageCid, setImageCid] = React.useState('')
       const fileRef = React.useRef(null)
+
+      React.useEffect(() => {
+        if (!reauthFlow || reauthFlow.status !== 'pending') return undefined
+        let cancelled = false
+        const timer = setInterval(async () => {
+          try {
+            const next = await call('/oauth/status', { flowId: reauthFlow.flowId })
+            if (cancelled || !next) return
+            setReauthFlow(next)
+            if (next.status === 'completed') {
+              setBusy(null)
+              setReauthOpen(false)
+              setReauthClientSecret('')
+              setReauthFlow(null)
+              setNote(t('accountOAuthReauthCompleted'))
+              if (onChanged) onChanged()
+            } else if (next.status === 'error') {
+              setBusy(null)
+              setNote(`${t('accountFailed')}: ${next.error || 'OAuth error'}`)
+            } else if (next.status === 'cancelled') {
+              setBusy(null)
+              setNote(t('accountOAuthCancelled'))
+            }
+          } catch (error) {
+            if (!cancelled) {
+              setBusy(null)
+              setReauthFlow(null)
+              setNote(error.message)
+            }
+          }
+        }, 1500)
+        return () => {
+          cancelled = true
+          clearInterval(timer)
+        }
+      }, [reauthFlow && reauthFlow.flowId, reauthFlow && reauthFlow.status])
 
       React.useEffect(() => {
         if (!preview || typeof fetch !== 'function' || typeof FileReader === 'undefined') return undefined
@@ -15857,11 +16093,12 @@ window.__ModuleLoader__.load({
       }, [preview, signature])
 
       const savePassword = async () => {
-        if (!password.trim() || busy !== null) return
+        const cleaned = isGmail ? password.replace(/\s+/g, '') : password
+        if (!cleaned.trim() || busy !== null) return
         setBusy('password')
         setNote(null)
         try {
-          await call('/accounts/password', { id: account.id, password })
+          await call('/accounts/password', { id: account.id, password: cleaned })
           setPassword('')
           setEditing(false)
           setNote(t('accountPasswordSaved'))
@@ -15871,6 +16108,49 @@ window.__ModuleLoader__.load({
         } finally {
           setBusy(null)
         }
+      }
+
+      const startReauth = async () => {
+        if (busy !== null) return
+        const trimmedClientId = reauthClientId.trim() || String(oauthCfg.clientId || '').trim()
+        if (!trimmedClientId) {
+          setNote(t('accountOAuthClientIdRequired'))
+          return
+        }
+        setBusy('reauth')
+        setNote(null)
+        setReauthCopied(false)
+        try {
+          if (oauthProvider === 'google') writeStoredOAuthValue(OAUTH_GOOGLE_CLIENT_ID_KEY, trimmedClientId)
+          const payload = {
+            accountId: account.id,
+            provider: oauthProvider,
+            clientId: trimmedClientId,
+            loginHint: account.address || '',
+          }
+          if (reauthClientSecret.trim()) payload.clientSecret = reauthClientSecret.trim()
+          if (oauthCfg.tenantId) payload.tenantId = oauthCfg.tenantId
+          const flow = await call('/oauth/start', payload)
+          setReauthFlow(flow)
+          if (flow && flow.authUrl) openExternalAuthUrl(flow.authUrl)
+        } catch (error) {
+          setBusy(null)
+          setNote(error.message)
+        }
+      }
+
+      const cancelReauth = async () => {
+        const flowId = reauthFlow && reauthFlow.flowId
+        setReauthFlow(null)
+        setBusy(null)
+        if (flowId) {
+          try {
+            await call('/oauth/cancel', { flowId })
+          } catch {
+            // 忽略取消时的竞态错误
+          }
+        }
+        setNote(t('accountOAuthCancelled'))
       }
 
       /** 选本地图片 → 上传到 Core → 往签名里插 <img src="cid:..."> */
@@ -15953,7 +16233,14 @@ window.__ModuleLoader__.load({
           h(
             'div',
             { style: styles.accountIdentity },
-            h('div', { style: styles.accountName }, account.displayName || account.address),
+            h(
+              'div',
+              { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
+              h('div', { style: styles.accountName }, account.displayName || account.address),
+              badgeText
+                ? h('span', { style: styles.providerBadge, 'data-account-provider-badge': 'true' }, badgeText)
+                : null,
+            ),
             account.displayName ? h('div', { style: styles.muted }, account.address) : null,
             h(
               'div',
@@ -15970,19 +16257,34 @@ window.__ModuleLoader__.load({
               { type: 'button', style: styles.btnSmall, disabled: busy !== null, onClick: test },
               busy === 'test' ? t('accountTesting') : t('accountTest'),
             ),
-            h(
-              'button',
-              {
-                type: 'button',
-                style: styles.btnSmall,
-                disabled: busy !== null,
-                onClick: () => {
-                  setEditing((prev) => !prev)
-                  setPassword('')
-                },
-              },
-              t('accountPassword'),
-            ),
+            isOAuth
+              ? h(
+                  'button',
+                  {
+                    type: 'button',
+                    style: styles.btnSmall,
+                    'data-account-reauth': 'true',
+                    disabled: busy !== null && busy !== 'reauth',
+                    onClick: () => {
+                      setReauthOpen((prev) => !prev)
+                      setReauthClientSecret('')
+                    },
+                  },
+                  t('accountReauthorize'),
+                )
+              : h(
+                  'button',
+                  {
+                    type: 'button',
+                    style: styles.btnSmall,
+                    disabled: busy !== null,
+                    onClick: () => {
+                      setEditing((prev) => !prev)
+                      setPassword('')
+                    },
+                  },
+                  t('accountPassword'),
+                ),
             h(
               'button',
               {
@@ -16003,14 +16305,14 @@ window.__ModuleLoader__.load({
             ),
           ),
         ),
-        editing
+        !isOAuth && editing
           ? h(
               'div',
               { style: styles.accountPasswordRow },
               h('input', {
                 type: 'password',
                 value: password,
-                placeholder: t('accountPasswordPlaceholder'),
+                placeholder: isGmail ? t('accountGmailAppPasswordPlaceholder') : t('accountPasswordPlaceholder'),
                 onChange: (event) => setPassword(event.target.value),
                 style: { ...styles.textInput, flex: 1, minWidth: 0 },
               }),
@@ -16020,6 +16322,83 @@ window.__ModuleLoader__.load({
                 busy === 'password' ? t('saving') : t('save'),
               ),
               h('button', { type: 'button', style: styles.btnSmall, onClick: () => setEditing(false) }, t('cancel')),
+            )
+          : null,
+        isOAuth && reauthOpen
+          ? h(
+              'div',
+              { style: styles.oauthBox },
+              h('p', { style: { ...styles.muted, margin: 0 } }, t('accountReauthorizeHint')),
+              h(
+                'div',
+                { style: styles.formGrid },
+                h(
+                  'label',
+                  { style: styles.field },
+                  h('span', { style: styles.label }, t('accountOAuthClientId')),
+                  h('input', {
+                    style: styles.textInput,
+                    value: reauthClientId,
+                    placeholder: t('accountOAuthClientIdPlaceholder'),
+                    onChange: (event) => setReauthClientId(event.target.value),
+                  }),
+                ),
+                h(
+                  'label',
+                  { style: styles.field },
+                  h('span', { style: styles.label }, t('accountOAuthClientSecret')),
+                  h('input', {
+                    type: 'password',
+                    style: styles.textInput,
+                    value: reauthClientSecret,
+                    placeholder: t('accountOAuthClientSecretReusePlaceholder'),
+                    autoComplete: 'off',
+                    onChange: (event) => setReauthClientSecret(event.target.value),
+                  }),
+                ),
+              ),
+              reauthFlow && reauthFlow.status === 'pending'
+                ? h(
+                    'div',
+                    { style: { display: 'flex', flexDirection: 'column', gap: 6 } },
+                    h('p', { style: { ...styles.muted, margin: 0 } }, t('accountOAuthWaiting')),
+                    h(
+                      'div',
+                      { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
+                      h(
+                        'a',
+                        {
+                          href: reauthFlow.authUrl,
+                          target: '_blank',
+                          rel: 'noopener noreferrer',
+                          style: { ...styles.btnSmall, textDecoration: 'none' },
+                        },
+                        t('accountOAuthOpenPage'),
+                      ),
+                      h(
+                        'button',
+                        {
+                          type: 'button',
+                          style: styles.btnSmall,
+                          onClick: async () => {
+                            if (await copyTextSafe(reauthFlow.authUrl)) setReauthCopied(true)
+                          },
+                        },
+                        reauthCopied ? t('accountOAuthCopied') : t('accountOAuthCopyLink'),
+                      ),
+                      h('button', { type: 'button', style: styles.btnSmall, onClick: cancelReauth }, t('accountOAuthCancel')),
+                    ),
+                  )
+                : h(
+                    'div',
+                    { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
+                    h(
+                      'button',
+                      { type: 'button', style: styles.btn, disabled: busy !== null, onClick: startReauth },
+                      busy === 'reauth' ? t('accountOAuthStarting') : t('accountReauthorizeStart'),
+                    ),
+                    h('button', { type: 'button', style: styles.btnSmall, onClick: () => setReauthOpen(false) }, t('cancel')),
+                  ),
             )
           : null,
         signing
@@ -16114,26 +16493,109 @@ window.__ModuleLoader__.load({
       return Object.values(portTable(channel)).includes(String(value ?? '').trim())
     }
 
-    function AccountForm({ t, onSaved }) {
-      const blank = {
-        address: '',
-        displayName: '',
-        protocol: 'imap',
-        imapHost: '',
-        imapPort: defaultPort('imap', 'ssl'),
-        imapSecurity: 'ssl',
-        username: '',
-        password: '',
-        smtpHost: '',
-        smtpPort: defaultPort('smtp', 'ssl'),
-        smtpSecurity: 'ssl',
-      }
-      const [draft, setDraft] = React.useState(blank)
+    function AccountForm({ t, onSaved, initialPreset = 'custom', initialGmailAuthMode = 'app_password' }) {
+      const makeBlank = (targetPreset = 'custom') =>
+        targetPreset === 'gmail'
+          ? {
+              address: '',
+              displayName: '',
+              protocol: 'imap',
+              imapHost: 'imap.gmail.com',
+              imapPort: '993',
+              imapSecurity: 'ssl',
+              username: '',
+              password: '',
+              smtpHost: 'smtp.gmail.com',
+              smtpPort: '465',
+              smtpSecurity: 'ssl',
+            }
+          : {
+              address: '',
+              displayName: '',
+              protocol: 'imap',
+              imapHost: '',
+              imapPort: defaultPort('imap', 'ssl'),
+              imapSecurity: 'ssl',
+              username: '',
+              password: '',
+              smtpHost: '',
+              smtpPort: defaultPort('smtp', 'ssl'),
+              smtpSecurity: 'ssl',
+            }
+
+      const [preset, setPreset] = React.useState(
+        ['custom', 'gmail', 'microsoft'].includes(initialPreset) ? initialPreset : 'custom',
+      )
+      const [gmailAuthMode, setGmailAuthMode] = React.useState(
+        initialGmailAuthMode === 'oauth2' ? 'oauth2' : 'app_password',
+      )
+      const [showAdvanced, setShowAdvanced] = React.useState(false)
+      const [draft, setDraft] = React.useState(() => makeBlank(initialPreset))
+      const [oauthClientId, setOauthClientId] = React.useState(() => readStoredOAuthValue(OAUTH_GOOGLE_CLIENT_ID_KEY))
+      const [oauthClientSecret, setOauthClientSecret] = React.useState('')
+      const [oauthDisplayName, setOauthDisplayName] = React.useState('')
+      const [oauthLoginHint, setOauthLoginHint] = React.useState('')
+      const [oauthFlow, setOauthFlow] = React.useState(null)
+      const [oauthCopied, setOauthCopied] = React.useState(false)
       const [busy, setBusy] = React.useState(false)
       const [error, setError] = React.useState(null)
-      const [saved, setSaved] = React.useState(false)
+      const [savedNote, setSavedNote] = React.useState(null)
       // 用户名默认跟随邮箱地址；用户自己改过之后就不再覆盖
       const usernameTouched = React.useRef(false)
+
+      React.useEffect(() => {
+        if (!oauthFlow || oauthFlow.status !== 'pending') return undefined
+        let cancelled = false
+        const timer = setInterval(async () => {
+          try {
+            const next = await call('/oauth/status', { flowId: oauthFlow.flowId })
+            if (cancelled || !next) return
+            setOauthFlow(next)
+            if (next.status === 'completed') {
+              setBusy(false)
+              setOauthClientSecret('')
+              setOauthDisplayName('')
+              setOauthLoginHint('')
+              setOauthFlow(null)
+              setSavedNote(t('accountOAuthCompleted'))
+              if (onSaved) onSaved()
+            } else if (next.status === 'error') {
+              setBusy(false)
+              setError(next.error || 'OAuth error')
+            } else if (next.status === 'cancelled') {
+              setBusy(false)
+              setSavedNote(t('accountOAuthCancelled'))
+            }
+          } catch (e) {
+            if (!cancelled) {
+              setBusy(false)
+              setOauthFlow(null)
+              setError(e.message)
+            }
+          }
+        }, 1500)
+        return () => {
+          cancelled = true
+          clearInterval(timer)
+        }
+      }, [oauthFlow && oauthFlow.flowId, oauthFlow && oauthFlow.status])
+
+      const selectPreset = (nextPreset) => {
+        if (nextPreset === preset) return
+        setPreset(nextPreset)
+        setError(null)
+        setSavedNote(null)
+        setShowAdvanced(false)
+        setDraft((prev) => {
+          const base = makeBlank(nextPreset)
+          return {
+            ...base,
+            address: prev.address,
+            displayName: prev.displayName,
+            username: usernameTouched.current ? prev.username : prev.address,
+          }
+        })
+      }
 
       const update = (key) => (event) => {
         const value = event.target.value
@@ -16158,25 +16620,79 @@ window.__ModuleLoader__.load({
 
       const submit = async (event) => {
         event.preventDefault()
+        if (preset === 'gmail' && gmailAuthMode === 'oauth2') {
+          await startGoogleOAuth()
+          return
+        }
+        if (preset === 'microsoft') return
         setBusy(true)
         setError(null)
-        setSaved(false)
+        setSavedNote(null)
         try {
+          const isGmail = preset === 'gmail'
+          const cleanedPassword = isGmail ? draft.password.replace(/\s+/g, '') : draft.password
           await call('/accounts/add', {
             ...draft,
+            provider: isGmail ? 'gmail' : 'custom',
+            authType: 'password',
+            imapHost: isGmail ? draft.imapHost.trim() || 'imap.gmail.com' : draft.imapHost.trim(),
+            smtpHost: isGmail ? draft.smtpHost.trim() || 'smtp.gmail.com' : draft.smtpHost.trim(),
             username: draft.username.trim() || draft.address.trim(),
+            password: cleanedPassword,
             imapPort: Number(draft.imapPort),
             smtpPort: Number(draft.smtpPort),
           })
-          setDraft(blank)
+          setDraft(makeBlank(preset))
           usernameTouched.current = false
-          setSaved(true)
+          setSavedNote(t('accountSaved'))
           if (onSaved) onSaved()
         } catch (e) {
           setError(e.message)
         } finally {
           setBusy(false)
         }
+      }
+
+      const startGoogleOAuth = async () => {
+        const trimmedClientId = oauthClientId.trim()
+        if (!trimmedClientId) {
+          setError(t('accountOAuthClientIdRequired'))
+          return
+        }
+        setBusy(true)
+        setError(null)
+        setSavedNote(null)
+        setOauthCopied(false)
+        try {
+          writeStoredOAuthValue(OAUTH_GOOGLE_CLIENT_ID_KEY, trimmedClientId)
+          const payload = {
+            provider: 'google',
+            clientId: trimmedClientId,
+          }
+          if (oauthClientSecret.trim()) payload.clientSecret = oauthClientSecret.trim()
+          if (oauthDisplayName.trim()) payload.displayName = oauthDisplayName.trim()
+          if (oauthLoginHint.trim()) payload.loginHint = oauthLoginHint.trim()
+          const flow = await call('/oauth/start', payload)
+          setOauthFlow(flow)
+          if (flow && flow.authUrl) openExternalAuthUrl(flow.authUrl)
+        } catch (e) {
+          setBusy(false)
+          setError(e.message)
+        }
+      }
+
+      const cancelGoogleOAuth = async () => {
+        const flowId = oauthFlow && oauthFlow.flowId
+        setOauthFlow(null)
+        setBusy(false)
+        if (flowId) {
+          try {
+            await call('/oauth/cancel', { flowId })
+          } catch {
+            // 忽略取消竞态错误
+          }
+        }
+        setSavedNote(t('accountOAuthCancelled'))
       }
 
       const field = (labelKey, key, extra) =>
@@ -16205,46 +16721,273 @@ window.__ModuleLoader__.load({
         ['none', 'securityNone'],
       ]
 
+      const PRESET_OPTIONS = [
+        ['custom', 'accountPresetCustom'],
+        ['gmail', 'accountPresetGmail'],
+        ['microsoft', 'accountPresetMicrosoft'],
+      ]
+
       return h(
         'form',
-        { style: { marginTop: 4, display: 'flex', flexDirection: 'column', gap: 12 }, onSubmit: submit },
+        {
+          style: { marginTop: 4, display: 'flex', flexDirection: 'column', gap: 12 },
+          'data-account-preset': preset,
+          onSubmit: submit,
+        },
         h('p', { style: { ...styles.sectionTitle, margin: 0 } }, t('accountAdd')),
         h(
           'div',
-          { style: styles.formGrid },
-          field('accountAddress', 'address', { type: 'email', required: true, autoComplete: 'off' }),
-          field('accountDisplayName', 'displayName', { autoComplete: 'off' }),
-          selectField('protocolLabel', 'protocol', [
-            ['imap', 'protocolImap'],
-            ['pop3', 'protocolPop3'],
-          ]),
-          field(draft.protocol === 'pop3' ? 'accountHostPop3' : 'accountHostImap', 'imapHost', {
-            required: true,
-            placeholder: draft.protocol === 'pop3' ? 'pop3.example.com' : 'imap.example.com',
-          }),
-          field('accountImapPort', 'imapPort', { type: 'number', min: 1, max: 65535 }),
-          selectField('accountSecurity', 'imapSecurity', SECURITY_OPTIONS),
-          field('accountUsername', 'username', { autoComplete: 'off', placeholder: 'me@example.com' }),
-          field('accountPasswordField', 'password', { type: 'password', required: true, autoComplete: 'new-password' }),
+          { style: styles.providerTabs, role: 'tablist', 'aria-label': t('accountPresetLabel') },
+          PRESET_OPTIONS.map(([id, labelKey]) =>
+            h(
+              'button',
+              {
+                key: id,
+                type: 'button',
+                role: 'tab',
+                'aria-selected': preset === id ? 'true' : 'false',
+                'data-preset-tab': id,
+                style: preset === id ? styles.providerTabActive : styles.providerTab,
+                onClick: () => selectPreset(id),
+              },
+              t(labelKey),
+            ),
+          ),
         ),
-        h('p', { style: { ...styles.muted, margin: 0 } }, t('usernameHint')),
-        h('p', { style: { ...styles.muted, margin: 0 } }, t('passwordHint')),
-        h('p', { style: styles.formSubhead }, t('smtpSection')),
-        h(
-          'div',
-          { style: styles.formGrid },
-          field('smtpHost', 'smtpHost', { placeholder: 'smtp.example.com', autoComplete: 'off' }),
-          field('smtpPort', 'smtpPort', { type: 'number', min: 1, max: 65535 }),
-          selectField('smtpSecurity', 'smtpSecurity', SECURITY_OPTIONS),
-        ),
-        h('p', { style: styles.formHint }, t('smtpOptionalHint')),
+        preset === 'gmail'
+          ? h(
+              React.Fragment,
+              null,
+              h(
+                'div',
+                { style: styles.providerTabs, role: 'radiogroup', 'aria-label': t('accountGmailAuthModeLabel') },
+                [
+                  ['app_password', 'accountGmailModeAppPassword'],
+                  ['oauth2', 'accountGmailModeOAuth'],
+                ].map(([mode, labelKey]) =>
+                  h(
+                    'button',
+                    {
+                      key: mode,
+                      type: 'button',
+                      'data-gmail-auth-mode': mode,
+                      'aria-pressed': gmailAuthMode === mode ? 'true' : 'false',
+                      style: gmailAuthMode === mode ? styles.providerTabActive : styles.providerTab,
+                      onClick: () => {
+                        setGmailAuthMode(mode)
+                        setError(null)
+                        setSavedNote(null)
+                      },
+                    },
+                    t(labelKey),
+                  ),
+                ),
+              ),
+              gmailAuthMode === 'app_password'
+                ? h(
+                    React.Fragment,
+                    null,
+                    h(
+                      'div',
+                      { style: styles.formGrid },
+                      field('accountAddress', 'address', {
+                        type: 'email',
+                        required: true,
+                        autoComplete: 'off',
+                        placeholder: 'you@gmail.com',
+                      }),
+                      field('accountDisplayName', 'displayName', { autoComplete: 'off' }),
+                      field('accountGmailAppPasswordLabel', 'password', {
+                        type: 'password',
+                        required: true,
+                        autoComplete: 'new-password',
+                        placeholder: t('accountGmailAppPasswordPlaceholder'),
+                      }),
+                    ),
+                    h('p', { style: { ...styles.muted, margin: 0 } }, t('accountGmailAppPasswordGuide')),
+                    h('p', { style: { ...styles.muted, margin: 0 } }, t('accountGmailServerPresetSummary')),
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        style: { ...styles.btnSmall, alignSelf: 'flex-start' },
+                        onClick: () => setShowAdvanced((prev) => !prev),
+                      },
+                      showAdvanced ? t('accountHideAdvancedServer') : t('accountShowAdvancedServer'),
+                    ),
+                    showAdvanced
+                      ? h(
+                          'div',
+                          { style: styles.formGrid },
+                          field('accountHostImap', 'imapHost', { placeholder: 'imap.gmail.com', autoComplete: 'off' }),
+                          field('accountImapPort', 'imapPort', { type: 'number', min: 1, max: 65535 }),
+                          selectField('accountSecurity', 'imapSecurity', SECURITY_OPTIONS),
+                          field('accountUsername', 'username', { autoComplete: 'off', placeholder: 'you@gmail.com' }),
+                          field('smtpHost', 'smtpHost', { placeholder: 'smtp.gmail.com', autoComplete: 'off' }),
+                          field('smtpPort', 'smtpPort', { type: 'number', min: 1, max: 65535 }),
+                          selectField('smtpSecurity', 'smtpSecurity', SECURITY_OPTIONS),
+                        )
+                      : null,
+                    h('p', { style: { ...styles.muted, margin: 0 } }, t('passwordHint')),
+                  )
+                : h(
+                    'div',
+                    { style: styles.oauthBox, 'data-gmail-oauth-panel': 'true' },
+                    h('p', { style: { ...styles.muted, margin: 0 } }, t('accountOAuthGoogleGuide')),
+                    h(
+                      'div',
+                      { style: styles.formGrid },
+                      h(
+                        'label',
+                        { style: styles.field },
+                        h('span', { style: styles.label }, t('accountOAuthClientId')),
+                        h('input', {
+                          style: styles.textInput,
+                          value: oauthClientId,
+                          placeholder: t('accountOAuthClientIdPlaceholder'),
+                          autoComplete: 'off',
+                          onChange: (event) => setOauthClientId(event.target.value),
+                        }),
+                      ),
+                      h(
+                        'label',
+                        { style: styles.field },
+                        h('span', { style: styles.label }, t('accountOAuthClientSecret')),
+                        h('input', {
+                          type: 'password',
+                          style: styles.textInput,
+                          value: oauthClientSecret,
+                          placeholder: t('accountOAuthClientSecretPlaceholder'),
+                          autoComplete: 'off',
+                          onChange: (event) => setOauthClientSecret(event.target.value),
+                        }),
+                      ),
+                      h(
+                        'label',
+                        { style: styles.field },
+                        h('span', { style: styles.label }, t('accountDisplayName')),
+                        h('input', {
+                          style: styles.textInput,
+                          value: oauthDisplayName,
+                          autoComplete: 'off',
+                          onChange: (event) => setOauthDisplayName(event.target.value),
+                        }),
+                      ),
+                      h(
+                        'label',
+                        { style: styles.field },
+                        h('span', { style: styles.label }, t('accountOAuthLoginHint')),
+                        h('input', {
+                          type: 'email',
+                          style: styles.textInput,
+                          value: oauthLoginHint,
+                          placeholder: 'you@gmail.com',
+                          autoComplete: 'off',
+                          onChange: (event) => setOauthLoginHint(event.target.value),
+                        }),
+                      ),
+                    ),
+                    oauthFlow && oauthFlow.status === 'pending'
+                      ? h(
+                          'div',
+                          { style: { display: 'flex', flexDirection: 'column', gap: 8 } },
+                          h('p', { style: { ...styles.muted, margin: 0 } }, t('accountOAuthWaiting')),
+                          h(
+                            'div',
+                            { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
+                            h(
+                              'a',
+                              {
+                                href: oauthFlow.authUrl,
+                                target: '_blank',
+                                rel: 'noopener noreferrer',
+                                style: { ...styles.btnSmall, textDecoration: 'none' },
+                              },
+                              t('accountOAuthOpenPage'),
+                            ),
+                            h(
+                              'button',
+                              {
+                                type: 'button',
+                                style: styles.btnSmall,
+                                onClick: async () => {
+                                  if (await copyTextSafe(oauthFlow.authUrl)) setOauthCopied(true)
+                                },
+                              },
+                              oauthCopied ? t('accountOAuthCopied') : t('accountOAuthCopyLink'),
+                            ),
+                            h(
+                              'button',
+                              { type: 'button', style: styles.btnSmall, onClick: cancelGoogleOAuth },
+                              t('accountOAuthCancel'),
+                            ),
+                          ),
+                        )
+                      : h(
+                          'button',
+                          {
+                            type: 'button',
+                            style: { ...styles.btn, alignSelf: 'flex-start' },
+                            disabled: busy,
+                            onClick: startGoogleOAuth,
+                          },
+                          busy ? t('accountOAuthStarting') : t('accountOAuthGoogleSignIn'),
+                        ),
+                  ),
+            )
+          : preset === 'microsoft'
+            ? h(
+                'div',
+                { style: styles.oauthBox, 'data-microsoft-preset-preview': 'true' },
+                h('p', { style: { ...styles.accountName, margin: 0 } }, t('accountMicrosoftComingSoonTitle')),
+                h('p', { style: { ...styles.muted, margin: 0 } }, t('accountMicrosoftComingSoonBody')),
+              )
+            : h(
+                React.Fragment,
+                null,
+                h(
+                  'div',
+                  { style: styles.formGrid },
+                  field('accountAddress', 'address', { type: 'email', required: true, autoComplete: 'off' }),
+                  field('accountDisplayName', 'displayName', { autoComplete: 'off' }),
+                  selectField('protocolLabel', 'protocol', [
+                    ['imap', 'protocolImap'],
+                    ['pop3', 'protocolPop3'],
+                  ]),
+                  field(draft.protocol === 'pop3' ? 'accountHostPop3' : 'accountHostImap', 'imapHost', {
+                    required: true,
+                    placeholder: draft.protocol === 'pop3' ? 'pop3.example.com' : 'imap.example.com',
+                  }),
+                  field('accountImapPort', 'imapPort', { type: 'number', min: 1, max: 65535 }),
+                  selectField('accountSecurity', 'imapSecurity', SECURITY_OPTIONS),
+                  field('accountUsername', 'username', { autoComplete: 'off', placeholder: 'me@example.com' }),
+                  field('accountPasswordField', 'password', {
+                    type: 'password',
+                    required: true,
+                    autoComplete: 'new-password',
+                  }),
+                ),
+                h('p', { style: { ...styles.muted, margin: 0 } }, t('usernameHint')),
+                h('p', { style: { ...styles.muted, margin: 0 } }, t('passwordHint')),
+                h('p', { style: styles.formSubhead }, t('smtpSection')),
+                h(
+                  'div',
+                  { style: styles.formGrid },
+                  field('smtpHost', 'smtpHost', { placeholder: 'smtp.example.com', autoComplete: 'off' }),
+                  field('smtpPort', 'smtpPort', { type: 'number', min: 1, max: 65535 }),
+                  selectField('smtpSecurity', 'smtpSecurity', SECURITY_OPTIONS),
+                ),
+                h('p', { style: styles.formHint }, t('smtpOptionalHint')),
+              ),
         error !== null ? h('p', { style: styles.error }, `${t('accountFailed')}: ${error}`) : null,
-        saved ? h('p', { style: { ...styles.muted, margin: 0 } }, t('accountSaved')) : null,
-        h(
-          'button',
-          { type: 'submit', style: { ...styles.btn, alignSelf: 'flex-start' }, disabled: busy },
-          busy ? t('accountSubmitting') : t('accountSubmit'),
-        ),
+        savedNote ? h('p', { style: { ...styles.muted, margin: 0 } }, savedNote) : null,
+        preset === 'custom' || (preset === 'gmail' && gmailAuthMode === 'app_password')
+          ? h(
+              'button',
+              { type: 'submit', style: { ...styles.btn, alignSelf: 'flex-start' }, disabled: busy },
+              busy ? t('accountSubmitting') : t('accountSubmit'),
+            )
+          : null,
       )
     }
 
