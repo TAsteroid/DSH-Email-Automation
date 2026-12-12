@@ -2778,7 +2778,7 @@ async function runRealReactPass() {
         '[会议邀请卡] 应渲染接受/暂定/拒绝与在日历中查看按钮',
       )
 
-      // 8) 设置页「日历与同步」分类
+      // 8) 设置页「日历与同步」分类（含四源日历导入向导与全远端源同步按钮）
       const settingsCalHtml = renderToStaticMarkup(
         h(views.SettingsView, { t, status: calStatus, initialCategory: 'calendar' }),
       )
@@ -2788,10 +2788,93 @@ async function runRealReactPass() {
           settingsCalHtml.includes('data-cal-settings-sources="true"') &&
           settingsCalHtml.includes('data-cal-source-color-btn="local_default"') &&
           settingsCalHtml.includes('data-cal-source-color-btn="src_dav"') &&
+          settingsCalHtml.includes('data-cal-add-tabs="true"') &&
+          settingsCalHtml.includes('data-cal-add-tab="google"') &&
+          settingsCalHtml.includes('data-cal-add-tab="graph"') &&
+          settingsCalHtml.includes('data-cal-add-tab="ics_url"') &&
           settingsCalHtml.includes('阿里邮箱') &&
           settingsCalHtml.includes('QQ 邮箱') &&
           settingsCalHtml.includes('t:mail.calSettingsReuseAccount'),
-        '[日历设置] 应渲染提醒偏好、日历源列表（含调色盘入口）、CalDAV 预设与凭据复用开关',
+        '[日历设置] 应渲染提醒偏好、日历源列表（含调色盘入口）、四源添加页签与 CalDAV 预设',
+      )
+
+      // 8b) Google / Exchange / .ics 三种新日历源设置页签与徽标、只读日程详情保护
+      const multiCalStatus = {
+        ...calStatus,
+        accounts: [
+          { id: 'acc_g', address: 'alice@gmail.com', provider: 'gmail', authType: 'oauth2', protocol: 'imap' },
+          { id: 'acc_m', address: 'bob@contoso.com', provider: 'microsoft', authType: 'oauth2', protocol: 'graph' },
+        ],
+        calendar: {
+          ...calStatus.calendar,
+          sources: [
+            ...calStatus.calendar.sources,
+            { id: 'src_g', name: 'Alice Gmail', kind: 'google', color: '#4285f4', enabled: true, readOnly: false },
+            { id: 'src_ms', name: 'Exchange 日历', kind: 'graph', color: '#0078d4', enabled: true, readOnly: false },
+            { id: 'src_ics', name: '节假日订阅', kind: 'ics_url', color: '#ec4899', enabled: true, readOnly: true },
+          ],
+        },
+      }
+      const googleTabHtml = renderToStaticMarkup(
+        h(views.CalendarSettingsSection, { t, status: multiCalStatus, initialAddKind: 'google' }),
+      )
+      check(
+        googleTabHtml.includes('data-cal-add-panel="google"') &&
+          googleTabHtml.includes('alice@gmail.com') &&
+          googleTabHtml.includes('t:mail.calSettingsDiscoverGoogle') &&
+          googleTabHtml.includes('data-cal-source-kind-badge="google"') &&
+          googleTabHtml.includes('data-cal-source-kind-badge="graph"') &&
+          googleTabHtml.includes('data-cal-source-kind-badge="ics_url"') &&
+          googleTabHtml.includes('data-cal-sync-source="src_g"') &&
+          googleTabHtml.includes('data-cal-sync-source="src_ms"') &&
+          googleTabHtml.includes('data-cal-sync-source="src_ics"'),
+        '[日历设置] Google 页签应展示已授权 Gmail 账户，且所有远端日历源均显示正确徽标与同步按钮',
+      )
+      const googleEmptyHtml = renderToStaticMarkup(
+        h(views.CalendarSettingsSection, { t, status: calStatus, initialAddKind: 'google' }),
+      )
+      check(
+        googleEmptyHtml.includes('t:mail.calSettingsNoGoogleOAuth') &&
+          googleEmptyHtml.includes('t:mail.calSettingsSwitchToIcs'),
+        '[日历设置] 未绑定 Google OAuth 账户时应引导切换至 .ics 订阅链接',
+      )
+      const graphTabHtml = renderToStaticMarkup(
+        h(views.CalendarSettingsSection, { t, status: multiCalStatus, initialAddKind: 'graph' }),
+      )
+      check(
+        graphTabHtml.includes('data-cal-add-panel="graph"') &&
+          graphTabHtml.includes('bob@contoso.com') &&
+          graphTabHtml.includes('t:mail.calSettingsDiscoverGraph'),
+        '[日历设置] Microsoft 365 / Exchange 页签应展示已授权 Graph 账户与发现按钮',
+      )
+      const icsTabHtml = renderToStaticMarkup(
+        h(views.CalendarSettingsSection, { t, status: multiCalStatus, initialAddKind: 'ics_url' }),
+      )
+      check(
+        icsTabHtml.includes('data-cal-add-panel="ics_url"') &&
+          icsTabHtml.includes('t:mail.calSettingsProbeIcs') &&
+          icsTabHtml.includes('t:mail.calSettingsSubscribeDirect'),
+        '[日历设置] .ics 订阅页签应展示测试预览与直接订阅按钮',
+      )
+      const roDetailHtml = renderToStaticMarkup(
+        h(
+          views.MailActionsContext.Provider,
+          { value: { openSourceMessage: () => {} } },
+          h(views.CalendarEventDetailCard, {
+            t,
+            event: { ...sampleEvents[1], sourceId: 'src_ics' },
+            sourcesById: { src_ics: multiCalStatus.calendar.sources[4] },
+            onEdit: () => {},
+            onDelete: () => {},
+          }),
+        ),
+      )
+      check(
+        roDetailHtml.includes('data-cal-detail-readonly="true"') &&
+          roDetailHtml.includes('t:mail.calExportEvent') &&
+          !roDetailHtml.includes('t:mail.calEditEvent') &&
+          !roDetailHtml.includes('t:mail.calDeleteEvent'),
+        '[日历详情卡] 只读日历日程应显示只读徽标并隐藏编辑与删除按钮',
       )
 
       // 9) CalendarReminderToast 浮窗

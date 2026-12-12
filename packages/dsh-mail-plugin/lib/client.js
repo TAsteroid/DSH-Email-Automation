@@ -1075,10 +1075,30 @@ window.__ModuleLoader__.load({
         calSettingsRemindersHint: 'DSH 运行期间在日程开始前弹出提醒卡片，支持一键稍后提醒。',
         calSettingsDesktopNotify: '同时发送系统桌面通知',
         calSettingsDesktopNotifyHint: '需要浏览器/桌面端通知权限，开启时将向系统请求授权。',
-        calSettingsSyncInterval: 'CalDAV 自动同步间隔（分钟）',
-        calSettingsSyncIntervalHint: '0 表示仅手动同步；最小间隔为 1 分钟，默认 5 分钟。',
-        calSettingsSourcesTitle: '日历源与 CalDAV 双向同步',
+        calSettingsSyncInterval: '日历自动同步间隔（分钟）',
+        calSettingsSyncIntervalHint: '0 表示仅手动同步；最小间隔为 1 分钟，默认 5 分钟（覆盖 CalDAV / Google / Exchange / .ics 订阅）。',
+        calSettingsSourcesTitle: '日历源与在线同步',
+        calSettingsAddTitle: '添加在线日历',
+        calSettingsTabCaldav: 'CalDAV',
+        calSettingsTabGoogle: 'Google 日历',
+        calSettingsTabGraph: 'Microsoft 365 / Exchange',
+        calSettingsTabIcs: '.ics 订阅（只读）',
         calSettingsAddCaldav: '添加 CalDAV 日历',
+        calSettingsGoogleAccount: '选择已授权的 Gmail (OAuth 2.0) 账户',
+        calSettingsGoogleHint: '使用 Google Calendar API v3 双向同步。需在 Google Cloud 启用 Google Calendar API；旧账号如提示缺少日历权限，请在「邮箱账户」中点击一次「重新授权」。',
+        calSettingsNoGoogleOAuth: '尚未绑定 OAuth 2.0 模式的 Gmail 账户。若你使用的是应用专用密码模式，可点击下方按钮改用「.ics 订阅链接」导入 Google 日历私有 iCal 地址。',
+        calSettingsSwitchToIcs: '改用 .ics 订阅链接',
+        calSettingsDiscoverGoogle: '发现 Google 日历',
+        calSettingsGraphAccount: '选择已授权的 Microsoft 365 / Exchange 账户',
+        calSettingsGraphHint: '使用 Microsoft Graph Calendar API 双向同步。需在 Entra ID 添加 Calendars.ReadWrite 权限；旧账号如提示缺少权限，请在「邮箱账户」中点击一次「重新授权」。',
+        calSettingsNoGraphAccount: '尚未绑定 Microsoft 365 / Exchange 账户。请先在「设置 → 邮箱账户」中使用 Microsoft OAuth 登录。',
+        calSettingsDiscoverGraph: '发现 Exchange / Outlook 日历',
+        calSettingsIcsUrl: '日历订阅地址（支持 https:// 或 webcal://）',
+        calSettingsIcsName: '自定义日历名称（留空则自动识别）',
+        calSettingsIcsHint: '支持 Google 日历「iCal 格式的私密地址」、Outlook 发布的 .ics 或任意公开节假日日历链接（只读定时拉取）。',
+        calSettingsProbeIcs: '测试并预览日历',
+        calSettingsSubscribeDirect: '直接订阅并同步',
+        calSettingsEventCount: '{n} 个日程',
         calSettingsPreset: '服务商预设',
         calSettingsPresetCustom: '自定义 CalDAV 服务器',
         calSettingsUrl: 'CalDAV 服务器地址',
@@ -1093,6 +1113,10 @@ window.__ModuleLoader__.load({
         calSettingsImportSelected: '导入选中日历',
         calSettingsLocalBadge: '本地',
         calSettingsCaldavBadge: 'CalDAV',
+        calSettingsGoogleBadge: 'Google',
+        calSettingsGraphBadge: 'Exchange',
+        calSettingsIcsBadge: 'ICS 订阅',
+        calReadOnlyBadge: '只读',
         calSettingsLastSync: '上次同步',
         calSettingsNeverSynced: '尚未同步',
         calSettingsSyncNow: '立即同步',
@@ -1852,10 +1876,30 @@ window.__ModuleLoader__.load({
         calSettingsRemindersHint: 'Shows reminder cards inside DSH before events start, with one-click snooze.',
         calSettingsDesktopNotify: 'Also send desktop notifications',
         calSettingsDesktopNotifyHint: 'Requires browser/desktop notification permission when enabled.',
-        calSettingsSyncInterval: 'CalDAV auto-sync interval (minutes)',
-        calSettingsSyncIntervalHint: '0 disables auto-sync; minimum 1 minute, default 5 minutes.',
-        calSettingsSourcesTitle: 'Calendar Sources & CalDAV Sync',
+        calSettingsSyncInterval: 'Calendar auto-sync interval (minutes)',
+        calSettingsSyncIntervalHint: '0 disables auto-sync; minimum 1 minute, default 5 minutes (covers CalDAV, Google, Exchange, and .ics feeds).',
+        calSettingsSourcesTitle: 'Calendar Sources & Online Sync',
+        calSettingsAddTitle: 'Add Online Calendar',
+        calSettingsTabCaldav: 'CalDAV',
+        calSettingsTabGoogle: 'Google Calendar',
+        calSettingsTabGraph: 'Microsoft 365 / Exchange',
+        calSettingsTabIcs: '.ics Feed (Read-only)',
         calSettingsAddCaldav: 'Add CalDAV calendar',
+        calSettingsGoogleAccount: 'Select Google OAuth 2.0 Gmail account',
+        calSettingsGoogleHint: 'Two-way sync via Google Calendar API v3. Enable Google Calendar API in Google Cloud; for previously linked accounts, click "Re-authorize" in Email Accounts if a 403 scope error occurs.',
+        calSettingsNoGoogleOAuth: 'No Google OAuth 2.0 Gmail account connected yet. If you use an App Password, switch to ".ics Feed" to subscribe to your Google Calendar private iCal URL.',
+        calSettingsSwitchToIcs: 'Use .ics Feed instead',
+        calSettingsDiscoverGoogle: 'Discover Google calendars',
+        calSettingsGraphAccount: 'Select Microsoft 365 / Exchange account',
+        calSettingsGraphHint: 'Two-way sync via Microsoft Graph Calendar API. Add Calendars.ReadWrite in Entra ID; for previously linked accounts, click "Re-authorize" in Email Accounts if a 403 scope error occurs.',
+        calSettingsNoGraphAccount: 'No Microsoft 365 / Exchange account connected yet. Sign in under Settings → Email Accounts first.',
+        calSettingsDiscoverGraph: 'Discover Exchange / Outlook calendars',
+        calSettingsIcsUrl: 'Subscription URL (https:// or webcal://)',
+        calSettingsIcsName: 'Custom display name (optional, auto-detected if empty)',
+        calSettingsIcsHint: 'Works with Google Calendar secret iCal URLs, published Outlook .ics links, or public holiday calendars (read-only periodic sync).',
+        calSettingsProbeIcs: 'Test & preview feed',
+        calSettingsSubscribeDirect: 'Subscribe & sync now',
+        calSettingsEventCount: '{n} events',
         calSettingsPreset: 'Provider preset',
         calSettingsPresetCustom: 'Custom CalDAV server',
         calSettingsUrl: 'CalDAV server URL',
@@ -1870,6 +1914,10 @@ window.__ModuleLoader__.load({
         calSettingsImportSelected: 'Import selected calendars',
         calSettingsLocalBadge: 'Local',
         calSettingsCaldavBadge: 'CalDAV',
+        calSettingsGoogleBadge: 'Google',
+        calSettingsGraphBadge: 'Exchange',
+        calSettingsIcsBadge: 'ICS Feed',
+        calReadOnlyBadge: 'Read-only',
         calSettingsLastSync: 'Last sync',
         calSettingsNeverSynced: 'Never synced',
         calSettingsSyncNow: 'Sync now',
@@ -18912,6 +18960,7 @@ window.__ModuleLoader__.load({
       }
 
       const src = sourcesById[event.sourceId] || null
+      const isReadOnly = Boolean(src && src.readOnly)
       const sourceColor = calNormalizeHexColor(src && src.color, '') || 'var(--dsw-alias-state-business-primary)'
       const accentColor = calNormalizeHexColor(event.color, '') || sourceColor
       const attendees = Array.isArray(event.attendees) ? event.attendees : []
@@ -18981,12 +19030,28 @@ window.__ModuleLoader__.load({
           src
             ? h(
                 'div',
-                { style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },
+                { style: { display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
                 h('span', {
                   'data-cal-detail-source-color': sourceColor,
                   style: { width: 8, height: 8, borderRadius: 999, background: sourceColor, flex: 'none' },
                 }),
                 h('span', null, `${t('calCalendarSource')}: ${src.name}`),
+                isReadOnly
+                  ? h(
+                      'span',
+                      {
+                        'data-cal-detail-readonly': 'true',
+                        style: {
+                          fontSize: 10,
+                          padding: '1px 6px',
+                          borderRadius: 999,
+                          border: '0.5px solid var(--dsw-alias-border-l1)',
+                          color: 'var(--dsw-alias-label-tertiary)',
+                        },
+                      },
+                      t('calReadOnlyBadge'),
+                    )
+                  : null,
               )
             : null,
           event.rrule ? h('div', null, `${t('calRecurrence')}: ${event.rrule}`) : null,
@@ -19107,7 +19172,7 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { style: { display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 'auto', paddingTop: 8, borderTop: '0.5px solid var(--dsw-alias-border-l1)' } },
-          onEdit
+          onEdit && !isReadOnly
             ? h(
                 'button',
                 { type: 'button', className: 'dm-btn-primary', style: { ...styles.btnSmall, border: 'none' }, onClick: () => onEdit(event) },
@@ -19121,7 +19186,7 @@ window.__ModuleLoader__.load({
             h(SvgIcon, { name: 'download', size: 12 }),
             t('calExportEvent'),
           ),
-          onDelete
+          onDelete && !isReadOnly
             ? h(
                 'button',
                 { type: 'button', className: 'dm-btn', style: styles.dangerBtn, disabled: busy, onClick: () => onDelete(event) },
@@ -20032,8 +20097,8 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /** 设置页「日历与同步」分区：提醒偏好 + CalDAV 同步间隔 + 日历源管理 + 服务商预设与自动发现向导。 */
-    function CalendarSettingsSection({ t, status, onRefresh }) {
+    /** 设置页「日历与同步」分区：提醒偏好 + 同步间隔 + 多源日历管理（Google / Exchange / CalDAV / .ics 订阅）。 */
+    function CalendarSettingsSection({ t, status, onRefresh, initialAddKind = 'caldav' }) {
       const calState = (status && status.calendar) || {}
       const rawSources = Array.isArray(calState.sources) ? calState.sources : []
       const [optimisticColors, setOptimisticColors] = React.useState({})
@@ -20067,6 +20132,28 @@ window.__ModuleLoader__.load({
       const presets = Array.isArray(calState.presets) ? calState.presets : []
       const cfg = calState.config || {}
       const accounts = (status && status.accounts) || []
+      const googleOAuthAccounts = React.useMemo(
+        () =>
+          accounts.filter(
+            (a) =>
+              a &&
+              String(a.authType || '').toLowerCase() === 'oauth2' &&
+              (String(a.provider || '').toLowerCase() === 'gmail' || String(a.provider || '').toLowerCase() === 'google'),
+          ),
+        [accounts],
+      )
+      const graphAccounts = React.useMemo(
+        () =>
+          accounts.filter(
+            (a) =>
+              a &&
+              String(a.authType || '').toLowerCase() === 'oauth2' &&
+              (String(a.protocol || '').toLowerCase() === 'graph' ||
+                String(a.provider || '').toLowerCase() === 'microsoft' ||
+                String(a.provider || '').toLowerCase() === 'exchange'),
+          ),
+        [accounts],
+      )
 
       const [remindersEnabled, setRemindersEnabled] = React.useState(() => cfg.remindersEnabled !== false)
       const [desktopNotifications, setDesktopNotifications] = React.useState(() => cfg.desktopNotifications === true)
@@ -20076,13 +20163,22 @@ window.__ModuleLoader__.load({
       const [cfgSaving, setCfgSaving] = React.useState(false)
       const [cfgNote, setCfgNote] = React.useState('')
 
-      // CalDAV 添加向导状态
+      // 四源日历添加向导状态（caldav / google / graph / ics_url）
+      const [addKind, setAddKind] = React.useState(initialAddKind || 'caldav')
       const [presetId, setPresetId] = React.useState(() => (presets[0] && presets[0].id) || 'custom')
       const [caldavUrl, setCaldavUrl] = React.useState(() => (presets[0] && presets[0].caldavUrl) || '')
       const [username, setUsername] = React.useState('')
       const [password, setPassword] = React.useState('')
       const [reuseAccount, setReuseAccount] = React.useState(false)
       const [reuseAccountId, setReuseAccountId] = React.useState(() => (accounts[0] && accounts[0].id) || '')
+      const [googleAccountId, setGoogleAccountId] = React.useState(
+        () => (googleOAuthAccounts[0] && googleOAuthAccounts[0].id) || '',
+      )
+      const [graphAccountId, setGraphAccountId] = React.useState(
+        () => (graphAccounts[0] && graphAccounts[0].id) || '',
+      )
+      const [icsUrl, setIcsUrl] = React.useState('')
+      const [icsName, setIcsName] = React.useState('')
       const [discovering, setDiscovering] = React.useState(false)
       const [discovered, setDiscovered] = React.useState([])
       const [selectedUrls, setSelectedUrls] = React.useState({})
@@ -20090,12 +20186,36 @@ window.__ModuleLoader__.load({
       const [sourceNote, setSourceNote] = React.useState('')
       const [sourceErr, setSourceErr] = React.useState('')
 
+      React.useEffect(() => {
+        if (!googleAccountId && googleOAuthAccounts[0]) setGoogleAccountId(googleOAuthAccounts[0].id)
+      }, [googleAccountId, googleOAuthAccounts])
+
+      React.useEffect(() => {
+        if (!graphAccountId && graphAccounts[0]) setGraphAccountId(graphAccounts[0].id)
+      }, [graphAccountId, graphAccounts])
+
       const activePreset = presets.find((p) => p && p.id === presetId) || null
+
+      const switchAddKind = (nextKind) => {
+        setAddKind(nextKind)
+        setDiscovered([])
+        setSelectedUrls({})
+        setSourceErr('')
+        setSourceNote('')
+      }
 
       const handlePresetChange = (nextId) => {
         setPresetId(nextId)
         const found = presets.find((p) => p && p.id === nextId)
         if (found && found.caldavUrl) setCaldavUrl(found.caldavUrl)
+      }
+
+      const sourceBadgeLabel = (kind) => {
+        if (kind === 'google') return t('calSettingsGoogleBadge')
+        if (kind === 'graph') return t('calSettingsGraphBadge')
+        if (kind === 'caldav') return t('calSettingsCaldavBadge')
+        if (kind === 'ics_url') return t('calSettingsIcsBadge')
+        return t('calSettingsLocalBadge')
       }
 
       const savePrefs = async () => {
@@ -20132,18 +20252,32 @@ window.__ModuleLoader__.load({
         setSourceNote('')
         setDiscovered([])
         try {
-          const res = await call('/calendar/sources/discover', {
-            caldavUrl: caldavUrl.trim(),
-            username: username.trim(),
-            password: reuseAccount ? '' : password,
-            reuseAccountCredential: reuseAccount,
-            accountId: reuseAccount ? reuseAccountId : '',
-          })
+          let payload
+          if (addKind === 'google') {
+            payload = { kind: 'google', accountId: googleAccountId }
+          } else if (addKind === 'graph') {
+            payload = { kind: 'graph', accountId: graphAccountId }
+          } else if (addKind === 'ics_url') {
+            payload = { kind: 'ics_url', calendarUrl: icsUrl.trim() }
+          } else {
+            payload = {
+              kind: 'caldav',
+              caldavUrl: caldavUrl.trim(),
+              username: username.trim(),
+              password: reuseAccount ? '' : password,
+              reuseAccountCredential: reuseAccount,
+              accountId: reuseAccount ? reuseAccountId : '',
+            }
+          }
+          const res = await call('/calendar/sources/discover', payload)
           const cals = (res && res.calendars) || []
           setDiscovered(cals)
           const initialSel = {}
           for (const c of cals) if (c && c.calendarUrl) initialSel[c.calendarUrl] = true
           setSelectedUrls(initialSel)
+          if (addKind === 'ics_url' && cals[0] && cals[0].name && !icsName.trim()) {
+            setIcsName(cals[0].name)
+          }
           if (cals.length === 0) setSourceNote(t('calSettingsDiscoveredEmpty'))
         } catch (err) {
           setSourceErr(err && err.message ? err.message : String(err))
@@ -20185,29 +20319,73 @@ window.__ModuleLoader__.load({
           const assignedInBatch = []
           for (let i = 0; i < chosen.length; i += 1) {
             const c = chosen[i]
+            const effKind = c.kind || addKind || 'caldav'
             const resolvedColor =
               calNormalizeHexColor(c.color, '') || calPickDistinctSourceColor(sources, assignedInBatch)
             assignedInBatch.push(resolvedColor)
-            await call('/calendar/sources/save', {
-              name: c.name || 'CalDAV',
-              kind: 'caldav',
-              accountId: reuseAccount ? reuseAccountId : '',
-              caldavUrl: caldavUrl.trim(),
+            const savePayload = {
+              name: (effKind === 'ics_url' && icsName.trim()) || c.name || effKind,
+              kind: effKind,
               calendarHomeUrl: c.calendarHomeUrl || '',
               calendarUrl: c.calendarUrl,
-              username: username.trim(),
-              password: reuseAccount ? '' : password,
-              reuseAccountCredential: reuseAccount,
               color: resolvedColor,
-              readOnly: Boolean(c.readOnly),
+              readOnly: effKind === 'ics_url' ? true : Boolean(c.readOnly),
               enabled: true,
-            })
+            }
+            if (effKind === 'google') {
+              savePayload.accountId = googleAccountId
+              savePayload.reuseAccountCredential = true
+            } else if (effKind === 'graph') {
+              savePayload.accountId = graphAccountId
+              savePayload.reuseAccountCredential = true
+            } else if (effKind === 'caldav') {
+              savePayload.accountId = reuseAccount ? reuseAccountId : ''
+              savePayload.caldavUrl = caldavUrl.trim()
+              savePayload.username = username.trim()
+              savePayload.password = reuseAccount ? '' : password
+              savePayload.reuseAccountCredential = reuseAccount
+            }
+            await call('/calendar/sources/save', savePayload)
           }
           setDiscovered([])
           setPassword('')
+          if (addKind === 'ics_url') {
+            setIcsUrl('')
+            setIcsName('')
+          }
           setSourceNote(t('calSettingsSaved'))
           if (typeof onRefresh === 'function') onRefresh()
           void call('/calendar/sync', { force: true }).catch(() => {})
+        } catch (err) {
+          setSourceErr(err && err.message ? err.message : String(err))
+        } finally {
+          setSourceBusy('')
+        }
+      }
+
+      const handleSubscribeDirectIcs = async () => {
+        const cleanUrl = icsUrl.trim()
+        if (!cleanUrl || sourceBusy) return
+        setSourceBusy('ics_direct')
+        setSourceErr('')
+        setSourceNote('')
+        try {
+          const resolvedColor = calPickDistinctSourceColor(sources)
+          const saved = await call('/calendar/sources/save', {
+            name: icsName.trim() || 'ICS Calendar',
+            kind: 'ics_url',
+            calendarUrl: cleanUrl,
+            color: resolvedColor,
+            readOnly: true,
+            enabled: true,
+          })
+          setIcsUrl('')
+          setIcsName('')
+          setDiscovered([])
+          setSourceNote(t('calSettingsSaved'))
+          if (typeof onRefresh === 'function') onRefresh()
+          const sid = saved && saved.source && saved.source.id
+          void call('/calendar/sync', sid ? { sourceId: sid, force: true } : { force: true }).catch(() => {})
         } catch (err) {
           setSourceErr(err && err.message ? err.message : String(err))
         } finally {
@@ -20308,7 +20486,7 @@ window.__ModuleLoader__.load({
             h('p', { style: { ...styles.muted, margin: 0 } }, t('calSettingsSyncIntervalHint')),
           ),
         ),
-        // 日历源列表 + CalDAV 添加向导
+        // 日历源列表 + 四源添加向导
         h(
           'div',
           { className: 'dm-card', style: { ...styles.card, ...styles.settingsBox }, 'data-cal-settings-sources': 'true' },
@@ -20319,10 +20497,12 @@ window.__ModuleLoader__.load({
             sources.map((src) => {
               const srcColor = calNormalizeHexColor(src.color, '#3b82f6')
               const pickerOpen = Boolean(colorPicker && colorPicker.sourceId === src.id)
+              const isRemote = src.kind && src.kind !== 'local'
               return h(
                 'div',
                 {
                   key: src.id,
+                  'data-cal-source-row': src.id,
                   style: {
                     display: 'flex',
                     alignItems: 'center',
@@ -20364,15 +20544,27 @@ window.__ModuleLoader__.load({
                   { style: { flex: '1 1 180px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 } },
                   h(
                     'div',
-                    { style: { display: 'flex', alignItems: 'center', gap: 6 } },
+                    { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
                     h('strong', { style: { fontSize: 13 } }, src.name || src.id),
                     h(
                       'span',
-                      { style: { fontSize: 10, padding: '1px 6px', borderRadius: 999, border: '0.5px solid var(--dsw-alias-border-l1)', color: 'var(--dsw-alias-label-tertiary)' } },
-                      src.kind === 'caldav' ? t('calSettingsCaldavBadge') : t('calSettingsLocalBadge'),
+                      {
+                        'data-cal-source-kind-badge': src.kind || 'local',
+                        style: { fontSize: 10, padding: '1px 6px', borderRadius: 999, border: '0.5px solid var(--dsw-alias-border-l1)', color: 'var(--dsw-alias-label-tertiary)' },
+                      },
+                      sourceBadgeLabel(src.kind),
                     ),
+                    src.readOnly
+                      ? h(
+                          'span',
+                          {
+                            style: { fontSize: 10, padding: '1px 6px', borderRadius: 999, border: '0.5px solid var(--dsw-alias-border-l1)', color: 'var(--dsw-alias-label-tertiary)' },
+                          },
+                          t('calReadOnlyBadge'),
+                        )
+                      : null,
                   ),
-                  src.kind === 'caldav'
+                  isRemote
                     ? h(
                         'span',
                         { style: { ...styles.muted, margin: 0 } },
@@ -20381,12 +20573,13 @@ window.__ModuleLoader__.load({
                     : null,
                   src.lastError ? h('span', { style: { ...styles.error, margin: 0, fontSize: 11 } }, src.lastError) : null,
                 ),
-                src.kind === 'caldav'
+                isRemote
                   ? h(
                       'button',
                       {
                         type: 'button',
                         className: 'dm-btn',
+                        'data-cal-sync-source': src.id,
                         style: styles.btnSmall,
                         disabled: Boolean(sourceBusy),
                         onClick: () => handleSyncSource(src.id),
@@ -20410,111 +20603,329 @@ window.__ModuleLoader__.load({
               )
             }),
           ),
-          // 添加 CalDAV 表单
-          h('p', { style: styles.sectionHead }, t('calSettingsAddCaldav')),
+          // 四源在线日历添加向导
+          h('p', { style: styles.sectionHead }, t('calSettingsAddTitle')),
           h(
             'div',
-            { style: { display: 'flex', flexDirection: 'column', gap: 9 } },
-            h(
-              'label',
-              { style: { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 } },
-              h('span', { style: { color: 'var(--dsw-alias-label-secondary)' } }, t('calSettingsPreset')),
-              h(
-                'select',
-                {
-                  className: 'dsh-mail-select',
-                  value: presetId,
-                  onChange: (e) => handlePresetChange(e.target.value),
-                  style: { ...styles.textInput, width: 320, maxWidth: '100%' },
-                },
-                presets.map((p) => h('option', { key: p.id, value: p.id }, p.name || p.id)),
-                presets.length === 0 ? h('option', { value: 'custom' }, t('calSettingsPresetCustom')) : null,
-              ),
-              activePreset && activePreset.hint ? h('span', { style: { ...styles.muted, margin: 0 } }, activePreset.hint) : null,
-            ),
-            h(
-              'label',
-              { style: { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 } },
-              h('span', { style: { color: 'var(--dsw-alias-label-secondary)' } }, t('calSettingsUrl')),
-              h('input', {
-                type: 'url',
-                value: caldavUrl,
-                placeholder: 'https://caldav.mxhichina.com/',
-                style: { ...styles.textInput, width: '100%' },
-                onChange: (e) => setCaldavUrl(e.target.value),
-              }),
-            ),
-            accounts.length > 0
-              ? h(
-                  'label',
-                  { style: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: 'pointer' } },
-                  h('input', {
-                    type: 'checkbox',
-                    checked: reuseAccount,
-                    onChange: (e) => setReuseAccount(e.target.checked),
-                  }),
-                  h('span', null, t('calSettingsReuseAccount')),
-                )
-              : null,
-            reuseAccount && accounts.length > 0
-              ? h(
-                  'label',
-                  { style: { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 } },
-                  h('span', { style: { color: 'var(--dsw-alias-label-secondary)' } }, t('calSettingsReuseAccountSelect')),
-                  h(
-                    'select',
-                    {
-                      className: 'dsh-mail-select',
-                      value: reuseAccountId,
-                      onChange: (e) => setReuseAccountId(e.target.value),
-                      style: { ...styles.textInput, width: 320, maxWidth: '100%' },
-                    },
-                    accounts.map((acc) => h('option', { key: acc.id, value: acc.id }, acc.address)),
-                  ),
-                )
-              : h(
-                  'div',
-                  { style: { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 } },
-                  h(
-                    'label',
-                    { style: { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 } },
-                    h('span', { style: { color: 'var(--dsw-alias-label-secondary)' } }, t('calSettingsUsername')),
-                    h('input', {
-                      type: 'text',
-                      value: username,
-                      style: { ...styles.textInput, width: '100%' },
-                      onChange: (e) => setUsername(e.target.value),
-                    }),
-                  ),
-                  h(
-                    'label',
-                    { style: { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 } },
-                    h('span', { style: { color: 'var(--dsw-alias-label-secondary)' } }, t('calSettingsPassword')),
-                    h('input', {
-                      type: 'password',
-                      value: password,
-                      style: { ...styles.textInput, width: '100%' },
-                      onChange: (e) => setPassword(e.target.value),
-                    }),
-                  ),
-                ),
-            h(
-              'div',
-              { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+            {
+              className: 'dm-segmented',
+              role: 'tablist',
+              'data-cal-add-tabs': 'true',
+              style: { marginBottom: 10, flexWrap: 'wrap' },
+            },
+            [
+              ['caldav', 'calSettingsTabCaldav'],
+              ['google', 'calSettingsTabGoogle'],
+              ['graph', 'calSettingsTabGraph'],
+              ['ics_url', 'calSettingsTabIcs'],
+            ].map(([kindId, labelKey]) =>
               h(
                 'button',
                 {
+                  key: kindId,
                   type: 'button',
-                  className: 'dm-btn-primary',
-                  style: { ...styles.btnSmall, border: 'none' },
-                  disabled: discovering || !caldavUrl.trim(),
-                  onClick: handleDiscover,
+                  role: 'tab',
+                  className: 'dm-seg-btn',
+                  'data-cal-add-tab': kindId,
+                  'aria-selected': addKind === kindId,
+                  onClick: () => switchAddKind(kindId),
                 },
-                discovering ? t('calSettingsDiscovering') : t('calSettingsDiscover'),
+                t(labelKey),
               ),
-              sourceNote ? h('span', { style: { fontSize: 12, color: 'var(--dsw-alias-state-success-primary)' } }, sourceNote) : null,
-              sourceErr ? h('span', { style: { ...styles.error, margin: 0 } }, sourceErr) : null,
             ),
+          ),
+          h(
+            'div',
+            { style: { display: 'flex', flexDirection: 'column', gap: 9 }, 'data-cal-add-panel': addKind },
+            // 1) Google Calendar (Gmail OAuth)
+            addKind === 'google'
+              ? googleOAuthAccounts.length > 0
+                ? h(
+                    React.Fragment,
+                    null,
+                    h(
+                      'label',
+                      { style: { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 } },
+                      h('span', { style: { color: 'var(--dsw-alias-label-secondary)' } }, t('calSettingsGoogleAccount')),
+                      h(
+                        'select',
+                        {
+                          className: 'dsh-mail-select',
+                          value: googleAccountId,
+                          onChange: (e) => setGoogleAccountId(e.target.value),
+                          style: { ...styles.textInput, width: 320, maxWidth: '100%' },
+                        },
+                        googleOAuthAccounts.map((acc) => h('option', { key: acc.id, value: acc.id }, acc.address)),
+                      ),
+                    ),
+                    h('span', { style: { ...styles.muted, margin: 0 } }, t('calSettingsGoogleHint')),
+                    h(
+                      'div',
+                      { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+                      h(
+                        'button',
+                        {
+                          type: 'button',
+                          className: 'dm-btn-primary',
+                          style: { ...styles.btnSmall, border: 'none' },
+                          disabled: discovering || !googleAccountId,
+                          onClick: handleDiscover,
+                        },
+                        discovering ? t('calSettingsDiscovering') : t('calSettingsDiscoverGoogle'),
+                      ),
+                      sourceNote ? h('span', { style: { fontSize: 12, color: 'var(--dsw-alias-state-success-primary)' } }, sourceNote) : null,
+                      sourceErr ? h('span', { style: { ...styles.error, margin: 0 } }, sourceErr) : null,
+                    ),
+                  )
+                : h(
+                    'div',
+                    {
+                      style: {
+                        padding: '10px 12px',
+                        borderRadius: 9,
+                        border: '0.5px solid var(--dsw-alias-border-l1)',
+                        background: 'var(--dsw-alias-bg-base)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 8,
+                        fontSize: 12,
+                      },
+                    },
+                    h('span', { style: { color: 'var(--dsw-alias-label-secondary)' } }, t('calSettingsNoGoogleOAuth')),
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'dm-btn',
+                        style: { ...styles.btnSmall, alignSelf: 'flex-start' },
+                        onClick: () => switchAddKind('ics_url'),
+                      },
+                      t('calSettingsSwitchToIcs'),
+                    ),
+                  )
+              : null,
+            // 2) Microsoft 365 / Exchange (Graph)
+            addKind === 'graph'
+              ? graphAccounts.length > 0
+                ? h(
+                    React.Fragment,
+                    null,
+                    h(
+                      'label',
+                      { style: { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 } },
+                      h('span', { style: { color: 'var(--dsw-alias-label-secondary)' } }, t('calSettingsGraphAccount')),
+                      h(
+                        'select',
+                        {
+                          className: 'dsh-mail-select',
+                          value: graphAccountId,
+                          onChange: (e) => setGraphAccountId(e.target.value),
+                          style: { ...styles.textInput, width: 320, maxWidth: '100%' },
+                        },
+                        graphAccounts.map((acc) => h('option', { key: acc.id, value: acc.id }, acc.address)),
+                      ),
+                    ),
+                    h('span', { style: { ...styles.muted, margin: 0 } }, t('calSettingsGraphHint')),
+                    h(
+                      'div',
+                      { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+                      h(
+                        'button',
+                        {
+                          type: 'button',
+                          className: 'dm-btn-primary',
+                          style: { ...styles.btnSmall, border: 'none' },
+                          disabled: discovering || !graphAccountId,
+                          onClick: handleDiscover,
+                        },
+                        discovering ? t('calSettingsDiscovering') : t('calSettingsDiscoverGraph'),
+                      ),
+                      sourceNote ? h('span', { style: { fontSize: 12, color: 'var(--dsw-alias-state-success-primary)' } }, sourceNote) : null,
+                      sourceErr ? h('span', { style: { ...styles.error, margin: 0 } }, sourceErr) : null,
+                    ),
+                  )
+                : h(
+                    'div',
+                    {
+                      style: {
+                        padding: '10px 12px',
+                        borderRadius: 9,
+                        border: '0.5px solid var(--dsw-alias-border-l1)',
+                        background: 'var(--dsw-alias-bg-base)',
+                        fontSize: 12,
+                        color: 'var(--dsw-alias-label-secondary)',
+                      },
+                    },
+                    t('calSettingsNoGraphAccount'),
+                  )
+              : null,
+            // 3) Read-only .ics subscription URL
+            addKind === 'ics_url'
+              ? h(
+                  React.Fragment,
+                  null,
+                  h(
+                    'label',
+                    { style: { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 } },
+                    h('span', { style: { color: 'var(--dsw-alias-label-secondary)' } }, t('calSettingsIcsUrl')),
+                    h('input', {
+                      type: 'url',
+                      value: icsUrl,
+                      placeholder: 'https://calendar.google.com/calendar/ical/…/basic.ics',
+                      style: { ...styles.textInput, width: '100%' },
+                      onChange: (e) => setIcsUrl(e.target.value),
+                    }),
+                  ),
+                  h(
+                    'label',
+                    { style: { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 } },
+                    h('span', { style: { color: 'var(--dsw-alias-label-secondary)' } }, t('calSettingsIcsName')),
+                    h('input', {
+                      type: 'text',
+                      value: icsName,
+                      style: { ...styles.textInput, width: 320, maxWidth: '100%' },
+                      onChange: (e) => setIcsName(e.target.value),
+                    }),
+                  ),
+                  h('span', { style: { ...styles.muted, margin: 0 } }, t('calSettingsIcsHint')),
+                  h(
+                    'div',
+                    { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'dm-btn-primary',
+                        style: { ...styles.btnSmall, border: 'none' },
+                        disabled: discovering || !icsUrl.trim(),
+                        onClick: handleDiscover,
+                      },
+                      discovering ? t('calSettingsDiscovering') : t('calSettingsProbeIcs'),
+                    ),
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'dm-btn',
+                        style: styles.btnSmall,
+                        disabled: Boolean(sourceBusy) || !icsUrl.trim(),
+                        onClick: handleSubscribeDirectIcs,
+                      },
+                      t('calSettingsSubscribeDirect'),
+                    ),
+                    sourceNote ? h('span', { style: { fontSize: 12, color: 'var(--dsw-alias-state-success-primary)' } }, sourceNote) : null,
+                    sourceErr ? h('span', { style: { ...styles.error, margin: 0 } }, sourceErr) : null,
+                  ),
+                )
+              : null,
+            // 4) CalDAV
+            addKind === 'caldav'
+              ? h(
+                  React.Fragment,
+                  null,
+                  h(
+                    'label',
+                    { style: { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 } },
+                    h('span', { style: { color: 'var(--dsw-alias-label-secondary)' } }, t('calSettingsPreset')),
+                    h(
+                      'select',
+                      {
+                        className: 'dsh-mail-select',
+                        value: presetId,
+                        onChange: (e) => handlePresetChange(e.target.value),
+                        style: { ...styles.textInput, width: 320, maxWidth: '100%' },
+                      },
+                      presets.map((p) => h('option', { key: p.id, value: p.id }, p.name || p.id)),
+                      presets.length === 0 ? h('option', { value: 'custom' }, t('calSettingsPresetCustom')) : null,
+                    ),
+                    activePreset && activePreset.hint ? h('span', { style: { ...styles.muted, margin: 0 } }, activePreset.hint) : null,
+                  ),
+                  h(
+                    'label',
+                    { style: { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 } },
+                    h('span', { style: { color: 'var(--dsw-alias-label-secondary)' } }, t('calSettingsUrl')),
+                    h('input', {
+                      type: 'url',
+                      value: caldavUrl,
+                      placeholder: 'https://caldav.mxhichina.com/',
+                      style: { ...styles.textInput, width: '100%' },
+                      onChange: (e) => setCaldavUrl(e.target.value),
+                    }),
+                  ),
+                  accounts.length > 0
+                    ? h(
+                        'label',
+                        { style: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: 'pointer' } },
+                        h('input', {
+                          type: 'checkbox',
+                          checked: reuseAccount,
+                          onChange: (e) => setReuseAccount(e.target.checked),
+                        }),
+                        h('span', null, t('calSettingsReuseAccount')),
+                      )
+                    : null,
+                  reuseAccount && accounts.length > 0
+                    ? h(
+                        'label',
+                        { style: { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 } },
+                        h('span', { style: { color: 'var(--dsw-alias-label-secondary)' } }, t('calSettingsReuseAccountSelect')),
+                        h(
+                          'select',
+                          {
+                            className: 'dsh-mail-select',
+                            value: reuseAccountId,
+                            onChange: (e) => setReuseAccountId(e.target.value),
+                            style: { ...styles.textInput, width: 320, maxWidth: '100%' },
+                          },
+                          accounts.map((acc) => h('option', { key: acc.id, value: acc.id }, acc.address)),
+                        ),
+                      )
+                    : h(
+                        'div',
+                        { style: { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 } },
+                        h(
+                          'label',
+                          { style: { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 } },
+                          h('span', { style: { color: 'var(--dsw-alias-label-secondary)' } }, t('calSettingsUsername')),
+                          h('input', {
+                            type: 'text',
+                            value: username,
+                            style: { ...styles.textInput, width: '100%' },
+                            onChange: (e) => setUsername(e.target.value),
+                          }),
+                        ),
+                        h(
+                          'label',
+                          { style: { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 } },
+                          h('span', { style: { color: 'var(--dsw-alias-label-secondary)' } }, t('calSettingsPassword')),
+                          h('input', {
+                            type: 'password',
+                            value: password,
+                            style: { ...styles.textInput, width: '100%' },
+                            onChange: (e) => setPassword(e.target.value),
+                          }),
+                        ),
+                      ),
+                  h(
+                    'div',
+                    { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'dm-btn-primary',
+                        style: { ...styles.btnSmall, border: 'none' },
+                        disabled: discovering || !caldavUrl.trim(),
+                        onClick: handleDiscover,
+                      },
+                      discovering ? t('calSettingsDiscovering') : t('calSettingsDiscover'),
+                    ),
+                    sourceNote ? h('span', { style: { fontSize: 12, color: 'var(--dsw-alias-state-success-primary)' } }, sourceNote) : null,
+                    sourceErr ? h('span', { style: { ...styles.error, margin: 0 } }, sourceErr) : null,
+                  ),
+                )
+              : null,
+            // 统一发现结果勾选导入区（支持 Google / Exchange / CalDAV / .ics）
             discovered.length > 0
               ? h(
                   'div',
@@ -20538,7 +20949,7 @@ window.__ModuleLoader__.load({
                       previewAssigned.push(previewColor)
                       return h(
                         'label',
-                        { key: c.calendarUrl, style: { display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, cursor: 'pointer' } },
+                        { key: c.calendarUrl, style: { display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, cursor: 'pointer', flexWrap: 'wrap' } },
                         h('input', {
                           type: 'checkbox',
                           checked: Boolean(selectedUrls[c.calendarUrl]),
@@ -20546,6 +20957,20 @@ window.__ModuleLoader__.load({
                         }),
                         h('span', { style: { width: 8, height: 8, borderRadius: 999, background: previewColor } }),
                         h('span', { style: { fontWeight: 500 } }, c.name || c.calendarUrl),
+                        c.readOnly
+                          ? h(
+                              'span',
+                              { style: { fontSize: 10, padding: '1px 6px', borderRadius: 999, border: '0.5px solid var(--dsw-alias-border-l1)', color: 'var(--dsw-alias-label-tertiary)' } },
+                              t('calReadOnlyBadge'),
+                            )
+                          : null,
+                        typeof c.eventCount === 'number'
+                          ? h(
+                              'span',
+                              { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' } },
+                              String(t('calSettingsEventCount')).replace('{n}', String(c.eventCount)),
+                            )
+                          : null,
                       )
                     })
                   })(),
