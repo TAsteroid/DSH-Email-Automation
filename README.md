@@ -18,7 +18,7 @@
 | 未读与批量操作 | 数据库级「全部 / 仅未读」过滤、一键「全部已读」、分账户与分文件夹精确未读角标；支持多选批量已读/未读、移动到真实服务器目录、删除、全选 |
 | 阅读与内嵌图片 | 详情支持 **HTML / 纯文本** 切换，HTML 严格 CSP 沙箱渲染并自适应深浅主题，默认拦截远程图片（可按封开启）；支持 MIME `cid:` 光栅图片内联与历史邮件按需自愈 |
 | 富文本撰写与直接发送 | 富文本格式栏、插入 HTML 签名（CID 内嵌图）、HTML 源码切换、存为草稿；用户在界面中可**直接发送**（写入 `direct-user-send` 审计） |
-| 日历与 CalDAV 双向同步 | 完整**月 / 周 / 日 / 日程列表**四视图、RRULE 重复规则展开、实时冲突检测、`.ics` 导入导出、应用内与桌面提醒浮窗；内置纯标准库 **CalDAV 双向同步**（阿里/QQ/163/126/iCloud/Fastmail/Nextcloud 预设、自动发现与 412 冲突解决） |
+| 日历与多源在线同步 | 完整**月 / 周 / 日 / 日程列表**四视图、自定义日历底色调色盘与日程强调竖条、RRULE 重复规则展开、实时冲突检测、`.ics` 导入导出、应用内与桌面提醒浮窗；支持 **Google Calendar（API v3 双向同步）**、**Microsoft 365 / Exchange（Graph Calendar 双向同步）**、**CalDAV 双向同步**（阿里/QQ/163/126/iCloud/Fastmail/Nextcloud）及通用只读 **`.ics` 订阅链接**（含 `webcal://` 与 ETag 条件轮询） |
 | 邮件 ↔ 日历联动 | 收信自动解析内联 `text/calendar` 与 `.ics` 邀请，邮件详情顶部展示会议邀请卡片（一键接受/暂定/拒绝直发 RSVP 或仅加入日历）；新建日程可选发 `.ics` 邀请，任意邮件一键「转为日程」并支持回跳来源邮件 |
 | 原生嵌入式 AI 协作 | 收件箱、其他文件夹、**日历**、知识库、模板、通讯录均配备右侧可拖动/一键收起 AI 协作分屏；支持 DSH 原生嵌入会话、按账户独立工作区、模型与推理深度切换、切邮件 0ms 保活会话与悬浮快捷泡泡 |
 | Compact 精简工具模式 | 32 个底层 Agent 工具（含 7 个日历与日程工具），默认启用 **Compact 模式仅注入 4 个核心工具**（`mail_help` / `mail_call` / `mail_request_approval` / `mail_send_draft`，节省 ~80% 上下文 Token），可在「设置 → AI 模型」切换为 Full 32 工具 |
@@ -78,7 +78,7 @@ pwsh -File scripts/install.ps1 -Profile desktop
      2. 进入 Google 账号「安全性 → 应用专用密码（App passwords）」生成 16 位密码；
      3. 在插件选择「Gmail → 应用专用密码」，填入邮箱地址并粘贴 16 位密码即可（自动预填 `imap.gmail.com:993 (SSL)` / `smtp.gmail.com:465 (SSL)`，并自动去除空格）。
    - **OAuth 2.0（浏览器 PKCE 授权 · XOAUTH2）**：
-     1. 打开 [Google Cloud Console](https://console.cloud.google.com/)，新建或选择项目并配置 OAuth 同意屏幕（外部测试用户需添加自己的 Gmail）；
+     1. 打开 [Google Cloud Console](https://console.cloud.google.com/)，新建或选择项目并配置 OAuth 同意屏幕（外部测试用户需添加自己的 Gmail）；如需同步 Google 日历，请在「API 和服务 → 库」中额外启用 **Google Calendar API**；
      2. 在「凭据 → 创建凭据 → OAuth 客户端 ID」选择应用类型为 **桌面应用（Desktop app）**，获取 `Client ID` 与 `Client Secret`（本机回环回调 `http://127.0.0.1` 自动处理，无需手填端口）；
      3. 在插件选择「Gmail → OAuth 2.0」，填入 `Client ID`（会自动记忆在本机浏览器中）与 `Client Secret`，点击「使用 Google 登录」完成浏览器授权即可。
 3. **Microsoft 365 / Exchange Online & Outlook.com（OAuth 2.0 + Microsoft Graph API）**：
@@ -86,8 +86,12 @@ pwsh -File scripts/install.ps1 -Profile desktop
    - 配置步骤：
      1. 打开 [Microsoft Entra 管理中心](https://entra.microsoft.com/) →「应用注册 → 新注册」，选择支持的账户类型（推荐「任何组织目录中的账户和个人 Microsoft 账户」以同时兼容 M365 与 Outlook.com）；
      2. 在「身份验证 → 添加平台 → **移动和桌面应用程序（Mobile and desktop applications）**」中添加自定义重定向 URI：`http://localhost`（无需填写 Client Secret）；
-     3. 在「API 权限 → 添加权限 → Microsoft Graph → **委托的权限（Delegated permissions）**」中勾选：`Mail.ReadWrite`、`Mail.Send`、`User.Read`、`offline_access`；
+     3. 在「API 权限 → 添加权限 → Microsoft Graph → **委托的权限（Delegated permissions）**」中勾选：`Mail.ReadWrite`、`Mail.Send`、`User.Read`、`offline_access`，如需同步 Exchange / Outlook 日历一并勾选 `Calendars.ReadWrite`；
      4. 复制「概述」页的 **应用程序（客户端）ID（Client ID）**，在插件选择「Microsoft 365 / Exchange」，填入 `Entra ID Client ID` 与 `Tenant ID`（默认 `common`；仅企业租户可填 `organizations` 或租户 GUID/域名），点击「使用 Microsoft 账号登录」即可自动授权并触发首次同步。
+4. **在线日历导入（设置 → 日历与同步）**：
+   - **Google 日历 / Microsoft 365**：在对应页签选择已授权的 OAuth 账户，一键发现并勾选导入日历，自动开启双向同步（此前已登录的旧账号如遇 403 缺权限提示，在「邮箱账户」点一次「重新授权」即可补齐日历权限）；
+   - **`.ics` 订阅链接（只读）**：支持任意 `https://` / `webcal://` 日历地址（如 Gmail 应用专用密码用户可在 Google 日历设置复制「iCal 格式的私密地址」直接订阅），支持自动识别日历名与 `304 Not Modified` 条件拉取；
+   - **CalDAV**：内置阿里/QQ/163/126/iCloud/Fastmail 预设与自定义 CalDAV 双向同步。
 
 > 所有敏感凭据（邮箱密码、应用专用密码、OAuth `accessToken` / `refreshToken` / 可选 `clientSecret`）均由 Mail Core 通过 Windows DPAPI 加密落盘，明文绝不写入配置文件或日志。
 
@@ -119,7 +123,7 @@ DSH 宿主插件（Node，原生 ESM 模块化）
 | 安装 / 升级 / 文档 / GitHub 自动 Release / DSH Market | ✅ |
 | 草稿箱点开续写 / 知识库跨邮件实体索引 | ⏳ 规划中 |
 
-数据库 schema v20（要求 DSH `>=0.2.3-alpha.4`）；Python 测试 **310 项**，另有 JS 双套（宿主假子进程 + 真实 React 19.3.1 渲染）。
+数据库 schema v20（要求 DSH `>=0.2.3-alpha.4`）；Python 测试 **318 项**，另有 JS 双套（宿主假子进程 + 真实 React 19.3.1 渲染）。
 
 ## 文档
 

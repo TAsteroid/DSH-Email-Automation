@@ -23,6 +23,7 @@ Current version: **v0.5.3** (npm package `dsh-email-plugin`, database schema v17
 | Agent send approval | Agent sending is strictly restricted to standalone `mail_send_draft`, requiring human **Allow** in the DSH approval dialog; no HTTP approve/execute endpoint exists |
 | Knowledge base explorer | Dual-pane nested folder tree with drag-and-drop filing, native DSH file preview, AI auto-attach, 8-category summaries, and stdlib text extraction (PDF/xlsx/docx/txt) |
 | Templates & contacts | Split-pane AI template editor with Markdown/JSON export; inline sender/recipient contact card popover, custom contact groups, bidirectional blocklist (syncs to IMAP Spam), and drag-to-AI contact creation |
+| Calendar & multi-provider sync | **Month / Week / Day / Agenda** 4-view calendar with per-calendar custom color palette & leading event accent bars, RRULE expansion, real-time conflict detection, `.ics` import/export, and reminders; supports **Google Calendar (API v3 two-way)**, **Microsoft 365 / Exchange (Graph Calendar two-way)**, **CalDAV two-way sync**, and read-only **`.ics` feed subscriptions** (`https://` / `webcal://` with ETag/304 conditional polling) |
 | Collapsible rail & settings | One-click 56px Icon Rail sidebar collapse; 5-category Settings (Accounts / Sync & Data / AI Model / Auto-Triage / Maintenance & Security), backup/restore, DB relocation, and guarded 30-day body cleanup |
 
 ## Quick start
@@ -76,7 +77,7 @@ Open **Settings → Accounts → Add account** and choose one of the three provi
      2. Create a 16-character password under **Google Account → Security → App passwords**;
      3. Select **Gmail → App Password** in the plugin, enter your Gmail address, and paste the 16-character password (`imap.gmail.com:993 (SSL)` and `smtp.gmail.com:465 (SSL)` are pre-filled and pasted spaces are stripped automatically).
    - **OAuth 2.0 (Browser PKCE · XOAUTH2)**:
-     1. In [Google Cloud Console](https://console.cloud.google.com/), configure your OAuth consent screen (add your Gmail as a test user if in Testing mode);
+     1. In [Google Cloud Console](https://console.cloud.google.com/), configure your OAuth consent screen (add your Gmail as a test user if in Testing mode); to sync Google Calendar, also enable **Google Calendar API** under **APIs & Services → Library**;
      2. Under **Credentials → Create Credentials → OAuth client ID**, choose **Desktop app** to obtain your `Client ID` and `Client Secret` (loopback `http://127.0.0.1` callback is handled automatically);
      3. Select **Gmail → OAuth 2.0** in the plugin, enter `Client ID` (remembered locally for reuse) and `Client Secret`, then click **Sign in with Google**.
 3. **Microsoft 365 / Exchange Online & Outlook.com (OAuth 2.0 + Microsoft Graph API)**:
@@ -84,8 +85,12 @@ Open **Settings → Accounts → Add account** and choose one of the three provi
    - Setup steps:
      1. Open [Microsoft Entra admin center](https://entra.microsoft.com/) → **App registrations → New registration** (choose *"Accounts in any organizational directory and personal Microsoft accounts"* to support both M365 and Outlook.com);
      2. Under **Authentication → Add a platform → Mobile and desktop applications**, add the redirect URI `http://localhost` (no Client Secret needed for public client PKCE);
-     3. Under **API permissions → Add a permission → Microsoft Graph → Delegated permissions**, add: `Mail.ReadWrite`, `Mail.Send`, `User.Read`, `offline_access`;
+     3. Under **API permissions → Add a permission → Microsoft Graph → Delegated permissions**, add: `Mail.ReadWrite`, `Mail.Send`, `User.Read`, `offline_access`, and `Calendars.ReadWrite` if you want Exchange / Outlook calendar sync;
      4. Copy the **Application (client) ID**, select **Microsoft 365 / Exchange** in the plugin, enter your `Entra ID Client ID` and `Tenant ID` (default `common`; use `organizations` or your tenant GUID/domain for single-tenant orgs), and click **Sign in with Microsoft** to authorize and trigger initial sync.
+4. **Online Calendar Sync (Settings → Calendar & Sync)**:
+   - **Google Calendar / Microsoft 365**: Select your connected OAuth account in the matching tab, click Discover, and import selected calendars for two-way sync (previously linked accounts encountering a 403 scope error just need one click on **Re-authorize** under Email Accounts);
+   - **`.ics` Feed (Read-only)**: Subscribe to any `https://` or `webcal://` URL (including Google Calendar's *Secret address in iCal format* for App Password Gmail users) with automatic `X-WR-CALNAME` detection and `304 Not Modified` conditional polling;
+   - **CalDAV**: Built-in Aliyun/QQ/163/126/iCloud/Fastmail presets plus custom CalDAV two-way sync.
 
 > All secrets (passwords, app passwords, OAuth `accessToken` / `refreshToken` / optional `clientSecret`) are encrypted by Mail Core with Windows DPAPI before touching disk and never appear in plaintext configs or logs.
 
@@ -117,7 +122,7 @@ DSH host plugin (Node, native ESM modules)
 | Install / upgrade / docs / automated GitHub Release / DSH Market | ✅ |
 | Reopen draft in editor / Cross-mail entity index | ⏳ planned |
 
-Database schema v20 (requires DSH `>=0.2.3-alpha.4`); **310 Python tests** plus two JS suites (fake host child process, real React 19.3.1 rendering).
+Database schema v20 (requires DSH `>=0.2.3-alpha.4`); **318 Python tests** plus two JS suites (fake host child process, real React 19.3.1 rendering).
 
 ## Documentation
 
