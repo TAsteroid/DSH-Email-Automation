@@ -1,24 +1,29 @@
 {
   "name": "dsh-email-plugin",
-  "version": "0.6.0-beta.1",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "license": "MIT",
-  "description": "DSH 自动化邮箱管理插件：IMAP IDLE 与全文件夹实时同步、动态自定义文件夹、DSH 原生嵌入式 AI 协作、知识库文件浏览器、精简 4 工具模式与受控发信审批。",
-  "homepage": "https://github.com/TAsteroid/DSH-Email-Automation#readme",
+  "description": "DSH 自动化邮箱与日程插件：IMAP/POP3、Gmail（应用密码/OAuth 2.0）与 Microsoft 365 / Exchange（Graph API）邮件收发；完整日历四视图、调色盘底色与日程强调竖条、Google/Exchange/CalDAV 双向同步与 .ics 订阅；DSH 原生嵌入式 AI 协作、知识库文件浏览器与受控发信审批。",
+  "homepage": "https://github.com/TAsteroid/DSH-Email-Plugin#readme",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/TAsteroid/DSH-Email-Automation.git",
     "directory": "packages/dsh-mail-plugin"
   },
   "bugs": {
-    "url": "https://github.com/TAsteroid/DSH-Email-Automation/issues"
+    "url": "https://github.com/TAsteroid/DSH-Email-Plugin/issues"
   },
   "keywords": [
     "dsh",
     "dsh-plugin",
     "deepseek-harness",
     "email",
+    "gmail",
+    "exchange",
+    "microsoft-graph",
+    "calendar",
+    "caldav",
     "imap",
     "smtp",
     "mail-automation"

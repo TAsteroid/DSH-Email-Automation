@@ -4,6 +4,38 @@
 
 ---
 
+## v1.0.0 — 首个正式里程碑版：Gmail & Microsoft 365 / Exchange 全栈接入、完整日历与多源双向同步、自定义日历调色盘
+
+> **`v1.0.0` 正式版发布**（npm `latest` 通道、GitHub Release `latest` 与 DSH 插件市场全面切换至 `1.0.0`）。在 `v0.5.5` 基础上正式合入并完善 **日历与日程管理系统**、**Gmail 双模式（App Password / OAuth 2.0 XOAUTH2）**、**Microsoft 365 / Exchange Online / Outlook.com（Microsoft Graph REST API v1.0）**、**Google / Exchange / CalDAV 双向日历同步与只读 `.ics` 订阅**，以及**自定义日历底色调色盘与日程强调竖条**；全程保持 Python 零第三方依赖与 Windows DPAPI 凭据加密，数据库自动备份并幂等升级至 **Schema v20**。
+
+### 核心新功能（相对 `v0.5.5`）
+
+- **Gmail 双模式与 Microsoft 365 / Exchange Online 全链路接入（PR #38–#41）**：
+  - 数据库自动备份并幂等迁移至 **Schema v20**（新增 `accounts.provider`、`auth_type`、`oauth_config` 及 `folders.remote_id`、`messages.remote_id`、`sync_state.delta_token`）。
+  - 纯标准库实现 OAuth 2.0 PKCE 本机回环引擎（`mail_core/oauth.py`）：支持浏览器自动授权、Token 刷新锁隔离与 Windows DPAPI 加密存储（凭据绝不明文落盘或泄露至日志）。
+  - **Gmail 双模式**：同时支持**应用专用密码**（自动预填 `imap.gmail.com:993` / `smtp.gmail.com:465` 并去除粘贴空格）与 **OAuth 2.0 XOAUTH2**（IMAP / SMTP / IDLE 全链路鉴权、`\Trash` 标志识别与 `\Noselect` 容器自动过滤）。
+  - **Microsoft 365 / Exchange Online & Outlook.com**：纯标准库实现 **Microsoft Graph REST API v1.0**（`mail_core/graph_client.py`），无需企业开启 IMAP/SMTP AUTH，完整支持递归文件夹发现、`/messages/delta` 增量同步（含 `410 Gone` 自动重置）、历史回溯、`$batch` 批量已读、移动/软删/永删/恢复、附件 `/$value` 下载、内嵌 `cid:` 图片、HTML 签名及 JSON/iMIP MIME 发信。
+- **完整日历四视图、邮件 ↔ 日历双向联动与提醒系统（PR #33–#37）**：
+  - 纯标准库 RFC 5545 / RFC 6047 iCalendar 引擎（`mail_core/ical.py`），支持月 / 周 / 日 / 日程列表四视图、RRULE 重复规则展开（含 `EXDATE` 与 `RECURRENCE-ID`）、实时冲突检测、空闲时段查询、`.ics` 导入导出与右下角应用内/桌面提醒浮窗。
+  - 邮件详情顶部自动渲染**会议邀请卡片（`MeetingInviteCard`）**，支持一键接受 / 暂定 / 拒绝并直发 RFC 6047 RSVP；任意邮件支持一键**「转为日程」**并可回跳来源邮件；新建/编辑日程支持发送 `.ics` 会议邀请。
+  - 日历页右侧集成 **DSH 原生嵌入式 AI 分屏**（`kind: 'calendar'` 动态上下文与快捷建议泡泡），新增 **7 个日历 Agent 工具**（Compact 默认仍保持 4 顶级工具零膨胀，Full 模式共 32 个工具；对外发送会议邀请/RSVP 严格走 `mail_send_draft` 审批）。
+- **多源在线日历双向同步与只读 `.ics` 订阅（PR #35、PR #43–#44）**：
+  - **Google Calendar（API v3 双向同步）**：复用已授权 Gmail OAuth 账户发现日历列表，支持 `syncToken` 增量拉取（含 `410 Gone` 自动全量恢复）、本地增删改推送与 Google Meet 链接提取。
+  - **Microsoft 365 / Exchange（Graph Calendar 双向同步）**：复用已授权 Microsoft 账户发现日历、双向增删改同步及 Graph `recurrence` ↔ `RRULE` 互转。
+  - **CalDAV 双向同步**：内置阿里 / QQ / 163 / 126 / Apple iCloud / Fastmail / 自定义预设，支持 `.well-known/caldav` 发现与 HTTP 412 冲突解决。
+  - **通用 `.ics` 订阅链接（只读）**：支持任意 `https://` / `webcal://` 日历地址（含 Google 日历私有 iCal 地址，兜底 App Password 用户），自动识别 `X-WR-CALNAME` 并支持 `ETag` / `Last-Modified`（`304 Not Modified`）条件轮询；只读日历日程在后端与详情 UI 双层防误改。
+- **自定义日历底色调色盘 & 日程强调竖条（PR #42）**：
+  - 分离**日历底色（`--dm-cal-bg`）**与**日程前方 `4px` 强调竖条（`--dm-ev-accent`）**，月/周/日/日程列表四视图同时清晰区分「所属日历」与「日程颜色标记」，深浅双主题均保持高可读性。
+  - 日历顶部筛选条与设置页日历源列表均支持点击色点弹出**调色盘浮层**（16 色预设 + 原生自定义调色器 + `#RRGGBB` 输入 + 实时预览），即时乐观更新并持久化；新导入无色日历自动分配区分色，远端同步时保留用户手动设置的日程强调竖条色。
+
+### 安装与升级
+
+- **DSH 插件市场 / npm（推荐）**：`dsh plugin --profile desktop add dsh-email-plugin`（升级请使用 `dsh plugin --profile desktop update dsh-email-plugin`）
+- **GitHub Release 离线包**：下载本页附件 `dsh-email-plugin-1.0.0.tgz` 后执行 `dsh plugin --profile desktop add file:<路径>/dsh-email-plugin-1.0.0.tgz`
+- **既有用户提示**：升级启动后 SQLite 将自动备份并无损升级至 Schema v20；此前已登录的 Google / Microsoft OAuth 账户如需开启在线日历同步，在对应云平台开启日历权限后于「设置 → 邮箱账户」点击一次「重新授权」即可。
+
+---
+
 ## v0.6.0-beta.1 — 日历与日程管理、CalDAV 双向同步、邮件会议邀请卡片与提醒系统（Pre-release）
 
 > 面向抢先体验测试者的 `v0.6.0` 预览版（npm 仅发布至 `beta` dist-tag，正式通道 `latest` 与 DSH 插件市场均继续指向 `v0.5.5`）。完整引入本地日程管理、纯标准库 RFC 5545/6047 iCalendar 引擎与 CalDAV 双向同步、邮件 ↔ 日历双向联动、月/周/日/日程列表四视图、DSH 原生 AI 日程分屏及应用内/桌面提醒系统；数据库自动备份并幂等升级至 **Schema v19**。

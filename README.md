@@ -6,9 +6,11 @@
 
 插件由两部分组成：一个 DSH 宿主插件 + 内置纯标准库 Python Core（统一位于 `packages/dsh-mail-plugin/`，由插件自动拉起，无需单独运行）。数据全部落本地 SQLite，邮箱密码用 Windows DPAPI 加密。
 
-当前版本：**v0.5.3**（npm 包名 `dsh-email-plugin`，数据库 schema v19，要求 DSH `>=0.2.3-alpha.4`）
+当前版本：**v1.0.0**（npm 包名 `dsh-email-plugin`，数据库 schema v20，要求 DSH `>=0.2.3-alpha.4`）
 
-![DSH 邮箱自动化插件工作区展示](https://raw.githubusercontent.com/TAsteroid/DSH-Email-Automation/main/docs/assets/showcase.jpg)
+![DSH 邮箱自动化插件工作区展示](https://raw.githubusercontent.com/TAsteroid/DSH-Email-Plugin/main/docs/assets/showcase.jpg)
+
+![DSH 邮箱自动化插件日历与 AI 日程助手展示](https://raw.githubusercontent.com/TAsteroid/DSH-Email-Plugin/main/docs/assets/calendar-showcase.jpg)
 
 ## 能做什么
 
@@ -46,15 +48,15 @@ dsh plugin --profile web add dsh-email-plugin
 ### 从 GitHub Release 离线安装
 
 ```powershell
-# 下载 https://github.com/TAsteroid/DSH-Email-Automation/releases/latest 里的 tgz
-dsh plugin --profile desktop add file:<下载位置>/dsh-email-plugin-0.5.3.tgz
+# 下载 https://github.com/TAsteroid/DSH-Email-Plugin/releases/latest 里的 tgz
+dsh plugin --profile desktop add file:<下载位置>/dsh-email-plugin-1.0.0.tgz
 ```
 
 ### 从源码打包安装
 
 ```powershell
 node scripts/build-package.mjs     # 产出 dist\dsh-email-plugin-<version>.tgz
-dsh plugin --profile desktop add file:./dist/dsh-email-plugin-0.5.3.tgz
+dsh plugin --profile desktop add file:./dist/dsh-email-plugin-1.0.0.tgz
 ```
 
 > 换机器时把 `.tgz` 拷到目标机器，把上面的 `./dist/...` 换成它的实际路径即可。
@@ -103,7 +105,7 @@ DSH 宿主插件（Node，原生 ESM 模块化）
  ├── 114 条本机 HTTP 路由（DSH auth: 'required' + 同源守门）
  ├── SSE 实时事件推送（邮件/通讯录/模板/日历/日程提醒）& 可选 DSH Schedule 自动总结 Source
  └── 拉起并托管 Python Core（stdio JSON-RPC，ThreadPoolExecutor 非阻塞并发）
-        └── SQLite（WAL，schema v20，22 张表）· DPAPI 凭据 · IMAP/POP3/SMTP/XOAUTH2 · Microsoft Graph v1.0 · CalDAV/iCalendar · FTS5 · 附件 · 签名图片
+        └── SQLite（WAL，schema v20，22 张表）· DPAPI 凭据 · IMAP/POP3/SMTP/XOAUTH2 · Microsoft Graph v1.0 · Google Calendar v3 / Graph Calendar / CalDAV / .ics 订阅 · FTS5 · 附件 · 签名图片
 ```
 
 **安全模型**：Agent 发信（含对外发送 `.ics` 会议邀请/RSVP 邮件）只能由独立注册的工具 `mail_send_draft` 发起，且必须经过宿主审批弹窗（真人点允许）；HTTP 侧没有批准/执行入口（`/actions/execute` 固定 403）。人工在富文本撰写弹窗、邮件会议邀请卡片或日程弹窗中主动点击发送走独立 UI 守门接口（校验同源与 `X-DSH-Mail-UI: 1`），与 Agent 路径严格隔离并落库审计。
@@ -115,7 +117,7 @@ DSH 宿主插件（Node，原生 ESM 模块化）
 | 插件勘察 / Core 并发架构 / IMAP IDLE 与全文件夹同步 | ✅ |
 | 动态「其它文件夹」树 / 解析 / 内嵌图 / 缓存 / 备份 / 回溯 | ✅ |
 | 富文本撰写 / 人工直发 / Agent 审批发送 / HTML 签名 | ✅ |
-| 完整日历四视图 / 邮件会议邀请卡片 / CalDAV 双向同步 / 日程提醒 | ✅ |
+| 完整日历四视图 / 自定义调色盘与强调竖条 / Google·Exchange·CalDAV·.ics 多源同步 / 提醒 | ✅ |
 | Gmail 双模式（App Password / OAuth 2.0 XOAUTH2）与 Microsoft 365 Graph API | ✅ |
 | DSH 原生嵌入式 AI 分屏 / Compact 4 工具模式 / 模型切换 | ✅ |
 | 知识库文件资源管理器 / 模板 AI 协作与导出 / 通讯录分组与黑名单 | ✅ |
