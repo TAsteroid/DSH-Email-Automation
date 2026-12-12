@@ -739,8 +739,18 @@ window.__ModuleLoader__.load({
         accountBadgeGmailAppPassword: 'Gmail · 应用专用密码',
         accountBadgeMicrosoftOAuth: 'Microsoft 365 · OAuth 2.0',
         accountBadgeOAuth: 'OAuth 2.0',
-        accountMicrosoftComingSoonTitle: 'Microsoft 365 / Exchange Online（即将开放）',
-        accountMicrosoftComingSoonBody: 'Microsoft Graph OAuth 2.0 后端与收发同步将在后续更新中上线，届时支持填写 Entra ID Client ID 一键登录工作/个人 Outlook 邮箱。',
+        accountGraphEndpoint: 'Microsoft Graph · OAuth 2.0',
+        accountOAuthMsClientId: 'Entra ID Client ID',
+        accountOAuthMsClientIdPlaceholder: '例如 00000000-0000-0000-0000-000000000000',
+        accountOAuthMsClientIdRequired: '请先填写 Microsoft Entra ID Client ID',
+        accountOAuthMsTenantId: 'Tenant ID（租户 ID）',
+        accountOAuthMsTenantHint: '默认 common（同时支持工作/学校账号与个人 Outlook.com）；仅限组织账号填 organizations，或填写企业租户 GUID / 域名。',
+        accountOAuthMsLoginHint: 'Microsoft 邮箱地址（可选，用于预填登录页）',
+        accountOAuthMsGuide: '在 Microsoft Entra ID 注册公共客户端应用，添加重定向 URI http://localhost（移动和桌面应用程序）并授予 Delegated 权限 Mail.ReadWrite、Mail.Send、User.Read、offline_access。Client ID 会记住在本机以便复用。',
+        accountOAuthMsSignIn: '使用 Microsoft 账号登录',
+        accountOAuthMsWaiting: '请在浏览器中完成 Microsoft 登录与授权，完成后将自动同步文件夹与收件箱…',
+        accountOAuthMsCompleted: 'Microsoft 授权成功，已完成账号添加与首次同步',
+        accountReauthorizeMsHint: '将通过浏览器重新完成 Microsoft 365 / Exchange OAuth 2.0 授权并刷新本地加密令牌。',
         securitySsl: 'SSL',
         securityStarttls: 'STARTTLS',
         securityNone: '不加密',
@@ -752,7 +762,7 @@ window.__ModuleLoader__.load({
         settingsBackend: 'Mail Core 地址',
         settingsPoll: '自动同步间隔',
         settingsSyncInterval: '自动同步间隔',
-        settingsSyncIntervalHint: '单位分钟，填整数；0 表示不自动同步。仅对 POP3 生效 —— IMAP 账号走 IDLE 实时推送，不需要轮询。',
+        settingsSyncIntervalHint: '单位分钟，填整数；0 表示不自动同步。用于 POP3、Microsoft Graph 增量同步及 IMAP 全文件夹心跳刷新。',
         save: '保存',
         syncIntervalInvalid: '请输入不小于 0 的整数',
         syncIntervalSaved: '已保存',
@@ -1496,8 +1506,18 @@ window.__ModuleLoader__.load({
         accountBadgeGmailAppPassword: 'Gmail · App Password',
         accountBadgeMicrosoftOAuth: 'Microsoft 365 · OAuth 2.0',
         accountBadgeOAuth: 'OAuth 2.0',
-        accountMicrosoftComingSoonTitle: 'Microsoft 365 / Exchange Online (Coming soon)',
-        accountMicrosoftComingSoonBody: 'Microsoft Graph OAuth 2.0 sync and sending are arriving in the next update, supporting Entra ID Client ID sign-in for Microsoft 365 and Outlook.com.',
+        accountGraphEndpoint: 'Microsoft Graph · OAuth 2.0',
+        accountOAuthMsClientId: 'Entra ID Client ID',
+        accountOAuthMsClientIdPlaceholder: 'e.g. 00000000-0000-0000-0000-000000000000',
+        accountOAuthMsClientIdRequired: 'Please enter a Microsoft Entra ID Client ID first',
+        accountOAuthMsTenantId: 'Tenant ID',
+        accountOAuthMsTenantHint: 'Defaults to common (work/school + personal Outlook.com); use organizations for work/school only, or your tenant GUID / domain.',
+        accountOAuthMsLoginHint: 'Microsoft email address (optional login hint)',
+        accountOAuthMsGuide: 'Register a public client app in Microsoft Entra ID with Mobile & desktop redirect URI http://localhost and Delegated permissions Mail.ReadWrite, Mail.Send, User.Read, offline_access. Client ID is remembered locally for reuse.',
+        accountOAuthMsSignIn: 'Sign in with Microsoft',
+        accountOAuthMsWaiting: 'Finish signing in with Microsoft in your browser. Folders and INBOX will sync automatically once approved…',
+        accountOAuthMsCompleted: 'Microsoft authorization complete; account added and initial sync triggered',
+        accountReauthorizeMsHint: 'Complete Microsoft 365 / Exchange OAuth 2.0 sign-in in your browser to refresh your encrypted token bundle.',
         securitySsl: 'SSL',
         securityStarttls: 'STARTTLS',
         securityNone: 'None',
@@ -1510,7 +1530,7 @@ window.__ModuleLoader__.load({
         settingsBackend: 'Mail Core URL',
         settingsPoll: 'Auto sync interval',
         settingsSyncInterval: 'Auto sync interval',
-        settingsSyncIntervalHint: 'Integer minutes; 0 disables automatic sync. Applies to POP3 only — IMAP accounts use IDLE push instead.',
+        settingsSyncIntervalHint: 'Integer minutes; 0 disables automatic sync. Applies to POP3, Microsoft Graph delta sync, and IMAP all-folder heartbeat refresh.',
         save: 'Save',
         syncIntervalInvalid: 'Enter an integer >= 0',
         syncIntervalSaved: 'Saved',
@@ -8644,8 +8664,8 @@ window.__ModuleLoader__.load({
         if (accountId) return [accountId]
         if (preferredAccountId) return [preferredAccountId]
         const list = Array.isArray(accounts) ? accounts : []
-        const imapIds = list.filter((a) => a && a.id && (!a.protocol || a.protocol === 'imap')).map((a) => a.id)
-        if (imapIds.length > 0) return imapIds
+        const folderCapableIds = list.filter((a) => a && a.id && a.protocol !== 'pop3').map((a) => a.id)
+        if (folderCapableIds.length > 0) return folderCapableIds
         return list.filter((a) => a && a.id).map((a) => a.id)
       }, [accountId, preferredAccountId, accounts])
       const targetKey = targetIds.join(',')
@@ -15940,6 +15960,8 @@ window.__ModuleLoader__.load({
 
     // ---- 设置 --------------------------------------------------------------
     const OAUTH_GOOGLE_CLIENT_ID_KEY = 'dsh-mail:oauthGoogleClientId'
+    const OAUTH_MS_CLIENT_ID_KEY = 'dsh-mail:oauthMicrosoftClientId'
+    const OAUTH_MS_TENANT_ID_KEY = 'dsh-mail:oauthMicrosoftTenantId'
 
     function readStoredOAuthValue(key) {
       try {
@@ -16002,9 +16024,13 @@ window.__ModuleLoader__.load({
 
     function AccountRow({ t, account, onChanged }) {
       const isOAuth = String(account.authType || 'password').toLowerCase() === 'oauth2'
+      const isGraph = String(account.protocol || 'imap').toLowerCase() === 'graph'
       const isGmail = String(account.provider || 'custom').toLowerCase() === 'gmail'
       const oauthCfg = (account.oauthConfig && typeof account.oauthConfig === 'object') ? account.oauthConfig : {}
-      const oauthProvider = String(oauthCfg.provider || (isGmail ? 'google' : account.provider || 'google')).toLowerCase()
+      const oauthProvider = String(
+        oauthCfg.provider || (isGraph ? 'microsoft' : isGmail ? 'google' : account.provider || 'google'),
+      ).toLowerCase()
+      const isMicrosoftOAuth = oauthProvider === 'microsoft' || isGraph
       const badgeText = accountProviderBadge(account, t)
 
       const [busy, setBusy] = React.useState(null)
@@ -16013,7 +16039,14 @@ window.__ModuleLoader__.load({
       const [password, setPassword] = React.useState('')
       const [reauthOpen, setReauthOpen] = React.useState(false)
       const [reauthClientId, setReauthClientId] = React.useState(
-        () => String(oauthCfg.clientId || '') || (oauthProvider === 'google' ? readStoredOAuthValue(OAUTH_GOOGLE_CLIENT_ID_KEY) : ''),
+        () =>
+          String(oauthCfg.clientId || '') ||
+          (isMicrosoftOAuth
+            ? readStoredOAuthValue(OAUTH_MS_CLIENT_ID_KEY)
+            : readStoredOAuthValue(OAUTH_GOOGLE_CLIENT_ID_KEY)),
+      )
+      const [reauthTenantId, setReauthTenantId] = React.useState(
+        () => String(oauthCfg.tenantId || '') || readStoredOAuthValue(OAUTH_MS_TENANT_ID_KEY) || 'common',
       )
       const [reauthClientSecret, setReauthClientSecret] = React.useState('')
       const [reauthFlow, setReauthFlow] = React.useState(null)
@@ -16114,22 +16147,31 @@ window.__ModuleLoader__.load({
         if (busy !== null) return
         const trimmedClientId = reauthClientId.trim() || String(oauthCfg.clientId || '').trim()
         if (!trimmedClientId) {
-          setNote(t('accountOAuthClientIdRequired'))
+          setNote(isMicrosoftOAuth ? t('accountOAuthMsClientIdRequired') : t('accountOAuthClientIdRequired'))
           return
         }
         setBusy('reauth')
         setNote(null)
         setReauthCopied(false)
         try {
-          if (oauthProvider === 'google') writeStoredOAuthValue(OAUTH_GOOGLE_CLIENT_ID_KEY, trimmedClientId)
+          if (isMicrosoftOAuth) {
+            writeStoredOAuthValue(OAUTH_MS_CLIENT_ID_KEY, trimmedClientId)
+            writeStoredOAuthValue(OAUTH_MS_TENANT_ID_KEY, reauthTenantId.trim() || 'common')
+          } else if (oauthProvider === 'google') {
+            writeStoredOAuthValue(OAUTH_GOOGLE_CLIENT_ID_KEY, trimmedClientId)
+          }
           const payload = {
             accountId: account.id,
-            provider: oauthProvider,
+            provider: isMicrosoftOAuth ? 'microsoft' : oauthProvider,
             clientId: trimmedClientId,
             loginHint: account.address || '',
           }
-          if (reauthClientSecret.trim()) payload.clientSecret = reauthClientSecret.trim()
-          if (oauthCfg.tenantId) payload.tenantId = oauthCfg.tenantId
+          if (!isMicrosoftOAuth && reauthClientSecret.trim()) payload.clientSecret = reauthClientSecret.trim()
+          if (isMicrosoftOAuth) {
+            payload.tenantId = reauthTenantId.trim() || String(oauthCfg.tenantId || '').trim() || 'common'
+          } else if (oauthCfg.tenantId) {
+            payload.tenantId = oauthCfg.tenantId
+          }
           const flow = await call('/oauth/start', payload)
           setReauthFlow(flow)
           if (flow && flow.authUrl) openExternalAuthUrl(flow.authUrl)
@@ -16244,8 +16286,10 @@ window.__ModuleLoader__.load({
             account.displayName ? h('div', { style: styles.muted }, account.address) : null,
             h(
               'div',
-              { style: styles.accountEndpoint },
-              `${account.imapHost}:${account.imapPort} · ${String(account.imapSecurity || '').toUpperCase()}`,
+              { style: styles.accountEndpoint, 'data-account-endpoint': isGraph ? 'graph' : 'server' },
+              isGraph
+                ? t('accountGraphEndpoint')
+                : `${account.imapHost}:${account.imapPort} · ${String(account.imapSecurity || '').toUpperCase()}`,
               account.hasCredential ? '' : ` · ${t('accountNoCredential')}`,
             ),
           ),
@@ -16328,34 +16372,46 @@ window.__ModuleLoader__.load({
           ? h(
               'div',
               { style: styles.oauthBox },
-              h('p', { style: { ...styles.muted, margin: 0 } }, t('accountReauthorizeHint')),
+              h('p', { style: { ...styles.muted, margin: 0 } }, isMicrosoftOAuth ? t('accountReauthorizeMsHint') : t('accountReauthorizeHint')),
               h(
                 'div',
                 { style: styles.formGrid },
                 h(
                   'label',
                   { style: styles.field },
-                  h('span', { style: styles.label }, t('accountOAuthClientId')),
+                  h('span', { style: styles.label }, isMicrosoftOAuth ? t('accountOAuthMsClientId') : t('accountOAuthClientId')),
                   h('input', {
                     style: styles.textInput,
                     value: reauthClientId,
-                    placeholder: t('accountOAuthClientIdPlaceholder'),
+                    placeholder: isMicrosoftOAuth ? t('accountOAuthMsClientIdPlaceholder') : t('accountOAuthClientIdPlaceholder'),
                     onChange: (event) => setReauthClientId(event.target.value),
                   }),
                 ),
-                h(
-                  'label',
-                  { style: styles.field },
-                  h('span', { style: styles.label }, t('accountOAuthClientSecret')),
-                  h('input', {
-                    type: 'password',
-                    style: styles.textInput,
-                    value: reauthClientSecret,
-                    placeholder: t('accountOAuthClientSecretReusePlaceholder'),
-                    autoComplete: 'off',
-                    onChange: (event) => setReauthClientSecret(event.target.value),
-                  }),
-                ),
+                isMicrosoftOAuth
+                  ? h(
+                      'label',
+                      { style: styles.field },
+                      h('span', { style: styles.label }, t('accountOAuthMsTenantId')),
+                      h('input', {
+                        style: styles.textInput,
+                        value: reauthTenantId,
+                        placeholder: 'common',
+                        onChange: (event) => setReauthTenantId(event.target.value),
+                      }),
+                    )
+                  : h(
+                      'label',
+                      { style: styles.field },
+                      h('span', { style: styles.label }, t('accountOAuthClientSecret')),
+                      h('input', {
+                        type: 'password',
+                        style: styles.textInput,
+                        value: reauthClientSecret,
+                        placeholder: t('accountOAuthClientSecretReusePlaceholder'),
+                        autoComplete: 'off',
+                        onChange: (event) => setReauthClientSecret(event.target.value),
+                      }),
+                    ),
               ),
               reauthFlow && reauthFlow.status === 'pending'
                 ? h(
@@ -16533,6 +16589,8 @@ window.__ModuleLoader__.load({
       const [draft, setDraft] = React.useState(() => makeBlank(initialPreset))
       const [oauthClientId, setOauthClientId] = React.useState(() => readStoredOAuthValue(OAUTH_GOOGLE_CLIENT_ID_KEY))
       const [oauthClientSecret, setOauthClientSecret] = React.useState('')
+      const [msClientId, setMsClientId] = React.useState(() => readStoredOAuthValue(OAUTH_MS_CLIENT_ID_KEY))
+      const [msTenantId, setMsTenantId] = React.useState(() => readStoredOAuthValue(OAUTH_MS_TENANT_ID_KEY) || 'common')
       const [oauthDisplayName, setOauthDisplayName] = React.useState('')
       const [oauthLoginHint, setOauthLoginHint] = React.useState('')
       const [oauthFlow, setOauthFlow] = React.useState(null)
@@ -16552,12 +16610,23 @@ window.__ModuleLoader__.load({
             if (cancelled || !next) return
             setOauthFlow(next)
             if (next.status === 'completed') {
+              const isMsFlow = next.provider === 'microsoft' || (next.result && next.result.protocol === 'graph')
+              const createdAccountId = next.result && next.result.accountId
+              if (isMsFlow && createdAccountId) {
+                try {
+                  await call('/folders', { accountId: createdAccountId, refresh: true })
+                  await call('/sync', { accountId: createdAccountId, folder: 'INBOX' })
+                } catch {
+                  // 首次同步失败不影响已完成的 OAuth 账号创建
+                }
+              }
+              if (cancelled) return
               setBusy(false)
               setOauthClientSecret('')
               setOauthDisplayName('')
               setOauthLoginHint('')
               setOauthFlow(null)
-              setSavedNote(t('accountOAuthCompleted'))
+              setSavedNote(isMsFlow ? t('accountOAuthMsCompleted') : t('accountOAuthCompleted'))
               if (onSaved) onSaved()
             } else if (next.status === 'error') {
               setBusy(false)
@@ -16624,7 +16693,10 @@ window.__ModuleLoader__.load({
           await startGoogleOAuth()
           return
         }
-        if (preset === 'microsoft') return
+        if (preset === 'microsoft') {
+          await startMicrosoftOAuth()
+          return
+        }
         setBusy(true)
         setError(null)
         setSavedNote(null)
@@ -16670,6 +16742,36 @@ window.__ModuleLoader__.load({
             clientId: trimmedClientId,
           }
           if (oauthClientSecret.trim()) payload.clientSecret = oauthClientSecret.trim()
+          if (oauthDisplayName.trim()) payload.displayName = oauthDisplayName.trim()
+          if (oauthLoginHint.trim()) payload.loginHint = oauthLoginHint.trim()
+          const flow = await call('/oauth/start', payload)
+          setOauthFlow(flow)
+          if (flow && flow.authUrl) openExternalAuthUrl(flow.authUrl)
+        } catch (e) {
+          setBusy(false)
+          setError(e.message)
+        }
+      }
+
+      const startMicrosoftOAuth = async () => {
+        const trimmedClientId = msClientId.trim()
+        if (!trimmedClientId) {
+          setError(t('accountOAuthMsClientIdRequired'))
+          return
+        }
+        const trimmedTenantId = msTenantId.trim() || 'common'
+        setBusy(true)
+        setError(null)
+        setSavedNote(null)
+        setOauthCopied(false)
+        try {
+          writeStoredOAuthValue(OAUTH_MS_CLIENT_ID_KEY, trimmedClientId)
+          writeStoredOAuthValue(OAUTH_MS_TENANT_ID_KEY, trimmedTenantId)
+          const payload = {
+            provider: 'microsoft',
+            clientId: trimmedClientId,
+            tenantId: trimmedTenantId,
+          }
           if (oauthDisplayName.trim()) payload.displayName = oauthDisplayName.trim()
           if (oauthLoginHint.trim()) payload.loginHint = oauthLoginHint.trim()
           const flow = await call('/oauth/start', payload)
@@ -16938,9 +17040,107 @@ window.__ModuleLoader__.load({
           : preset === 'microsoft'
             ? h(
                 'div',
-                { style: styles.oauthBox, 'data-microsoft-preset-preview': 'true' },
-                h('p', { style: { ...styles.accountName, margin: 0 } }, t('accountMicrosoftComingSoonTitle')),
-                h('p', { style: { ...styles.muted, margin: 0 } }, t('accountMicrosoftComingSoonBody')),
+                { style: styles.oauthBox, 'data-microsoft-oauth-panel': 'true' },
+                h('p', { style: { ...styles.muted, margin: 0 } }, t('accountOAuthMsGuide')),
+                h(
+                  'div',
+                  { style: styles.formGrid },
+                  h(
+                    'label',
+                    { style: styles.field },
+                    h('span', { style: styles.label }, t('accountOAuthMsClientId')),
+                    h('input', {
+                      style: styles.textInput,
+                      value: msClientId,
+                      placeholder: t('accountOAuthMsClientIdPlaceholder'),
+                      autoComplete: 'off',
+                      onChange: (event) => setMsClientId(event.target.value),
+                    }),
+                  ),
+                  h(
+                    'label',
+                    { style: styles.field },
+                    h('span', { style: styles.label }, t('accountOAuthMsTenantId')),
+                    h('input', {
+                      style: styles.textInput,
+                      value: msTenantId,
+                      placeholder: 'common',
+                      autoComplete: 'off',
+                      onChange: (event) => setMsTenantId(event.target.value),
+                    }),
+                  ),
+                  h(
+                    'label',
+                    { style: styles.field },
+                    h('span', { style: styles.label }, t('accountDisplayName')),
+                    h('input', {
+                      style: styles.textInput,
+                      value: oauthDisplayName,
+                      autoComplete: 'off',
+                      onChange: (event) => setOauthDisplayName(event.target.value),
+                    }),
+                  ),
+                  h(
+                    'label',
+                    { style: styles.field },
+                    h('span', { style: styles.label }, t('accountOAuthMsLoginHint')),
+                    h('input', {
+                      type: 'email',
+                      style: styles.textInput,
+                      value: oauthLoginHint,
+                      placeholder: 'you@company.com',
+                      autoComplete: 'off',
+                      onChange: (event) => setOauthLoginHint(event.target.value),
+                    }),
+                  ),
+                ),
+                h('p', { style: { ...styles.muted, margin: 0 } }, t('accountOAuthMsTenantHint')),
+                oauthFlow && oauthFlow.status === 'pending' && oauthFlow.provider === 'microsoft'
+                  ? h(
+                      'div',
+                      { style: { display: 'flex', flexDirection: 'column', gap: 8 } },
+                      h('p', { style: { ...styles.muted, margin: 0 } }, t('accountOAuthMsWaiting')),
+                      h(
+                        'div',
+                        { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
+                        h(
+                          'a',
+                          {
+                            href: oauthFlow.authUrl,
+                            target: '_blank',
+                            rel: 'noopener noreferrer',
+                            style: { ...styles.btnSmall, textDecoration: 'none' },
+                          },
+                          t('accountOAuthOpenPage'),
+                        ),
+                        h(
+                          'button',
+                          {
+                            type: 'button',
+                            style: styles.btnSmall,
+                            onClick: async () => {
+                              if (await copyTextSafe(oauthFlow.authUrl)) setOauthCopied(true)
+                            },
+                          },
+                          oauthCopied ? t('accountOAuthCopied') : t('accountOAuthCopyLink'),
+                        ),
+                        h(
+                          'button',
+                          { type: 'button', style: styles.btnSmall, onClick: cancelGoogleOAuth },
+                          t('accountOAuthCancel'),
+                        ),
+                      ),
+                    )
+                  : h(
+                      'button',
+                      {
+                        type: 'button',
+                        style: { ...styles.btn, alignSelf: 'flex-start' },
+                        disabled: busy,
+                        onClick: startMicrosoftOAuth,
+                      },
+                      busy ? t('accountOAuthStarting') : t('accountOAuthMsSignIn'),
+                    ),
               )
             : h(
                 React.Fragment,
@@ -21354,7 +21554,7 @@ window.__ModuleLoader__.load({
         const accounts = (status && status.accounts) || []
         const targets = accountId
           ? accounts.filter((a) => a && a.id === accountId)
-          : accounts.filter((a) => a && a.id && (!a.protocol || a.protocol === 'imap'))
+          : accounts.filter((a) => a && a.id && a.protocol !== 'pop3')
         if (targets.length === 0) return
         setRefreshingFolders(true)
         try {

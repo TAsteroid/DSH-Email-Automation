@@ -133,6 +133,25 @@ function handleMethod(method, params) {
         },
       }
     }
+    if (params.flowId === 'oauth_done_ms') {
+      return {
+        flowId: 'oauth_done_ms',
+        provider: 'microsoft',
+        status: 'completed',
+        authUrl: 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize?state=done',
+        redirectUri: 'http://localhost:43211/oauth/callback',
+        expiresAt: '2026-12-12T12:00:00Z',
+        result: {
+          accountId: 'acc_ms_graph',
+          address: 'carol@contoso.com',
+          displayName: 'Carol M365',
+          provider: 'microsoft',
+          protocol: 'graph',
+          authType: 'oauth2',
+          reauthorized: false,
+        },
+      }
+    }
     return {
       flowId: params.flowId,
       provider: 'google',
@@ -1013,6 +1032,29 @@ const okOAuthCancel = await invoke('/api/dsh-mail/oauth/cancel', {
   body: JSON.stringify({ flowId: 'oauth_fake_1' }),
 })
 check(okOAuthCancel && okOAuthCancel.status === 200, `oauth/cancel 应 200，实际 ${okOAuthCancel && okOAuthCancel.status}`)
+
+// Microsoft Graph OAuth：透传 provider=microsoft & tenantId=common；完成态不触发 IMAP idle.start
+const okMsOAuthStart = await invoke('/api/dsh-mail/oauth/start', {
+  method: 'POST',
+  body: JSON.stringify({ provider: 'microsoft', clientId: 'ms-host-cid-1', tenantId: 'common' }),
+})
+check(okMsOAuthStart && okMsOAuthStart.status === 200, `Microsoft oauth/start 应 200，实际 ${okMsOAuthStart && okMsOAuthStart.status}`)
+const msStartReq = received.filter((request) => request.method === 'oauth.start').at(-1)
+check(
+  msStartReq && msStartReq.params.provider === 'microsoft' && msStartReq.params.tenantId === 'common',
+  `Microsoft oauth.start 应透传 provider=microsoft 与 tenantId=common，实际 ${JSON.stringify(msStartReq && msStartReq.params)}`,
+)
+const idleStartsBeforeMs = received.filter((request) => request.method === 'idle.start').length
+const msDone = await invoke('/api/dsh-mail/oauth/status', {
+  method: 'POST',
+  body: JSON.stringify({ flowId: 'oauth_done_ms' }),
+})
+check(msDone && msDone.status === 200, `Microsoft oauth/status 完成态应 200，实际 ${msDone && msDone.status}`)
+const idleStartsAfterMs = received.filter((request) => request.method === 'idle.start').length
+check(
+  idleStartsAfterMs === idleStartsBeforeMs,
+  `Microsoft Graph 账号完成 OAuth 时不应触发 IMAP idle.start，实际增量 ${idleStartsAfterMs - idleStartsBeforeMs}`,
+)
 
 // Core 活着但调用失败时，错误码必须原样透出（不能一律说成 CORE_DOWN）
 const imapFailure = await invoke('/api/dsh-mail/accounts/test', {
